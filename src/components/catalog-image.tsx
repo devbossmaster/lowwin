@@ -2,11 +2,12 @@
 import {createContext,useContext,useState} from 'react';
 import {preload} from 'react-dom';
 import Image,{getImageProps} from 'next/image';
+import {publicBrandRasters} from '@/lib/brand';
 import {useMiniLocale} from './mini-locale';
 import {homeAuctionImageSizes,managedMediaPath,mediaRenditionPath,type MediaRendition} from '@/lib/media-renditions';
 const PreviewImage=createContext<{src:string;alt:string}|null>(null);
 const catalogSizes='(max-width:480px) 100vw, 480px';
-const staticImage=(src:string)=>src.startsWith('/images/')&&/\.(webp|png|jpe?g)$/.test(src);
+const staticImage=(src:string)=>publicBrandRasters.has(src);
 
 function managedImageProps(src:string,thumbnail:boolean,winner:boolean){
  const widths=thumbnail?[96,192]:[96,192,460,736,920,1288,1840],kind=thumbnail?'thumb':'image';

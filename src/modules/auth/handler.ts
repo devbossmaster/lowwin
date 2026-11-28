@@ -146,5 +146,23 @@ export async function handleAuth(request: Request) {
       return Response.json({ error: 'Connection interrupted. Please retry.' }, { status: 503,headers:responseHeaders });
     }
   }
-  return createAuth().handler(request);
+  const response=await createAuth().handler(request);
+  const headers=new Headers(response.headers);
+  headers.set('Cache-Control','private, no-store, max-age=0');
+  const vary=headers.get('Vary')?.toLowerCase().split(',').map(name=>name.trim())??[];
+  if(!vary.includes('*')&&!vary.includes('cookie'))headers.append('Vary','Cookie');
+  if(path==='/get-session'&&response.ok){
+    // Keep rolling cookies, but never serialize the database token, network
+    // metadata, or extra fields added by authentication plugins to JavaScript.
+    const account=await response.json() as {
+      session:{expiresAt:string;userId:string};
+      user:{id:string;name:string;email:string;emailVerified:boolean;image?:string|null};
+    }|null;
+    headers.delete('content-length');
+    if(!account)return Response.json(null,{headers});
+    const {expiresAt,userId}=account.session;
+    const {id,name,email,emailVerified,image}=account.user;
+    return Response.json({session:{expiresAt,userId},user:{id,name,email,emailVerified,image}},{headers});
+  }
+  return new Response(response.body,{status:response.status,headers});
 }

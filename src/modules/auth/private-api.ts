@@ -2,13 +2,18 @@ import { z } from 'zod';
 import {readRequestText,RequestBodyError} from '@/lib/request-body';
 import {db} from '@/lib/db';
 import {allowIdentityRequest,userMutationLimit} from '@/lib/rate-limit';
-import {getMiniSession} from './mini-access';
+import {getCountedMiniSession,getMiniSession} from './mini-access';
 export const privateHeaders={'Cache-Control':'private, no-store, max-age=0','Vary':'Cookie'};
 export class PrivateApiError extends Error {constructor(public status:number,message:string){super(message)}}
 export async function requireUser(request:Request) {
+  if(!['GET','HEAD','OPTIONS'].includes(request.method)){
+    const bound=await getCountedMiniSession(request.headers,{});
+    if(!bound)throw new PrivateApiError(401,'Sign in through Telegram.');
+    if(!bound.rateAllowed)throw mutationRateError();
+    return bound.identity.user.id;
+  }
   const session=await getMiniSession(request.headers);
   if(!session)throw new PrivateApiError(401,'Sign in through Telegram.');
-  await limitUserMutation(request,session.user.id);
   return session.user.id;
 }
 export async function limitUserMutation(request:Request,userId:string){

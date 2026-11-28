@@ -16,9 +16,11 @@ import {maskPhoneDisplay} from '@/lib/phone-mask';
 import {winnersQueryUrl} from '@/lib/catalog-query';
 import {readPrivateQuery} from './private-query-cache';
 import {prefetchResultNumbers} from './result-query';
+import {homeAuctionImageSizes} from '@/lib/media-renditions';
 export function WinnerCards({items,carousel=false,allowDemo=false}:{items:CatalogAuction[];carousel?:boolean;allowDemo?:boolean}){
  const {language}=useMiniLocale(),{queryIdentity,status,me,openRegistration}=useTelegram(),am=language==='am',trigger=useRef<HTMLElement|null>(null),[selected,setSelected]=useState<CatalogAuction|null>(null);
  const winners=items.filter(item=>(!item.isDemo||allowDemo)&&item.status==='closed'&&item.result?.source==='SETTLED'&&item.result.outcome==='WINNER');
+ const sizes=carousel?'(max-width:371px) 208px, (max-width:500px) 56vw, 280px':homeAuctionImageSizes;
  useEffect(()=>{for(const item of items)if(item.status==='closed')seedAuctionQuery(queryIdentity,item)},[items,queryIdentity]);
  if(!winners.length)return <p className={styles.empty}><MiniPhrase en="Confirmed winners will appear here after settlement is final." am="ውጤቱ ከተጠናቀቀ በኋላ የተረጋገጡ አሸናፊዎች እዚህ ይታያሉ።"/></p>;
  const cards=winners.map((item,index)=>{
@@ -27,6 +29,7 @@ export function WinnerCards({items,carousel=false,allowDemo=false}:{items:Catalo
   const cover=homeBanner??item.product.images[0]?.path;
   const name=result.winnerDisplay||(!carousel?result.winnerUsername:null),phone=maskPhoneDisplay(result.winnerPhoneMasked);
   const identity=carousel?[name,phone].filter(Boolean).join(' · ')||undefined:undefined;
+  const priority=!carousel&&index===0,eager=carousel?index===0:index<2;
   const warm=()=>prefetchResultNumbers(queryIdentity,item.code);
   return <button className={styles.card} type="button" key={item.code} data-winner-code={item.code} onPointerDown={warm} onFocus={warm} onClick={event=>{
    if(status!=='authenticated'||!me?.user?.id||!queryIdentity){openRegistration();return}
@@ -35,8 +38,8 @@ export function WinnerCards({items,carousel=false,allowDemo=false}:{items:Catalo
    const confirmed=snapshot?.fresh?snapshot.value.items.find(candidate=>candidate.code===item.code&&candidate.result?.source==='SETTLED'&&candidate.result.publishedAt===result.publishedAt):undefined;
    setSelected(confirmed??item);
   }} aria-label={`${am?'ውጤት':'Result'}: ${title}`} aria-description={identity}>
-   {!homeBanner&&winnerBannerData(item)?<WinnerBanner auction={item} compact={carousel} eager={index===0}/>:<div className={styles.photo} data-photo={homeBanner?'banner':undefined}>
-    <CatalogImage key={cover} src={cover} alt={title} eager={index===0} winner={!!homeBanner} sizes={carousel?'(max-width:371px) 208px, (max-width:500px) 56vw, 280px':undefined}/>
+   {!homeBanner&&winnerBannerData(item)?<WinnerBanner auction={item} compact={carousel} priority={priority} eager={eager} sizes={sizes}/>:<div className={styles.photo} data-photo={homeBanner?'banner':undefined}>
+    <CatalogImage key={cover} src={cover} alt={title} priority={priority} eager={eager} winner={!!homeBanner} sizes={sizes}/>
     {!homeBanner&&<span className={styles.badge}><MiniPhrase en={item.isDemo?'Demo winner':'Winner'} am={item.isDemo?'የሙከራ አሸናፊ':'አሸናፊ'}/></span>}
    </div>}
    <div className={styles.cardBody}><h3>{title}</h3>

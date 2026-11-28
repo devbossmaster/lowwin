@@ -49,6 +49,31 @@ beforeEach(()=>{
 });
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()});
 
+describe('browser session details',()=>{
+  const sessionRequest=()=>handleAuth(new Request(origin+'/api/auth/get-session'));
+  it('allows public account fields and preserves session-cookie renewal',async()=>{
+    const user={id:'member',name:'Member',email:'player@example.test',emailVerified:true,image:null};
+    const session={expiresAt:'2030-01-01T00:00:00Z',userId:user.id};
+    mocks.handler.mockResolvedValue(Response.json({
+      user:{...user,telegramPhoneNumber:'fixture-private',extraField:'internal'},
+      session:{...session,token:'fixture-token',ipAddress:'127.0.0.1',userAgent:'fixture-agent'},
+    },{headers:{'Set-Cookie':'refreshed=fixture; HttpOnly','Content-Length':'1000','Vary':'Origin'}}));
+    const response=await sessionRequest();
+    expect(await response.json()).toEqual({session,user});
+    expect(response.headers.get('cache-control')).toContain('private, no-store');
+    expect(response.headers.get('vary')).toContain('Cookie');
+    expect(response.headers.get('vary')).toContain('Origin');
+    expect(response.headers.get('set-cookie')).toContain('HttpOnly');
+    expect(response.headers.has('content-length')).toBe(false);
+  });
+  it('preserves a signed-out result and cookie expiry',async()=>{
+    mocks.handler.mockResolvedValue(Response.json(null,{headers:{'Set-Cookie':'session=; Max-Age=0'}}));
+    const response=await sessionRequest();
+    expect(await response.json()).toBeNull();
+    expect(response.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+});
+
 describe('safe Telegram authentication diagnostics',()=>{
   it('forwards only server-verified photo metadata and the fresh contact snapshot on a resumed Telegram session',async()=>{
     const photo='https://t.me/i/userpic/320/verified.jpg',user={id:'private-player',name:'Private player',image:null};

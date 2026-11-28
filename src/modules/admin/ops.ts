@@ -8,7 +8,7 @@ import {queueNotificationDeletion} from '../notifications/broadcast-delete';
 import {Prisma,type PrismaClient} from '@prisma/client';
 import {z} from 'zod';
 import {requireAdmin} from './boundary';
-import {permissions,type Permission} from './permissions';
+import {assertPermission,permissions,type Permission} from './permissions';
 import {AdminError} from './errors';
 import {digest} from './crypto';
 import {openContact} from '../fulfillment/crypto';
@@ -56,9 +56,10 @@ export function pageInput(params:URLSearchParams){return z.object({page:z.coerce
 async function validateBroadcastImage(tx:Prisma.TransactionClient,imageId?:string|null){
  if(imageId&&!await tx.managedMedia.findFirst({where:{id:imageId,purpose:'CATALOG'},select:{id:true}}))throw new AdminError(422,'Upload a validated catalog image first. Winner photographs cannot be broadcast.');
 }
-export async function opsMutation(client:PrismaClient,headers:Headers,action:OpsAction,raw:unknown){
+export async function opsMutation(client:PrismaClient,headers:Headers,action:OpsAction,raw:unknown,staff?:Awaited<ReturnType<typeof requireAdmin>>){
  if(!Object.hasOwn(schemas,action))throw new AdminError(404,'Unknown staff command.');
- const actor=await requireAdmin(client,headers,{permission:commandPermission[action]});
+ const actor=staff??await requireAdmin(client,headers);
+ assertPermission(actor.role,commandPermission[action]);
  if(action==='resultPublish'||action==='winnerPhoto')throw new AdminError(410,'Results publish automatically. Only Winners banners can be edited.');
  const input=schemas[action].parse(raw),hash=digest(JSON.stringify({action,input}));
  if(action==='suspend'&&actor.role!=='OWNER')throw new AdminError(403,'Only the Owner can change bidding access.');

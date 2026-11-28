@@ -32,9 +32,10 @@ export function WinnersClientList({initial,carousel=false}:{initial?:WinnersData
   const phone=result.winnerPhoneMasked;
   return {...preview,result:{...preview.result,winnerDisplay:result.winnerDisplay,winnerPhoneMasked:phone?.includes('*')?maskPhoneDisplay(phone):null}};
  }):data?.items;
+ const awaitingSessionOrData=query.status==='loading'||query.status==='authenticated';
  return <div data-winners-ready={!!data&&!busy||undefined} data-winners-refreshing={query.fetching||undefined}>
-  {(data||query.error||!['loading','authenticated'].includes(query.status))&&(!carousel||!data||!!query.error)&&<PrivateState query={query}/>}
-  {!data&&!query.error&&['loading','authenticated'].includes(query.status)&&<WinnersListLoading/>}
+  {(!!query.error||!awaitingSessionOrData||busy)&&<PrivateState query={query}/>}
+  {!data&&!query.error&&awaitingSessionOrData&&<WinnersListLoading/>}
   {query.status==='authenticated'&&data&&items&&<><WinnerCards items={items} carousel={carousel} allowDemo={data.allowDemo}/>{!carousel&&data.totalPages>1&&<nav className="pagination" aria-label="Winner pages"><button disabled={busy||data.page<=1} onClick={()=>setPage(data.page-1)}><MiniPhrase en="Previous" am="ወደ ኋላ"/></button><span>{data.page} / {data.totalPages}</span><button disabled={busy||data.page>=data.totalPages} onClick={()=>setPage(data.page+1)}><MiniPhrase en="Next" am="ቀጣይ"/></button></nav>}</>}
  </div>;
 }

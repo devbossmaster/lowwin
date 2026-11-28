@@ -4,6 +4,7 @@ import {describe,expect,it} from 'vitest';
 import type {CatalogAuction} from '../src/modules/auctions/catalog';
 import {MiniLocaleProvider} from '../src/components/mini-locale';
 import {WinnerBanner,winnerBannerData} from '../src/components/winner-banner';
+import {WinnerCards} from '../src/components/winner-cards';
 
 const photo='/api/media/6eef552c-6db2-4bc8-8dd4-c9c93bbab301';
 function auction(change:Record<string,unknown>={}):CatalogAuction{return {
@@ -16,6 +17,16 @@ function auction(change:Record<string,unknown>={}):CatalogAuction{return {
 const render=(item:CatalogAuction,language:'en'|'am'='en')=>renderToStaticMarkup(createElement(MiniLocaleProvider,{initialLanguage:language,children:createElement(WinnerBanner,{auction:item})}));
 
 describe('authoritative winner announcement banner',()=>{
+ it('prioritizes the first full-page banner, starts the second eagerly and defers lower results',()=>{
+  const items=['41','42','43'].map(code=>auction({code,result:{...auction().result,publishedAt:'2026-11-24T10:00:00Z',winnerBannerPath:photo}}));
+  const html=renderToStaticMarkup(createElement(WinnerCards,{items}));
+  const images=html.match(/<img\b[^>]*>/g)??[];
+  expect(images).toHaveLength(3);
+  expect(images[0]).toContain('fetchPriority="high"');expect(images[0]).toContain('loading="eager"');
+  expect(images[1]).toContain('loading="eager"');expect(images[1]).not.toContain('fetchPriority="high"');
+  expect(images[2]).toContain('loading="lazy"');
+  for(const image of images){expect(image).toContain('calc(100vw - 32px)');expect(image).toContain('scope=winner')}
+ });
  it('announces a real settled V4 winning number without presenting it as a currency charge',()=>{
   const html=render(auction());expect(html).toContain('Winning number');expect(html).toContain('0.54');expect(html).not.toContain('ETB');expect(html).toContain('alt="Rugass 20,000 mAh power bank"');expect(html).not.toContain('>Rugass 20,000 mAh power bank<');expect(html).not.toContain('***5294');expect(html).toContain('data-photo="product"');
  });

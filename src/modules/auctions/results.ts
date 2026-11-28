@@ -11,7 +11,12 @@ export function listCompletedWinners(client:PrismaClient,page=1,pageSize=12){
  return cachedPublicData(`completed-winners:${page}:${pageSize}`,5000,()=>client.$transaction(async tx=>{
   const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
   const where:Prisma.AuctionWhereInput={AND:[publicWhere(now),finalizedDemoFilter(),{status:'CLOSED',settlement:{is:{outcome:'WINNER',winningPoints:{not:null},completedAt:{lte:now},publication:{is:{publishedAt:{lte:now}}}}}}]};
-  const [rows,total]=await Promise.all([tx.auction.findMany({where,select:publicAuctionSelect,orderBy:[{settlement:{publication:{publishedAt:'desc'}}},{id:'desc'}],take:pageSize,skip:(page-1)*pageSize}),tx.auction.count({where})]);
+  const offset=(page-1)*pageSize;
+  const rows=await tx.auction.findMany({where,select:publicAuctionSelect,orderBy:[{settlement:{publication:{publishedAt:'desc'}}},{id:'desc'}],take:pageSize,skip:offset});
+  // A partial last page already gives the exact count within this snapshot.
+  // An empty later page can be arbitrarily far beyond the actual end.
+  const lastPage=rows.length<pageSize&&(offset===0||rows.length>0);
+  const total=lastPage?offset+rows.length:await tx.auction.count({where});
   return {items:rows.map(row=>toPublicAuction(row,now)),total,page,totalPages:Math.ceil(total/pageSize),serverNow:now.toISOString()};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,maxWait:10000,timeout:20000}));
 }

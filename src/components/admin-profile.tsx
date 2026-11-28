@@ -6,6 +6,7 @@ import {KeyRound,LogOut,Mail,ShieldCheck} from 'lucide-react';
 import {AdminHeading,ErrorNotice} from './admin-ui';
 import {adminRequest,clearAdminCache,signOutAdmin,useAdminQuery} from './admin-query';
 import {notifyAdminAction} from './admin-action-toast';
+import {announceStaffSessionChange} from '@/lib/staff-session-events';
 
 type ProfileAction = 'change-email' | 'change-password' | 'sign-out';
 
@@ -61,6 +62,7 @@ export function AdminProfile() {
       await adminRequest('profile',{action:'change-password',currentPassword,newPassword});
       form.reset();
       clearAdminCache();
+      announceStaffSessionChange();
       notifyAdminAction('Password changed. Sign in with your new password.');
       returnToLogin();
     });

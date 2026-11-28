@@ -1,5 +1,6 @@
 'use client';
 import {LOWWIN_LOGO_SRC} from '@/lib/brand';
+import {watchStaffSession} from '@/lib/staff-session-events';
 import {createContext,useContext,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AdminLink as Link} from './admin-query';
 import {usePathname,useRouter,useSearchParams} from 'next/navigation';
@@ -14,6 +15,7 @@ export function AdminShell({children,access}:{children:React.ReactNode;access:Ad
 function Workspace({children,access}:{children:React.ReactNode;access:AdminAccess}){
  const path=usePathname(),search=useSearchParams(),route=path+(search.size?'?'+search.toString():''),router=useRouter(),task=activeTask(path),tasks=allowedTasks(access.role).filter(t=>t.area===task.area),[open,setOpen]=useState(false),[error,setError]=useState('');const drawer=useRef<HTMLElement>(null),trigger=useRef<HTMLButtonElement>(null);
  useEffect(()=>setOpen(false),[path]);
+ useEffect(()=>watchStaffSession(()=>{clearAdminCache();window.location.reload()}),[]);
  useLayoutEffect(()=>{navigation.set(path,route);const scroll=positions.get(route);const frame=requestAnimationFrame(()=>{if(scroll!==undefined)window.scrollTo({top:scroll,behavior:'instant'})});const save=()=>positions.set(route,window.scrollY);window.addEventListener('scroll',save,{passive:true});return()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',save)}},[route]);
  useEffect(()=>{if(!access.expiresAt)return;const remaining=new Date(access.expiresAt).getTime()-Date.now();const timer=setTimeout(()=>{clearAdminCache();router.replace('/admin/login');router.refresh()},Math.max(0,remaining));return()=>clearTimeout(timer)},[access.expiresAt,router]);
  useEffect(()=>{if(!open)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';drawer.current?.querySelector<HTMLButtonElement>('button')?.focus();function key(e:KeyboardEvent){if(e.key==='Escape'){setOpen(false);trigger.current?.focus()}if(e.key==='Tab'){const nodes=drawer.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled])');if(!nodes?.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}document.addEventListener('keydown',key);return()=>{document.body.style.overflow=old;document.removeEventListener('keydown',key)}},[open]);

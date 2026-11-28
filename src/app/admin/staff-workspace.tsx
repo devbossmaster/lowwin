@@ -1,10 +1,9 @@
-import {createHash} from 'node:crypto';
 import {headers} from 'next/headers';
 import {redirect} from 'next/navigation';
 import {AdminShell} from '@/components/admin-shell';
 import {StaffLogin} from '@/components/staff-login';
 import {db} from '@/lib/db';
-import {requireAdmin} from '@/modules/admin/boundary';
+import {adminCacheIdentity,requireAdmin} from '@/modules/admin/boundary';
 import {AdminError} from '@/modules/admin/errors';
 import {permissions} from '@/modules/admin/permissions';
 
@@ -26,6 +25,6 @@ export async function StaffWorkspace({children,signIn=false}:{children:React.Rea
     </main>;
   }
   const grants=permissions(actor.role);
-  const cacheIdentity=createHash('sha256').update(JSON.stringify([actor.id,actor.sessionId,actor.role,grants])).digest('hex');
+  const cacheIdentity=adminCacheIdentity(actor.id,actor.sessionId,actor.role);
   return <AdminShell access={{role:actor.role,permissions:grants,cacheIdentity,expiresAt:actor.expiresAt.toISOString()}}>{children}</AdminShell>;
 }

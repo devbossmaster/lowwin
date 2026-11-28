@@ -1,6 +1,14 @@
 import type { NextConfig } from 'next';
+import {publicBrandRasters} from './src/lib/brand';
+// Next caps localPatterns at 25. A literal list of the bundled file names
+// keeps older campaign URLs working without opening the whole images directory.
+const brandFiles = [...publicBrandRasters].filter(path=>path.startsWith('/images/')).map(path=>path.slice('/images/'.length));
 const config: NextConfig = {
-  images:{localPatterns:[{pathname:'/**',search:''},{pathname:'/banner11.png',search:'?v=forest-1'},{pathname:'/logo.png',search:'?v=forest-1'}]},
+  images:{localPatterns:[
+    ...[`/images/{${brandFiles.join(',')}}`, '/banner11.png', '/logonew.png', '/logo.png', '/icons/**', '/catalog/**', '/_next/static/media/**'].map(pathname=>({pathname,search:''})),
+    {pathname:'/banner11.png',search:'?v=forest-1'},
+    {pathname:'/logo.png',search:'?v=forest-1'},
+  ]},
   async redirects(){return [{source:'/:path*',has:[{type:'host' as const,value:'www.lowwin.shop'}],destination:'https://lowwin.shop/:path*',permanent:true}]},
   allowedDevOrigins: ['unpurged-nickolas-unlevelly.ngrok-free.dev'],
   // Isolate browser-test servers from the owner's running development app.

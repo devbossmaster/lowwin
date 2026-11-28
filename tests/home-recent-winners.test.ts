@@ -32,8 +32,9 @@ describe('Home recent winners retain public cards and refresh quietly',()=>{
  it('keeps cached cards and useful retry feedback after a failed refresh',()=>{
   f.query.error='Synthetic refresh failure';const html=render();expect(html).toContain('Saved winner cards');expect(html).toContain('Showing saved details. Refresh failed.');expect(html).toContain('Retry');expect(html).not.toContain('Loading winners');
  });
- it('preserves full Winners-page refresh behavior and avoids seeding a different page',()=>{
-  f.query.fetching=true;expect(render(false)).toContain('Updating');expect(f.privateOptions?.pollMs).toBe(miniQueryPolicy('/api/results/winners').staleMs);f.page=2;render(false,saved);expect(f.privateOptions?.initialData).toBeUndefined();
+ it('keeps the full Winners page in place during revalidation and gives feedback when actually changing pages',()=>{
+  f.query.fetching=true;const html=render(false);expect(html).toContain('Saved winner cards');expect(html).not.toContain('Updating');expect(f.privateOptions?.pollMs).toBe(miniQueryPolicy('/api/results/winners').staleMs);
+  f.page=2;f.query.isPlaceholderData=true;expect(render(false,saved)).toContain('Updating');expect(f.privateOptions?.initialData).toBeUndefined();
  });
  it.each(['loading','authenticated'] as const)('ignores an old guest snapshot during %s session restoration and the first signed-in read',status=>{
   f.identityStatus=status;

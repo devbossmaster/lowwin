@@ -1,5 +1,6 @@
 'use client';
 import {LOWWIN_LOGO_SRC} from '@/lib/brand';
+import {announceStaffSessionChange} from '@/lib/staff-session-events';
 import {useEffect,useState} from 'react';
 import {ArrowLeft} from 'lucide-react';
 import {StaffPasswordField} from './staff-password-field';
@@ -10,6 +11,7 @@ export async function staffRequest(action:string,body:unknown){
  const response=await fetch(`/api/auth/${route}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error(data.error?.message??data.error??data.message??'Authentication could not complete. Please retry.');
+ if(action==='login'||action==='logout'||action==='reset')announceStaffSessionChange();
  return data;
 }
 

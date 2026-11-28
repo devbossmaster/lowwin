@@ -8,7 +8,7 @@ import {MiniPhrase,useMiniLocale} from './mini-locale';
 import styles from './home-banner.module.css';
 import type {LearnMoreMedia} from '@/lib/learn-more-media';
 import type {HomeExperience} from '@/modules/admin/content-schema';
-import {LOWWIN_HOME_BANNER_SRC,lowwinHomeBanner} from '@/lib/brand';
+import {LOWWIN_HOME_BANNER_SRC,lowwinHomeBanner,publicBrandRasters} from '@/lib/brand';
 // Keep the current page visible while the sheet's code loads.
 const LearnMoreSheet=dynamic(()=>import('./learn-more-sheet'),{loading:()=>null});
 type Copy={headline:string;headlineAm:string;lead:string;leadAm:string};
@@ -24,7 +24,7 @@ export function HomeHero({copy,videoId,media,experience}:{copy:Copy;videoId?:str
  const banner=lowwinHomeBanner(language,configuredBanner);
  const showcase=banner===LOWWIN_HOME_BANNER_SRC[language];
  const alt=showcase?(language==='am'?'PS5፣ iPhone፣ Samsung Galaxy፣ የጆሮ ማዳመጫና ዘመናዊ ሰዓት በሰማያዊ መድረክ ላይ':'PS5, iPhone, Samsung Galaxy, earbuds and a smartwatch on a blue display'):'';
- const {props:image}=getImageProps({alt,quality:75,loading:'eager',fetchPriority:'high',src:banner,width:1840,height:800,sizes:'(max-width: 460px) 100vw, 460px'});
+ const {props:image}=getImageProps({alt,quality:75,loading:'eager',fetchPriority:'high',src:banner,unoptimized:!publicBrandRasters.has(banner),width:1840,height:800,sizes:'(max-width: 460px) 100vw, 460px'});
  return <>
   <section className={`relative overflow-hidden ${styles.banner} ${styles.artworkBanner}`} aria-labelledby="home-headline" lang={language} data-home-hero>
    <div className={styles.bannerMain}>

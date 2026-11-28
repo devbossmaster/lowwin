@@ -33,3 +33,14 @@ export function lowwinMobileHomeBanner(language:'en'|'am',configured?:string|nul
 export function lowwinDesktopHomeBanner(language:'en'|'am',configured?:string|null){
  return lowwinHomeBanner(language,configured);
 }
+
+// Only these bundled public images may enter the shared Next image cache.
+// Custom artwork is requested directly so its server-side access rules apply.
+export const publicBrandRasters = new Set([
+ ...legacyBanners, ...Object.values(LOWWIN_HOME_BANNER_SRC), LOWWIN_ICON_SRC, LOWWIN_LOGO_SRC,
+ '/images/lowwin-demo-headphones.webp', '/images/lowwin-logo-20261030.webp',
+ '/images/lowwin-icon-20261030.png', '/images/lowwin-launch-mark.webp',
+ '/images/lowwin-referral-share-20261119.jpg', '/images/lowwin-blue-black-prizes-20261117.webp',
+ '/images/lowwin-blue-black-prizes-20261118.webp', '/images/lowwin-family-home-blue-20261118.webp',
+ '/images/lowwin-family-home-blue-mobile-20261118.webp', '/logo.png', '/logonew.png',
+]);

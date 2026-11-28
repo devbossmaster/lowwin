@@ -248,12 +248,15 @@ async function prepareMedia(data:z.infer<typeof schemas.media>,role:StaffRole){
  if(clean.length>2097152)throw new AdminError(422,'Re-encoded image exceeds 2 MiB.');
  return clean;
 }
-export async function adminMutation(client:PrismaClient,headers:Headers,action:AdminAction,raw:unknown) {
+export async function adminMutation(client:PrismaClient,headers:Headers,action:AdminAction,raw:unknown,staff?:Awaited<ReturnType<typeof requireAdmin>>) {
   if(!Object.hasOwn(schemas,action))throw new AdminError(404,'Unknown admin command.');
   const scheduleChange=action==='deadline'||action==='startTime';
   const boundedAuctionControl=scheduleChange||action==='replaceProduct';
   const highRisk=boundedAuctionControl||['cancel','publish','fee','homeOrder','presentation','removeCancelled'].includes(action);
-  const input=schemas[action].parse(raw),permission=action==='content'&&['terms','privacy'].includes(schemas.content.parse(input).id)?'settings':highRisk?'cancel':'catalog',owner=await requireAdmin(client,headers,{permission}),hash=digest(JSON.stringify({action,input}));
+  const owner=staff??await requireAdmin(client,headers);
+  const input=schemas[action].parse(raw),permission=action==='content'&&['terms','privacy'].includes(schemas.content.parse(input).id)?'settings':highRisk?'cancel':'catalog';
+  assertPermission(owner.role,permission);
+  const hash=digest(JSON.stringify({action,input}));
   // Image decoding can take seconds. Start it before opening the transaction and
   // keep its result behind the fresh authorization and idempotency checks.
   const mediaPreparation=action==='media'?

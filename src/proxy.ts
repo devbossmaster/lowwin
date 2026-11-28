@@ -33,8 +33,26 @@ const standaloneTypography=`@font-face{font-family:'DM Sans';src:url('${LOWWIN_B
 @font-face{font-family:'Lowwin Ethiopic';src:url('${LOWWIN_ETHIOPIC_FONT_SRC}') format('woff2');font-weight:100 900;font-display:swap;unicode-range:U+030E,U+1200-1399,U+2D80-2DDE,U+AB01-AB2E,U+1E7E0-1E7FE}
 body{font-family:'DM Sans','Lowwin Ethiopic',system-ui,sans-serif}h1,strong{font-family:'Outfit','Lowwin Ethiopic',system-ui,sans-serif}`;
 
+function renderStaffPage(request: NextRequest) {
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString('base64');
+  const scriptSources = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"];
+  if (process.env.NODE_ENV === 'development') scriptSources.push("'unsafe-eval'");
+  const policy = [
+    `script-src ${scriptSources.join(' ')}`,
+    "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'",
+  ].join('; ');
+  // Next reads the request policy to attach the same nonce to hydration scripts.
+  const headers = new Headers(request.headers);
+  headers.set('Content-Security-Policy', policy);
+  const response = NextResponse.next({request: {headers}});
+  response.headers.set('Content-Security-Policy', policy);
+  response.headers.set('X-Frame-Options', 'DENY');
+  return response;
+}
+
 export async function proxy(request:NextRequest) {
   const path=request.nextUrl.pathname;
+  if(path==='/admin'||path==='/admin/login')return renderStaffPage(request);
   if(path==='/'&&request.method==='GET'&&!request.headers.has('next-router-prefetch')&&(request.headers.get('sec-fetch-dest')??'document')==='document'){
     const code=referralCodeFromParams(request.nextUrl.searchParams);
     const sealed=code&&!/prefetch|prerender/i.test(request.headers.get('sec-purpose')??request.headers.get('purpose')??'')?sealWebsiteReferral(code):null;
@@ -76,7 +94,7 @@ export async function proxy(request:NextRequest) {
   if(/^\/api\/results\/[A-Za-z0-9-]{1,120}(?:\/breakdown)?$/.test(path)||/^\/api\/catalog\/auctions\/[A-Za-z0-9-]{1,120}$/.test(path)||guardedApis.has(path)||/^\/api\/payments\/arifpay\/checkouts\/[0-9a-f-]{36}$/i.test(path)||/^\/api\/favorites\/[a-z0-9-]{1,120}$/.test(path)||/^\/api\/auctions\/[a-z0-9-]{1,120}\/(bids|discount-quote)$/.test(path))return NextResponse.next();
   // Verify.et calls these exact endpoints without a Telegram session. The route
   // validates its signed raw body before accepting a test or payment event.
-  if(path==='/api/payments/verify-et/webhook'||path==='/api/payments/arifpay/webhook'||path==='/telegram'||path==='/api/onboarding/contact'||path==='/admin'||path==='/admin/login'||path.startsWith('/api/admin/')||path.startsWith('/api/auth/')||path==='/api/bot/webhook')return NextResponse.next();
+  if(path==='/api/payments/verify-et/webhook'||path==='/api/payments/arifpay/webhook'||path==='/telegram'||path==='/api/onboarding/contact'||path.startsWith('/api/admin/')||path.startsWith('/api/auth/')||path==='/api/bot/webhook')return NextResponse.next();
   const staffPage=path.startsWith('/admin/');
   let allowed=false,unavailable=false;
   try {
@@ -91,7 +109,7 @@ export async function proxy(request:NextRequest) {
   const destination=miniReturnPath(path+request.nextUrl.search),entryUrl=new URL(staffPage?'/admin':customerLoginPath(destination),request.url);
   // An unavailable database is not an invalid login. Keep access closed, but
   // let API clients offer Retry instead of treating a live session as signed out.
-  const response=allowed?NextResponse.next():path.startsWith('/api/')?NextResponse.json({error:unavailable?'Connection interrupted. Please retry.':'Log in with Telegram to continue.'},{status:unavailable?503:401}):unavailable?new NextResponse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Try again | Lowwin</title><style>${standaloneTypography}</style><body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#f2f2f7;color:#16202c"><main style="padding:32px;text-align:center"><h1 style="font-size:28px">Connection busy</h1><p>Please try again.</p><a href="" style="display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:130px;border-radius:12px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600">Retry</a></main></body></html>`,{status:503,headers:{'Content-Type':'text/html; charset=utf-8'}}):NextResponse.redirect(entryUrl,{status:request.method==='GET'||request.method==='HEAD'?307:303});
+  const response=allowed?(staffPage?renderStaffPage(request):NextResponse.next()):path.startsWith('/api/')?NextResponse.json({error:unavailable?'Connection interrupted. Please retry.':'Log in with Telegram to continue.'},{status:unavailable?503:401}):unavailable?new NextResponse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Try again | Lowwin</title><style>${standaloneTypography}</style><body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#f2f2f7;color:#16202c"><main style="padding:32px;text-align:center"><h1 style="font-size:28px">Connection busy</h1><p>Please try again.</p><a href="" style="display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:130px;border-radius:12px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600">Retry</a></main></body></html>`,{status:503,headers:{'Content-Type':'text/html; charset=utf-8'}}):NextResponse.redirect(entryUrl,{status:request.method==='GET'||request.method==='HEAD'?307:303});
   if(unavailable)response.headers.set('Retry-After','5');
   response.headers.set('Cache-Control','private, no-store, max-age=0');
   response.headers.set('Vary','Cookie');

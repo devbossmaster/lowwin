@@ -5,6 +5,7 @@ import NextLink from 'next/link';
 import {useRouter} from 'next/navigation';
 import type {ComponentProps} from 'react';
 import {AdminPrefetchBudget,adminMutationResources,adminResourceMatches,adminResourcePath,adminRouteResources} from '@/lib/admin-query-policy';
+import {announceStaffSessionChange} from '@/lib/staff-session-events';
 const Identity=createContext('');
 const AllowedRoutes=createContext<readonly string[]>([]),prefetchBudget=new AdminPrefetchBudget();
 type AdminSession={identity:string;client:QueryClient};
@@ -21,6 +22,7 @@ export async function signOutAdmin(){
  const response=await fetch('/api/auth/sign-out',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
  if(!response.ok)throw Error('Sign out failed. Try again.');
  clearAdminCache();
+ announceStaffSessionChange();
 }
 export function AdminQueryProvider({identity,allowedRoutes=[],children}:{identity:string;allowedRoutes?:readonly string[];children:React.ReactNode}){
  const [client]=useState(()=>new QueryClient({defaultOptions:{queries:{staleTime:15000,gcTime:5*60000,retry:false,refetchOnWindowFocus:false}}}));
@@ -31,7 +33,9 @@ function requireCurrentSession(session:AdminSession){
  if(active?.identity!==session.identity||active.client!==session.client)throw Error('Your staff session changed. Reload this workspace.');
 }
 async function transport<T>(path:string,body:unknown,signal:AbortSignal|undefined,session:AdminSession):Promise<T>{
- const response=await fetch('/api/admin/'+path,{cache:'no-store',signal,...(body!==undefined?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+ const headers=new Headers({'x-lowwin-admin-workspace':session.identity});
+ if(body!==undefined)headers.set('Content-Type','application/json');
+ const response=await fetch('/api/admin/'+path,{cache:'no-store',signal,headers,...(body!==undefined?{method:'POST',body:JSON.stringify(body)}:{})});
  const result=await response.json().catch(()=>null);
  requireCurrentSession(session);
  signal?.throwIfAborted();

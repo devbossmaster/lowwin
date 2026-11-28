@@ -2,7 +2,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { adminSessionExpiry } from '@/lib/admin-security';
 import { signedSessionToken } from '../auth/signed-session';
 import { AdminError } from './errors';
-import { assertPermission, type Permission, type StaffRole } from './permissions';
+import { assertPermission, permissions, type Permission, type StaffRole } from './permissions';
+import { digest } from './crypto';
 import { measureAdmin } from './timing';
 
 export const adminHeaders = {
@@ -10,6 +11,10 @@ export const adminHeaders = {
   Vary: 'Cookie',
   'X-Robots-Tag': 'noindex',
 };
+
+export function adminCacheIdentity(userId: string, sessionId: string, role: StaffRole) {
+  return digest(JSON.stringify([userId, sessionId, role, permissions(role)]));
+}
 
 type AdminSessionRow = {
   id: string;
@@ -72,6 +77,10 @@ export function requireAdmin(
     }
 
     const role = 'OWNER' as StaffRole;
+    const workspace = headers.get('x-lowwin-admin-workspace');
+    if (workspace !== null && workspace !== adminCacheIdentity(row.userId, row.id, role)) {
+      throw new AdminError(403, 'Your staff session changed. Reload this workspace.', 'ADMIN_LOGIN_REQUIRED');
+    }
     if (options.permission) assertPermission(role, options.permission);
     return { id: row.userId, role, sessionId: row.id, now, mfaAt: null, expiresAt };
   });

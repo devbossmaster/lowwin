@@ -21,6 +21,13 @@ describe('staging result visibility keeps finality and normal exclusions',()=>{
    {OR:[{isDemo:false},{isDemo:true,isSettlementFixture:true}]},
    {status:'CLOSED',settlement:{is:{outcome:'WINNER',winningPoints:{not:null},completedAt:{lte:now},publication:{is:{publishedAt:{lte:now}}}}}},
   ]));
+  expect(tx.auction.count).not.toHaveBeenCalled();
+ });
+ it('retains the true pagination total when a bookmarked page is beyond the last winner',async()=>{
+  environment();const {tx,client}=database();
+  tx.auction.count.mockResolvedValue(2);
+  expect(await listCompletedWinners(client,3,12)).toMatchObject({items:[],page:3,total:2,totalPages:1});
+  expect(tx.auction.count).toHaveBeenCalledWith({where:tx.auction.findMany.mock.calls[0][0].where});
  });
  it('retains final settlement gating before any bid aggregates in the breakdown',async()=>{
   environment();const {tx,client}=database();expect(await getResultBreakdown(client,'DEMO-preview',breakdownQuery.parse({}))).toBeNull();
