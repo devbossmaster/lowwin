@@ -35,6 +35,8 @@ export async function getDepositBonusPolicy(client:PrismaClient|Tx,ready?:boolea
 const cents=z.string().regex(/^[1-9]\d{0,12}$/);
 const quoteSchema=z.object({policyVersion:z.number().int().positive(),percent:z.number().int().min(10).max(100),minAmountCents:cents,maxBonusCents:cents.nullable(),validityDays:z.number().int().min(1).max(365),endsAt:z.iso.datetime().nullable(),quotedAt:z.iso.datetime(),amountCents:cents}).strict();
 export type DepositBonusQuote=z.infer<typeof quoteSchema>;
+export type LockedDepositBonusPolicy={enabled:boolean;percent:number;minCents:bigint;maxBonusCents:bigint|null;validityDays:number;endsAt:Date|null;version:number;now:Date};
+export const lockedDepositBonusPolicyFields=Prisma.sql`enabled,percent,"minCents","maxBonusCents","validityDays","endsAt",version,clock_timestamp() AT TIME ZONE 'UTC' AS now`;
 export function calculateDepositBonus(principal:bigint,percent:number,cap:bigint|null){const amount=principal*BigInt(percent)/100n;return cap!==null&&amount>cap?cap:amount;}
 export function depositBonusQuote(order:Pick<ChapaCheckout,'purpose'|'initialization'|'amountCents'>):DepositBonusQuote|null{
  const value=order.initialization&&typeof order.initialization==='object'&&!Array.isArray(order.initialization)?order.initialization.depositBonus:undefined;
@@ -50,7 +52,10 @@ export function ownDepositBonus(order:Pick<ChapaCheckout,'purpose'|'initializati
  * Later disabling/ending an offer does not rewrite an already quoted payment. */
 export async function quoteDepositBonusInTransaction(tx:Tx,amountCents:bigint,ready:boolean):Promise<DepositBonusQuote|null>{
  if(!ready)return null;
- const [row]=await tx.$queryRaw<Array<{enabled:boolean;percent:number;minCents:bigint;maxBonusCents:bigint|null;validityDays:number;endsAt:Date|null;version:number;now:Date}>>`SELECT *,clock_timestamp() AT TIME ZONE 'UTC' AS now FROM "DepositBonusPolicy" WHERE id='default' FOR SHARE`;
+ const [row]=await tx.$queryRaw<LockedDepositBonusPolicy[]>`SELECT ${lockedDepositBonusPolicyFields} FROM "DepositBonusPolicy" WHERE id='default' FOR SHARE`;
+ return quoteLockedDepositBonus(row,amountCents);
+}
+export function quoteLockedDepositBonus(row:LockedDepositBonusPolicy|null|undefined,amountCents:bigint):DepositBonusQuote|null{
  if(!row?.enabled||amountCents<row.minCents||row.endsAt&&row.endsAt<=row.now)return null;
  const bonus=calculateDepositBonus(amountCents,row.percent,row.maxBonusCents);if(bonus<=0n)return null;
  return {policyVersion:row.version,percent:row.percent,minAmountCents:String(row.minCents),maxBonusCents:row.maxBonusCents===null?null:String(row.maxBonusCents),validityDays:row.validityDays,endsAt:row.endsAt?.toISOString()??null,quotedAt:row.now.toISOString(),amountCents:String(bonus)};

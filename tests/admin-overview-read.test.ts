@@ -8,14 +8,15 @@ describe('progressive minimal admin Overview',()=>{
   const $queryRaw=vi.fn()
    .mockResolvedValueOnce([{auctions:2,players:1683,deliveries:0,newMembers:8}])
    .mockRejectedValueOnce(Error('receipt read unavailable'))
-   .mockResolvedValueOnce([{count:11}]);
+   .mockResolvedValueOnce([{count:11}])
+   .mockResolvedValueOnce([{paidEtb:'173.50'}]);
   const value=await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'owner',role:'OWNER',now});
   expect(value).toMatchObject({
    auctions:{state:'ready',count:2},players:{state:'ready',count:1683},walletPaidBids:{state:'ready',count:11},
-   deliveries:{state:'ready',count:0},daily:{newMembers:{state:'ready',count:8},money:{state:'error'}},
+   deliveries:{state:'ready',count:0},daily:{newMembers:{state:'ready',count:8},money:{state:'error'},bidFees:{state:'ready',paidEtb:'173.50'}},
   });
-  expect($queryRaw).toHaveBeenCalledTimes(3);
-  const [counts,receipts,walletBids]=$queryRaw.mock.calls.map(([query])=>query);
+  expect($queryRaw).toHaveBeenCalledTimes(4);
+  const [counts,receipts,walletBids,bidFees]=$queryRaw.mock.calls.map(([query])=>query);
   expect(counts.text).not.toMatch(/Journal|Posting|LedgerAccount|biddersToday/);
   expect(counts.values).toContain('2026-11-09T21:00:00.000Z');
   expect(receipts.text).toContain('"Journal"');
@@ -27,6 +28,22 @@ describe('progressive minimal admin Overview',()=>{
   expect(walletBids.text).toContain('p.delta<0');
   expect(walletBids.text).toContain("c.receipt->'bids' @>");
   expect(walletBids.text).toContain('"ArifPayCheckout"');
+  expect(bidFees.values).toEqual(['2026-11-09T21:00:00.000Z',now.toISOString()]);
+  expect(bidFees.text).toContain('"AuctionBidFunding"');
+  expect(bidFees.text).toContain('f.gross-f.discount-f.bonus');
+ });
+ it('keeps credited promotional funds out of the incoming deposits and payments totals',async()=>{
+  const $queryRaw=vi.fn()
+   .mockResolvedValueOnce([{auctions:1,players:2,deliveries:0,newMembers:1}])
+   .mockResolvedValueOnce([{depositCents:'10000',depositBonusCents:'1000',successfulPayments:2,paymentCents:'15000'}])
+   .mockResolvedValueOnce([{count:1}])
+   .mockResolvedValueOnce([{paidEtb:'80.00'}]);
+  const value=await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'owner',role:'OWNER',now});
+  expect(value.daily).toMatchObject({money:{state:'ready',depositEtb:'100.00',depositBonusEtb:'10.00',successfulPayments:2,paymentEtb:'150.00'},bidFees:{state:'ready',paidEtb:'80.00'}});
+  const receipt=$queryRaw.mock.calls[1][0];
+  expect(receipt.text).toContain("bonus_journal.kind='DEPOSIT_BONUS'");
+  expect(receipt.text).toContain("bonus.result->>'principalJournalId'=j.id");
+  expect(receipt.text).toContain('COALESCE(SUM(cents),0)::text AS "paymentCents"');
  });
  it('does not query unauthorized information or expose an assumed zero on errors',async()=>{const $queryRaw=vi.fn().mockResolvedValue([{auctions:0}]);expect(await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'catalog',role:'CATALOG_MANAGER',now})).toEqual({serverNow:now.toISOString(),auctions:{state:'ready',count:0}});expect($queryRaw.mock.calls[0][0].text).not.toMatch(/"user"|ChapaCheckout|FulfillmentCase/);$queryRaw.mockRejectedValue(Error('offline'));expect((await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'catalog',role:'CATALOG_MANAGER',now})).auctions).toEqual({state:'error'})});
  it('retains schema gating and assignee restrictions',async()=>{vi.stubEnv('CHAPA_SCHEMA_READY','false');const $queryRaw=vi.fn().mockResolvedValue([{players:4,newMembers:1}]);const support=await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'support',role:'SUPPORT',now});expect(support.walletPaidBids).toEqual({state:'error'});expect(support.daily).toEqual({newMembers:{state:'ready',count:1}});expect($queryRaw).toHaveBeenCalledTimes(1);expect($queryRaw.mock.calls[0][0].text).not.toContain('ChapaCheckout');$queryRaw.mockResolvedValue([{deliveries:1}]);const delivery=await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'delivery-staff',role:'FULFILLMENT',now});expect(delivery.walletPaidBids).toBeUndefined();expect($queryRaw.mock.calls.at(-1)![0].values).toContain('delivery-staff')});

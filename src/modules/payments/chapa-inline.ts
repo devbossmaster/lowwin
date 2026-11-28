@@ -223,7 +223,8 @@ async function createParsedCheckout(client:PrismaClient,userId:string,{body,phon
    return halted;
   });
   const checkCreation=protocol==='DIRECT'?reauthorize?.forCurrentDirectCreate:undefined;
-  const fresh=checkCreation?await measureChapa('reauthorize',()=>checkCreation(tx,userId,body.key)):null;
+  const depositPrincipalCents=body.purpose==='TOP_UP'&&bonusReady&&!halted?etbToCents(body.amount):undefined;
+  const fresh=checkCreation?await measureChapa('reauthorize',()=>checkCreation(tx,userId,body.key,depositPrincipalCents)):null;
   if(!fresh&&reauthorize)await measureChapa('reauthorize',()=>reauthorize(tx));
   const contact=fresh??await measureChapa('eligibility',()=>eligible(tx,userId));
   if(fresh?.replayExists!==false){
@@ -247,7 +248,8 @@ async function createParsedCheckout(client:PrismaClient,userId:string,{body,phon
   if(amountCents<(body.purpose==='TOP_UP'?CHAPA_TOPUP_MIN_CENTS:100n)||amountCents>CHAPA_TOPUP_MAX_CENTS)throw new ChapaError(422,'INVALID_AMOUNT',body.purpose==='TOP_UP'?'Top up between 5.00 and 43,200.00 ETB.':'Pay between 1.00 and 43,200.00 ETB.');
   if(!method||amountCents<BigInt(method.minimumCents)||amountCents>BigInt(method.maximumCents))throw new ChapaError(422,'METHOD_UNAVAILABLE','This method does not support the quoted amount.');
   assertCurrentConfig();const {id,merchantReference,flowVersion,initialization:base}=buildInitialization();
-  const depositBonus=body.purpose==='TOP_UP'?await quoteDepositBonusInTransaction(tx,amountCents,bonusReady):null;
+  let depositBonus=fresh?.depositBonus;
+  if(body.purpose==='TOP_UP'&&depositBonus===undefined)depositBonus=await quoteDepositBonusInTransaction(tx,amountCents,bonusReady);
   if(body.purpose==='TOP_UP'&&(depositBonus&&(body.approvedDepositBonusVersion!==depositBonus.policyVersion||body.approvedDepositBonusAmount===undefined)||body.approvedDepositBonusAmount!==undefined&&etbToCents(body.approvedDepositBonusAmount)!==BigInt(depositBonus?.amountCents??'0')))throw new ChapaError(409,'DEPOSIT_BONUS_CHANGED','The deposit bonus changed. Review the updated offer before paying.');
   const initialization={...base,amountCents:String(amountCents),...(depositBonus?{depositBonus}:{}),...(batch?{batch:ownBatch(batch)}:{})};
   if(protocol==='DIRECT'){

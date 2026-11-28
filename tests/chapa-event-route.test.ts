@@ -29,7 +29,8 @@ describe('owner-authenticated committed payment SSE route',()=>{
  });
  it('rechecks the same bound session before every pushed DTO',async()=>{
   const r=request(),response=await GET(r.request,context),reader=response.body!.getReader();await frame(reader);await frame(reader);await frame(reader);
-  f.session.mockResolvedValue({...session,session:{...session.session,id:'different-session'}});f.notify!();expect(await frame(reader)).toContain('authorization');expect((await reader.read()).done).toBe(true);expect(f.read).toHaveBeenCalledTimes(2);r.abort.abort();
+  f.session.mockResolvedValue({...session,session:{...session.session,id:'different-session'}});f.read.mockResolvedValue({id,purpose:'TOP_UP',status:'CREDITED'});f.notify!();
+  const denied=await frame(reader);expect(denied).toContain('authorization');expect(denied).not.toContain('CREDITED');expect((await reader.read()).done).toBe(true);expect(f.read).toHaveBeenCalledTimes(3);r.abort.abort();
  });
  it('does not open a stream for an already expired session',async()=>{
   f.session.mockResolvedValue({...session,session:{...session.session,expiresAt:new Date(Date.now()-1000)}});const r=request(),response=await GET(r.request,context);expect(response.status).toBe(401);expect(f.subscribe).not.toHaveBeenCalled();r.abort.abort();

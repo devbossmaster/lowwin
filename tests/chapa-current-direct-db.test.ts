@@ -26,11 +26,14 @@ const database=process.env.CHAPA_CURRENT_DIRECT_TEST_DATABASE_URL;
 const sessionSecret='isolated-direct-verification-fixture-secret';
 
 describe.skipIf(!database)('current Direct5 owned creation and private committed fulfillment',()=>{
- let db:PrismaClient;
+ let db:PrismaClient,captureBonusPreparation:string[]|undefined;
  beforeAll(async()=>{
   const url=new URL(database!);if(url.hostname!=='127.0.0.1'||!url.pathname.endsWith('_test'))throw Error('Fresh isolated loopback test database required');
   Object.assign(process.env,{DATABASE_URL:database,DIRECT_URL:database,NODE_ENV:'test',APP_ENV:'local',CHAPA_MODE:'test',CHAPA_SCHEMA_READY:'true',CHAPA_PRIVATE_KEY:'CHAPA_TEST_'+'a'.repeat(40),CHAPA_PUBLIC_KEY:'',CHAPA_WEBHOOK_SECRET:'c'.repeat(64),CHAPA_ENABLED:'true',CHAPA_RECOVERY_ENABLED:'true',CHAPA_INLINE_ENABLED:'false',CHAPA_WEBHOOK_SIGNATURE_PROFILE:'raw_body',PAYMENT_GATEWAY:'CHAPA',BETTER_AUTH_URL:'https://lowwin.test',MINI_APP_URL:'https://lowwin.test',DEV_POINTS_ENABLED:'true',DEV_IDENTITY_ENABLED:'false',STAGING_DEMO_ENABLED:'false',WALLET_BIDS_ENABLED:'true',TELEGRAM_BOT_TOKEN:TEST_TOKEN,TELEGRAM_BOT_USERNAME:'lowin_test_bot',TELEGRAM_WEBHOOK_SECRET:'local-direct-contact-webhook-secret-thirty-two',PHONE_CONTACT_KEY_ID:'direct-test',PHONE_CONTACT_KEYS:JSON.stringify({'direct-test':'e'.repeat(64)}),PHONE_CONTACT_HASH_KEY:'f'.repeat(64),REFERRAL_REWARDS_SCHEMA_READY:'true'});
-  execFileSync(process.execPath,[createRequire(import.meta.url).resolve('prisma/build/index.js'),'migrate','deploy'],{env:process.env,stdio:'pipe'});db=new PrismaClient({datasourceUrl:database});await db.referralPolicy.create({data:{enabled:true,discountPercent:10,expiryDays:30,updatedBy:'isolated-direct-owner'}});
+  execFileSync(process.execPath,[createRequire(import.meta.url).resolve('prisma/build/index.js'),'migrate','deploy'],{env:process.env,stdio:'pipe'});
+  const client=new PrismaClient({datasourceUrl:database,log:[{level:'query',emit:'event'}]});
+  client.$on('query',event=>{captureBonusPreparation?.push(event.query)});
+  db=client;await db.referralPolicy.create({data:{enabled:true,discountPercent:10,expiryDays:30,updatedBy:'isolated-direct-owner'}});
  },60000);
  afterAll(async()=>{await db?.$disconnect();const shared=await import('../src/lib/db');await shared.db.$disconnect()});
  const balance=async(userId:string)=>(await db.ledgerAccount.findUnique({where:{name:`user:${userId}:available`}}))?.balance.toString()??'0';
@@ -50,7 +53,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const session=await db.session.create({data:{id:randomUUID(),token:randomUUID(),userId,expiresAt:new Date(Date.now()+60000),telegramLaunchId:telegramId,telegramAuthSource:'MINI_APP'}});
   const binding={sessionId:session.id,sessionToken:session.token,userId,telegramId:telegramId!,telegramAuthSource:session.telegramAuthSource,botId:contactBotId()};
   const authorize:PaymentSessionAuthorizer=vi.fn(async()=>{});
-  authorize.forCurrentDirectCreate=vi.fn((tx,owner,key)=>authorizeCurrentDirectCreation(tx,binding,owner,key));
+  authorize.forCurrentDirectCreate=vi.fn((tx,owner,key,depositPrincipalCents)=>authorizeCurrentDirectCreation(tx,binding,owner,key,depositPrincipalCents));
   authorize.forCurrentDirectBid=vi.fn((client,owner,input)=>prepareAtomicDirectBid(client,binding,owner,input));
   authorize.forCurrentDirectTopUp=vi.fn((client,owner,input)=>prepareAtomicDirectTopUp(client,binding,owner,input));
   return {session,authorize,binding};
@@ -212,7 +215,15 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
    expect(authorize.forCurrentDirectTopUp).toHaveBeenCalledOnce();
    expect(f.direct).not.toHaveBeenCalled();
    expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(0);
-   const {order}=await start('4.00',7);
+   const queries:string[]=[];
+   captureBonusPreparation=queries;
+   let result:Awaited<ReturnType<typeof start>>;
+   try{result=await start('4.00',7)}finally{captureBonusPreparation=undefined}
+   const {order}=result;
+   const policyQueries=queries.filter(sql=>sql.includes('FROM "DepositBonusPolicy"'));
+   expect(policyQueries).toHaveLength(1);
+   expect(policyQueries[0]).toContain('FROM "session"');
+   expect(policyQueries[0]).toContain('FOR SHARE');
    expect(f.direct).toHaveBeenCalledOnce();
    const saved=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
    expect(saved.initialization).toMatchObject({depositBonus:{amountCents:'400',policyVersion:7}});

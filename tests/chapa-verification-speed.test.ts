@@ -28,6 +28,10 @@ function fixture(patch:Partial<ChapaCheckout>={}){
    const increments=Object.fromEntries(Object.entries(data).filter(([,value])=>value&&typeof value==='object'&&'increment'in value).map(([key,value])=>[key,(order as any)[key]+(value as any).increment]));
    order={...order,...data,...increments,updatedAt:new Date()};return {count:1};
   }),
+  updateManyAndReturn:vi.fn(async(input:any):Promise<ChapaCheckout[]>=>{
+   const saved=await checkout.updateMany(input);
+   return saved.count?[snapshot()]:[];
+  }),
   update:vi.fn(async({data}:any)=>{order={...order,...data,updatedAt:new Date()};return snapshot()}),
  };
  const tx={chapaCheckout:checkout,chapaWebhookEvent:{findFirst:vi.fn(async()=>null)},adminAudit:{findFirst:vi.fn(async()=>null)},$queryRaw:vi.fn(async(strings:TemplateStringsArray,...values:unknown[])=>{
@@ -56,8 +60,20 @@ afterEach(()=>{vi.unstubAllEnvs();vi.useRealTimers()});
 describe('bounded Chapa authorization refresh and private verification',()=>{
  const inlinePatch=():Partial<ChapaCheckout>=>({flowVersion:4,chargeType:'INLINE',initialization:{apiVersion:'v2',flowVersion:4,flow:'INLINE',publicKeyFingerprint:chapaHash(process.env.CHAPA_PUBLIC_KEY!)}});
  it('clears stale authorization rejection when matching pending validation saves a redundant private GET',async()=>{
-  const f=fixture({...inlinePatch(),status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',reason:'CHAPA_AUTHORIZATION_INVALID_PIN',lastPrivateCheckAt:new Date()});
+  const f=fixture({...inlinePatch(),purpose:'TOP_UP',auctionId:null,status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',reason:'CHAPA_AUTHORIZATION_INVALID_PIN',lastPrivateCheckAt:new Date()});
   await expect(f.verify()).resolves.toMatchObject({authorizationReasonCode:null,providerStatus:'PENDING'});expect(f.lookup).not.toHaveBeenCalled();
+  expect(f.db.chapaCheckout.updateManyAndReturn).toHaveBeenCalledOnce();
+  expect(f.db.chapaCheckout.findFirst).toHaveBeenCalledOnce();
+  expect(f.row().leaseUntil).toBeNull();
+ });
+ it('preserves the owned auction context after a matching pending bid validation',async()=>{
+  const f=fixture({...inlinePatch(),purpose:'BID',auctionId:'auction',status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',lastPrivateCheckAt:new Date()});
+  const endsAt=new Date(Date.now()+10000);
+  const current={...f.row(),auction:{publicCode:8,status:'LIVE',endsAt,product:{title:'Current auction',titleAm:null}}};
+  vi.mocked(f.db.chapaCheckout.findFirst).mockResolvedValueOnce(f.row()).mockResolvedValueOnce(current);
+  await expect(f.verify()).resolves.toMatchObject({providerStatus:'PENDING',auctionCode:'8',auctionTitle:'Current auction',auctionStatus:'LIVE',auctionEndsAt:endsAt.toISOString()});
+  expect(f.lookup).not.toHaveBeenCalled();
+  expect(f.db.chapaCheckout.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({where:{id,userId:'owner'},include:expect.any(Object)}));
  });
  it('does not suppress private verification using a timestamp from a later server clock',async()=>{
   const f=fixture({...inlinePatch(),status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',lastPrivateCheckAt:new Date(Date.now()+60000)});

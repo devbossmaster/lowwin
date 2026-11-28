@@ -24,10 +24,27 @@ describe('private committed Chapa event stream',()=>{
   f.notify();f.notify();f.notify();f.read.mockResolvedValue({...pending,status:'CREDITED'});finish(pending);
   expect(decode(await f.reader.read())).toContain('PENDING');expect(decode(await f.reader.read())).toContain('CREDITED');expect(f.read).toHaveBeenCalledTimes(3);await f.reader.cancel();
  });
+ it('delivers a committed snapshot after the slower read rather than the sum of both reads',async()=>{
+  vi.useFakeTimers();const f=fixture();await f.reader.read();await f.reader.read();await f.reader.read();
+  f.authorized.mockImplementationOnce(()=>new Promise(resolve=>setTimeout(()=>resolve(true),120)));
+  f.read.mockImplementationOnce(()=>new Promise(resolve=>setTimeout(()=>resolve({...pending,status:'CREDITED'}),100)));
+  let received:string|undefined;
+  const delivered=f.reader.read().then(chunk=>{received=decode(chunk)});
+  f.notify();
+  await vi.advanceTimersByTimeAsync(119);expect(received).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1);expect(received).toContain('CREDITED');
+  await delivered;await f.reader.cancel();
+ });
  it('does not publish any snapshot after session revocation',async()=>{
   vi.useFakeTimers();const f=fixture();await f.reader.read();await f.reader.read();await f.reader.read();
   f.authorized.mockResolvedValue(false);f.notify();expect(decode(await f.reader.read())).toContain('event: authorization');expect((await f.reader.read()).done).toBe(true);
-  expect(f.read).toHaveBeenCalledOnce();expect(f.cleanup).toHaveBeenCalledOnce();
+  expect(f.read).toHaveBeenCalledTimes(2);expect(f.cleanup).toHaveBeenCalledOnce();
+ });
+ it('closes cleanly when asynchronous callbacks throw before returning a promise',async()=>{
+  vi.useFakeTimers();const f=fixture();await f.reader.read();await f.reader.read();await f.reader.read();
+  f.authorized.mockImplementationOnce(()=>{throw Error('session failure')});
+  f.read.mockImplementationOnce(()=>{throw Error('read failure')});
+  f.notify();expect((await f.reader.read()).done).toBe(true);expect(f.cleanup).toHaveBeenCalledOnce();
  });
  it('sends authenticated heartbeats and bounds stream lifetime for session revalidation',async()=>{
   vi.useFakeTimers();const f=fixture();await f.reader.read();await f.reader.read();await f.reader.read();

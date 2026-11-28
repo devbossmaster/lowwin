@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef} from 'react';
+import {useEffect,useLayoutEffect,useRef} from 'react';
 import {usePathname,useSearchParams} from 'next/navigation';
 import {useTelegram} from './telegram-provider';
 import {miniNavigationState,publicMiniNavigationState,miniRouteKey} from './mini-navigation-state';
@@ -14,6 +14,14 @@ export function MiniNavigationMemory(){
  const routeKey=miniRouteKey(href);
  const publicPage=isPublicMiniPage(pathname),memory=publicPage?publicMiniNavigationState:miniNavigationState,memoryIdentity=publicPage?'public':queryIdentity;
  const history=useRef(new CustomerNavigationHistory()),popped=useRef(false),last=useRef<{identity:string|null;path:string|null}>({identity:null,path:null});
+ useLayoutEffect(()=>{
+  // A visible route can inherit the viewport from the listing it replaced.
+  // Reset only on entry to a detail route. Leave anchors, payment query changes
+  // and the listing's saved scroll position to their existing handlers.
+  if(/^\/auctions\/[^/]+$/.test(pathname)&&!location.hash){
+   window.scrollTo({top:0,behavior:'instant'});
+  }
+ },[pathname]);
  useEffect(()=>{const pop=()=>{popped.current=true};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
  useEffect(()=>{
   if(status!=='authenticated'||!queryIdentity){history.current.reset();last.current={identity:null,path:null};return}

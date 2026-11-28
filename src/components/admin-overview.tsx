@@ -19,19 +19,21 @@ export function AdminOverview(){
  const cards=[
   {key:'auctions',label:'Live auctions',href:'/admin/auctions?status=LIVE',icon:Gavel,allowed:catalog,value:count(data?.auctions)},
   {key:'players',label:'Players',href:'/admin/users',icon:Users,allowed:players,value:count(data?.players)},
-  {key:'wallet-paid-bids',label:'Wallet-paid bids today',icon:WalletCards,allowed:players,value:count(data?.walletPaidBids)},
+  {key:'wallet-paid-bids',label:'Wallet-paid bids today',icon:WalletCards,allowed:players,value:count(data?.walletPaidBids),detail:financial?{
+   label:'Paid bid fees · all methods',amount:daily?.bidFees?.state==='ready'?daily.bidFees.paidEtb:undefined,note:'After discounts and deposit bonus, before refunds.',
+  }:undefined},
   {key:'deliveries',label:'Winners to deliver',href:'/admin/fulfillment?status=INCOMPLETE',icon:Trophy,allowed:['OWNER','FULFILLMENT','AUDITOR'].includes(access.role),value:count(data?.deliveries)},
   {key:'new-members',label:'New members today',href:'/admin/users',action:'Open players',icon:UserPlus,allowed:players,value:count(daily?.newMembers)},
-  {key:'deposits-today',label:'Deposits today',href:'/admin/payments?view=completed&purpose=TOP_UP',action:'Open wallet deposits',icon:Wallet,allowed:financial,value:money?formatEtb(money.depositEtb):undefined,isAmount:true},
+  {key:'deposits-today',label:'Cash deposits today',href:'/admin/payments?view=completed&purpose=TOP_UP',action:'Open wallet deposits',icon:Wallet,allowed:financial,value:money?formatEtb(money.depositEtb):undefined,isAmount:true,detail:{label:'Deposit bonus credited',amount:money?.depositBonusEtb}},
   {key:'successful-payments',label:'Successful payments today',href:'/admin/payments?view=completed',action:'Open successful payments',icon:Receipt,allowed:financial,value:money?.successfulPayments.toLocaleString()},
-  {key:'payments-today',label:'Payments today',href:'/admin/payments?view=completed',action:'Open successful payments',icon:Coins,allowed:financial,value:money?formatEtb(money.paymentEtb):undefined,isAmount:true},
+  {key:'payments-today',label:'External payments today',href:'/admin/payments?view=completed',action:'Open successful payments',icon:Coins,allowed:financial,value:money?formatEtb(money.paymentEtb):undefined,isAmount:true},
  ].filter(card=>card.allowed);
  const refresh=()=>{summary.reload();if(catalog)auctions.reload()};
  return <><AdminHeading title="Overview" description={players?`Daily totals use ${ADDIS_ABABA_TIME_LABEL}.`:undefined} refresh={refresh}>{catalog&&<Link className="admin-button" href="/admin/auctions/new"><Plus size={17}/>Create auction</Link>}</AdminHeading>
  <ErrorNotice error={summary.error} retry={summary.reload}/>
  <section className={styles.summary} aria-label="Workspace summary" aria-busy={summary.refreshing}>
- {cards.map(({key,label,href,icon:Icon,value,action,isAmount})=>{
-  const body=<><div className={styles.cardTop}><span className={styles.icon}><Icon size={19} strokeWidth={1.7} aria-hidden="true"/></span>{href&&<ArrowUpRight size={17} className={styles.arrow} aria-hidden="true"/>}</div><span className={styles.label}>{label}</span><strong className={isAmount?`${styles.value} ${styles.amount}`:styles.value}>{value??(summary.loading?<span className={styles.placeholder} aria-label={`Loading ${label.toLowerCase()}`}/>:<span className={styles.unavailable}>Unavailable</span>)}</strong></>;
+ {cards.map(({key,label,href,icon:Icon,value,action,isAmount,detail})=>{
+  const body=<><div className={styles.cardTop}><span className={styles.icon}><Icon size={19} strokeWidth={1.7} aria-hidden="true"/></span>{href&&<ArrowUpRight size={17} className={styles.arrow} aria-hidden="true"/>}</div><span className={styles.label}>{label}</span><strong className={isAmount?`${styles.value} ${styles.amount}`:styles.value}>{value??(summary.loading?<span className={styles.placeholder} aria-label={`Loading ${label.toLowerCase()}`}/>:<span className={styles.unavailable}>Unavailable</span>)}</strong>{detail&&!summary.loading&&<div className={styles.detail}><span>{detail.label}</span><strong>{detail.amount===undefined?'Unavailable':formatEtb(detail.amount)}</strong>{detail.note&&<small>{detail.note}</small>}</div>}</>;
   const props={className:styles.card,'data-overview-card':key};
   return href?<Link key={key} href={href} {...props}>{body}<span className={styles.cardAction}>{action??`Open ${label.toLowerCase()}`}</span></Link>:<div key={key} {...props}>{body}</div>;
  })}

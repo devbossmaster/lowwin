@@ -6,4 +6,7 @@ a.card:hover{border-color:#bd9629;box-shadow:0 3px 14px #22211d08}.card:focus-vi
 @media(max-width:1100px){.summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){.summary{gap:10px;margin-bottom:22px}.card{padding:15px 13px;border-radius:12px}.cardTop{margin-bottom:12px}.icon{width:34px;height:34px;border-radius:10px}.label{font-size:12px}.value{font-size:29px}.cardAction{margin-top:12px;font-size:10px}}
 .amount{font-size:clamp(18px,2.2vw,26px);letter-spacing:-.025em;overflow-wrap:anywhere}
+.detail{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px;margin-top:10px;font-size:12px;line-height:1.4;color:var(--brand-muted,#657181)}
+.detail strong{color:var(--brand-ink,#16202c);font-size:inherit;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.detail small{flex-basis:100%;font-size:11px;line-height:1.4}
 @media(prefers-reduced-motion:reduce){.card{transition:none}.placeholder{animation:none}}

@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import dynamic from 'next/dynamic';
-import {Bell,ChevronRight,Gavel,Heart,Mail,MapPin,Pencil,Plus,ReceiptText,ShieldCheck,Ticket,Trophy,Wallet} from 'lucide-react';
+import {Bell,ChevronRight,Gavel,Mail,MapPin,Pencil,Plus,ReceiptText,ShieldCheck,Ticket,Trophy,Wallet} from 'lucide-react';
 import {IntentPrefetchLink as Link} from '@/components/intent-prefetch-link';
 import {invalidatePrivateQueries} from '@/components/private-query-cache';
 import {usePrivateQuery,PrivateState} from '@/components/private-query';
@@ -72,17 +72,16 @@ function PlayerProfile(){
         <p className={styles.balance} aria-busy={!wallet.data&&!wallet.error}>{balance??'—'} <span>ETB</span></p>
         {wallet.data?.bonusAvailable&&etbToCents(wallet.data.bonusAvailable)>0n&&<div className={styles.walletSplit}><span>{text('Wallet funds','የዋሌት ገንዘብ')} <b>{centsToEtb(etbToCents(wallet.data.cashAvailable))} ETB</b></span><span>{text('Active bonus','ያለ ቦነስ')} <b>{centsToEtb(etbToCents(wallet.data.bonusAvailable))} ETB</b></span></div>}
         <WalletTopUpTrigger className={styles.topUp} ariaLabel={text('Top up wallet','ወደ ዋሌት ገንዘብ ያስገቡ')}><Plus size={19} aria-hidden="true"/>{text('Top up','ገንዘብ ያስገቡ')}</WalletTopUpTrigger>
-        <Link href="/payments" className={styles.walletTransactions}><ReceiptText size={17} aria-hidden="true"/><span>{text('Transactions','\u130d\u1265\u12ed\u1276\u127d')}</span><ChevronRight size={16} aria-hidden="true"/></Link>
         {wallet.error&&<p className={styles.walletError} role="status">{text(wallet.data?'Showing your saved balance.':'Balance unavailable.',wallet.data?'የተቀመጠው ቀሪ ሂሳብ ይታያል።':'ቀሪ ሂሳቡ አይገኝም።')} <button type="button" onClick={wallet.reload}>{text('Retry','እንደገና')}</button></p>}
       </section>
       <div className={styles.summary} aria-label={text('Your activity','የእርስዎ እንቅስቃሴ')}>
         <span><Ticket size={15} aria-hidden="true"/>{text('Total bids','ጠቅላላ ጨረታዎች')}</span><strong>{data.counts.bids}</strong>
       </div>
       <Link href="/profile/alerts" className={styles.notifications}><Bell size={19} aria-hidden="true"/><span>{text('Notifications','ማሳወቂያዎች')}</span>{alerts.data&&alerts.data.unread>0&&<strong data-unread-indicator aria-label={text(`${alerts.data.unread} unread`,`${alerts.data.unread} ያልተነበቡ`)}>{alerts.data.unread>99?'99+':alerts.data.unread}</strong>}<ChevronRight size={18} aria-hidden="true"/></Link>
-      <nav className={styles.shortcuts} aria-label={text('Your auctions','የእርስዎ ጨረታዎች')}>
+      <nav className={styles.shortcuts} aria-label={text('Account shortcuts','የመለያ አቋራጮች')}>
         <Link href="/my-bids"><span className={styles.shortcutIcon}><Gavel size={20} aria-hidden="true"/></span><span><strong>{text('My bids','ጨረታዎቼ')}</strong><small>{text('Your live and finished entries','የቀጥታ እና ያለቁ ጨረታዎችዎ')}</small></span><ChevronRight size={17} aria-hidden="true"/></Link>
         <Link href="/winning-bids"><span className={styles.shortcutIcon}><Trophy size={20} aria-hidden="true"/></span><span><strong>{text('My wins','ያሸነፍኳቸው')}</strong><small>{text('Prizes and delivery updates','ሽልማቶች እና የርክክብ ዝማኔዎች')}</small></span><ChevronRight size={17} aria-hidden="true"/></Link>
-        <Link href="/profile/favorites"><span className={styles.shortcutIcon}><Heart size={20} aria-hidden="true"/></span><span><strong>{text('Saved prizes','የተቀመጡ ሽልማቶች')}</strong><small>{text('Auctions you saved','ያስቀመጧቸው ጨረታዎች')}</small></span><ChevronRight size={17} aria-hidden="true"/></Link>
+        <Link href="/payments"><span className={styles.shortcutIcon}><ReceiptText size={20} aria-hidden="true"/></span><span><strong>{text('Transactions','ግብይቶች')}</strong><small>{text('Deposits, bid payments and wallet activity','ተቀማጭ ገንዘብ፣ የጨረታ ክፍያዎች እና የዋሌት እንቅስቃሴ')}</small></span><ChevronRight size={17} aria-hidden="true"/></Link>
       </nav>
       <section className={styles.panel} aria-labelledby="basic-heading">
         <div className={styles.panelHeading}><h2 id="basic-heading">{text('Basic info','መሠረታዊ መረጃ')}</h2><button ref={editTrigger} className={styles.editButton} type="button" onClick={()=>{setMessage('');setEditing(true)}}><Pencil size={13} aria-hidden="true"/>{text('Edit','አስተካክል')}</button></div>

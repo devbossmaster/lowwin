@@ -35,9 +35,14 @@ export function createChapaEventStream<T extends {id:string}>(options:Options<T>
   try{
    while(dirty&&!closed){
     dirty=false;
-    if(!await options.authorized()){send('authorization',{});close();break}
-    const snapshot=await options.read();
-    if(!closed)send('checkout',{checkout:snapshot});
+    // The connection already holds the original owner ID. Overlap the bound
+    // checkout read with a fresh session check and emit only after both finish.
+    const authorized=Promise.resolve().then(()=>options.authorized());
+    const snapshot=Promise.resolve().then(()=>options.read()).then(value=>({ok:true as const,value}),error=>({ok:false as const,error}));
+    if(!await authorized){send('authorization',{});close();break}
+    const result=await snapshot;
+    if(!result.ok)throw result.error;
+    if(!closed)send('checkout',{checkout:result.value});
    }
   }catch{close()}finally{reading=false}
  };

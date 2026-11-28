@@ -420,8 +420,9 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    }
    const matchingPending=currentV2&&authorizationFeedback?.kind==='waiting'&&validationProof?.status==='PENDING';
    if(!privateFirst&&canSkipChapaPrivateVerification(snapshot,matchingPending,!!eventCheck||handledSignal>(snapshot.verificationHandledSignalVersion??0))){
-    const skipped=await measureChapa('database',()=>client.chapaCheckout.updateMany({where:{...ownedVerification,verificationSignalVersion:handledSignal},data:{leaseUntil:null,nextCheckAt:after(chapaPendingVerificationDelay(snapshot,authorizationFlow)),verificationRetryAfter:null,...(publicChapaAuthorizationReason(snapshot)?{reason:'PAYMENT_NOT_COMPLETED'}:{})}}));
-    if(skipped.count)return getChapaCheckout(client,snapshot.userId,id);
+    const [waiting]=await measureChapa('database',()=>client.chapaCheckout.updateManyAndReturn({where:{...ownedVerification,verificationSignalVersion:handledSignal},data:{leaseUntil:null,nextCheckAt:after(chapaPendingVerificationDelay(snapshot,authorizationFlow)),verificationRetryAfter:null,...(publicChapaAuthorizationReason(snapshot)?{reason:'PAYMENT_NOT_COMPLETED'}:{})}}));
+    // Bid destinations and payment summaries still need the current auction join.
+    if(waiting)return waiting.auctionId?getChapaCheckout(client,snapshot.userId,id):ownChapaCheckout(waiting);
    }
   }catch(error){if(error instanceof ChapaProviderError&&error.httpStatus===429)throw error;authorizationFeedback=chapaAuthorizationErrorFeedback(error)}
   privateProof??=await readPrivateProof();

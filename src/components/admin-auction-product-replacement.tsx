@@ -35,12 +35,12 @@ export function AdminAuctionProductReplacement({current,publishedTitle,code,isDe
   onSave({productId:selected.id,reason:reason.trim(),confirmation:confirmation.trim()});
  }}>
   <header>
-   <h3 id={captionId}>{phrase('Replace the auction product','የጨረታውን ምርት ይቀይሩ')}</h3>
-   <p>{phrase('This changes the prize and public listing. Existing bids stay on this auction.','ይህ የጨረታውን ሽልማት እና የሚታየውን መረጃ ይቀይራል። የገቡ ጨረታዎች በዚህ ጨረታ ላይ ይቆያሉ።')}</p>
+   <h3 id={captionId}>{phrase('Replace the auction prize','የጨረታውን ሽልማት ይቀይሩ')}</h3>
+   <p>{phrase('Choose the product the winner will receive. The auction link, schedule, and accepted bids stay the same.','አሸናፊው የሚቀበለውን ምርት ይምረጡ። የጨረታው ሊንክ፣ የጊዜ ሰሌዳ እና የገቡ ጨረታዎች እንዳሉ ይቆያሉ።')}</p>
   </header>
   <div className={styles.preview} aria-live="polite">
    <div className={styles.product}>
-    <span>{phrase('Current product','የአሁኑ ምርት')}</span>
+    <span>{phrase('Current prize','የአሁኑ ሽልማት')}</span>
     <div className="auction-selected-product"><AdminPhoto src={current.images?.[0]?.path}/><div><strong>{currentTitle}</strong>
      {publishedTitle!==currentTitle&&<small>{phrase('Public title','የሚታየው ስም')} · {publishedTitle}</small>}
     </div></div>
@@ -55,7 +55,7 @@ export function AdminAuctionProductReplacement({current,publishedTitle,code,isDe
   <AdminAuctionProductPicker products={products} value={selected?.id??''} onChange={id=>setSelected(products.find(product=>product.id===id)??null)} onFind={find} language={language} disabled={busy}/>
   {lookup.loading&&<small role="status">{phrase('Loading eligible products…','ተስማሚ ምርቶችን በመጫን ላይ…')}</small>}
   {lookup.error&&<div className="admin-error" role="alert">{lookup.error} <button type="button" className="admin-text-button" onClick={lookup.reload}>{phrase('Retry','እንደገና ይሞክሩ')}</button></div>}
-  <AdminLink href="/admin/products" target="_blank" rel="noopener noreferrer" className="auction-add-product">{phrase('Manage catalog products','የካታሎግ ምርቶችን ያስተዳድሩ')}</AdminLink>
+  <AdminLink href="/admin/products" target="_blank" rel="noopener noreferrer" className="auction-add-product">{phrase('Missing a product? Add it with a photo in Catalog Products.','ምርቱ የለም? በካታሎግ ምርቶች ውስጥ ከፎቶ ጋር ያክሉት።')}</AdminLink>
   <label>{phrase('Reason','ምክንያት')}<textarea value={reason} onChange={event=>setReason(event.target.value)} required maxLength={1000} rows={2} disabled={busy}/></label>
   <label>{phrase(`Type ${code} to confirm`,`ለማረጋገጥ ${code} ይጻፉ`)}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)} required maxLength={100} autoComplete="off" spellCheck={false} disabled={busy}/></label>
   <button type="submit" disabled={!canSave} aria-busy={saving}><ArrowRightLeft size={17} aria-hidden="true"/>{saving?phrase('Replacing product…','ምርቱን በመቀየር ላይ…'):phrase('Replace product','ምርት ቀይር')}</button>

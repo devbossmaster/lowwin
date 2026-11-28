@@ -42,7 +42,7 @@ function paymentSession(request:Request,current:PaymentIdentity,preparation?:{di
   reauthorize.directVerificationFilter=()=>({
    userId:binding.userId,user:{is:{...boundMember,sessions:{some:boundSession()}}},
   });
-  reauthorize.forCurrentDirectCreate=(tx,userId,key)=>authorizeCurrentDirectCreation(tx,binding,userId,key);
+  reauthorize.forCurrentDirectCreate=(tx,userId,key,depositPrincipalCents)=>authorizeCurrentDirectCreation(tx,binding,userId,key,depositPrincipalCents);
   if(preparation?.directBidReady)reauthorize.forCurrentDirectBid=(client,userId,input)=>binding.botId===contactBotId()?prepareAtomicDirectBid(client,binding,userId,input):Promise.resolve(null);
   if(preparation?.directTopUpReady)reauthorize.forCurrentDirectTopUp=(client,userId,input)=>binding.botId===contactBotId()?prepareAtomicDirectTopUp(client,binding,userId,input):Promise.resolve(null);
   reauthorize.forWalletBatch=(tx,userId,key)=>authorizeWalletBatch(tx,binding,userId,key);

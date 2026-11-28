@@ -55,14 +55,15 @@ const realPlayer=Prisma.sql`u."telegramId" IS NOT NULL AND u.id NOT LIKE 'demo-s
  AND NOT EXISTS (SELECT 1 FROM "StaffMember" s WHERE s."userId"=u.id)
  AND NOT EXISTS (SELECT 1 FROM "TestRunActor" t WHERE t."userId"=u.id)`;
 type OverviewCount={state:'ready';count:number}|{state:'error'};
-type DailyMoney={depositEtb:string;successfulPayments:number;paymentEtb:string};
+type DailyMoney={depositEtb:string;depositBonusEtb:string;successfulPayments:number;paymentEtb:string};
+type OverviewBidFees={state:'ready';paidEtb:string}|{state:'error'};
 export type OverviewSummary={
  serverNow:string;
  auctions?:OverviewCount;
  players?:OverviewCount;
  walletPaidBids?:OverviewCount;
  deliveries?:OverviewCount;
- daily?:{newMembers?:OverviewCount;money?:({state:'ready'}&DailyMoney)|{state:'error'}};
+ daily?:{newMembers?:OverviewCount;money?:({state:'ready'}&DailyMoney)|{state:'error'};bidFees?:OverviewBidFees};
 };
 export type OverviewAuctions={serverNow:string;items:{id:string;code:string;title:string;image:string|null;displayStatus:string;participants:number;acceptedBids:number;endsAt:Date|null}[]};
 
@@ -101,16 +102,21 @@ async function overviewWalletPaidBids(client:PrismaClient,today:Prisma.Sql,now:P
 }
 
 async function overviewDailyMoney(client:PrismaClient,today:Prisma.Sql,now:Prisma.Sql):Promise<DailyMoney>{
- // Use the posting date of each confirmed receipt. Wallet spending and bonuses
- // would otherwise count the same incoming funds again.
- const [row]=await client.$queryRaw<{depositCents:string;successfulPayments:number;paymentCents:string}[]>(Prisma.sql`
+ // Use the posting date of each confirmed receipt. Its separately posted
+ // promotional credit belongs to the same top-up, outside incoming cash.
+ const [row]=await client.$queryRaw<{depositCents:string;depositBonusCents:string;successfulPayments:number;paymentCents:string}[]>(Prisma.sql`
   WITH received AS (
-   SELECT c."amountCents" AS cents,c.purpose='TOP_UP' AS deposit
+   SELECT c."amountCents" AS cents,c.purpose='TOP_UP' AS deposit,
+    CASE WHEN bonus_journal.id IS NOT NULL AND (bonus.result->>'amountCents') ~ '^[1-9][0-9]{0,12}$'
+     THEN (bonus.result->>'amountCents')::bigint ELSE 0 END AS "bonusCents"
    FROM "ChapaCheckout" c
    JOIN "Journal" j ON j.id=c."creditJournalId" AND j.kind='CHAPA_RECEIPT'
    JOIN "Operation" o ON o.id=j."operationId" AND o.scope='CHAPA_RECEIPT' AND o."userId"=c."userId" AND o.key=c.id
    JOIN "user" u ON u.id=c."userId"
    LEFT JOIN "Auction" a ON a.id=c."auctionId"
+   LEFT JOIN "Operation" bonus ON c.purpose='TOP_UP' AND bonus."userId"=c."userId" AND bonus.scope='DEPOSIT_BONUS'
+    AND bonus.key=c.id AND bonus.result->>'checkoutId'=c.id AND bonus.result->>'principalJournalId'=j.id
+   LEFT JOIN "Journal" bonus_journal ON bonus_journal."operationId"=bonus.id AND bonus_journal.kind='DEPOSIT_BONUS'
    WHERE c.mode='live' AND c.currency='ETB'
      AND (c.purpose='TOP_UP' AND c.status='CREDITED'
        OR c.purpose='BID' AND NOT a."isDemo" AND NOT a."isSettlementFixture" AND a."testRunId" IS NULL)
@@ -119,19 +125,32 @@ async function overviewDailyMoney(client:PrismaClient,today:Prisma.Sql,now:Prism
      AND o.result->>'currency'='ETB' AND o.result->>'amountCents'=c."amountCents"::text
      AND ${realPlayer}
    UNION ALL
-   SELECT c."amountCents",true
+   SELECT c."amountCents",true,0
    FROM "PaymentClaim" c
    JOIN "TopUpIntent" t ON t.id=c."intentId" AND t."journalId"=c."journalId" AND t."userId"=c."userId"
    JOIN "user" u ON u.id=c."userId"
    WHERE c."createdAt">=${today} AND c."createdAt"<=${now} AND ${creditedProviderDeposit} AND ${realPlayer}
   )
   SELECT COALESCE(SUM(cents) FILTER (WHERE deposit),0)::text AS "depositCents",
+    COALESCE(SUM("bonusCents"),0)::text AS "depositBonusCents",
     COUNT(*)::int AS "successfulPayments",COALESCE(SUM(cents),0)::text AS "paymentCents"
   FROM received`);
- return {depositEtb:centsToEtb(row.depositCents),successfulPayments:row.successfulPayments,paymentEtb:centsToEtb(row.paymentCents)};
+ return {depositEtb:centsToEtb(row.depositCents),depositBonusEtb:centsToEtb(row.depositBonusCents),
+  successfulPayments:row.successfulPayments,paymentEtb:centsToEtb(row.paymentCents)};
 }
 
-/** Use one count snapshot and a separate bounded receipt read for allowed staff. */
+async function overviewPaidBidFees(client:PrismaClient,today:Prisma.Sql,now:Prisma.Sql):Promise<OverviewBidFees>{
+ // Count accepted fee postings regardless of how payment was initiated.
+ // The existing funding view deducts discounts and deposit bonus spend.
+ const [row]=await client.$queryRaw<{paidEtb:string}[]>(Prisma.sql`
+  SELECT trunc(COALESCE(SUM(f.gross-f.discount-f.bonus),0),2)::text AS "paidEtb"
+  FROM "AuctionBidFunding" f JOIN "Auction" a ON a.id=f."auctionId" JOIN "user" u ON u.id=f."userId"
+  WHERE f."acceptedAt">=${today} AND f."acceptedAt"<=${now}
+    AND NOT a."isDemo" AND NOT a."isSettlementFixture" AND a."testRunId" IS NULL AND ${realPlayer}`);
+ return {state:'ready',paidEtb:row.paidEtb};
+}
+
+/** Use one count snapshot and bounded financial reads for allowed staff. */
 export async function readOverviewSummary(client:PrismaClient,actor:{id:string;role:StaffRole;now:Date}):Promise<OverviewSummary>{
  const grants=permissions(actor.role),catalog=grants.includes('catalog'),players=['OWNER','SUPPORT','PAYMENTS_OPERATOR','AUDITOR'].includes(actor.role),deliveries=['OWNER','FULFILLMENT','AUDITOR'].includes(actor.role),chapaReady=process.env.CHAPA_SCHEMA_READY==='true';
  const data:OverviewSummary={serverNow:actor.now.toISOString()};
@@ -146,17 +165,18 @@ export async function readOverviewSummary(client:PrismaClient,actor:{id:string;r
   SELECT COUNT(*)::int AS total,COUNT(*) FILTER (WHERE u."createdAt">=${today})::int AS today
   FROM "user" u WHERE u."createdAt"<=${now} AND ${realPlayer}
  ) player_counts`:Prisma.empty;
- const [counts,dailyMoney,walletPaidBids]=await Promise.all([
+ const [counts,dailyMoney,walletPaidBids,bidFees]=await Promise.all([
   keys.length?client.$queryRaw<Record<string,number>[]>(Prisma.sql`SELECT ${Prisma.join(Object.values(columns))} ${playerCounts}`).then(([row])=>row).catch(()=>null):null,
   money&&chapaReady?overviewDailyMoney(client,today,now).catch(()=>null):null,
   players&&chapaReady?overviewWalletPaidBids(client,today,now).catch(()=>null):null,
+  money?overviewPaidBidFees(client,today,now).catch(()=>null):null,
  ]);
  const count=(key:string):OverviewCount=>counts?{state:'ready',count:counts[key]}:{state:'error'};
  for(const key of keys)data[key]=count(key);
  if(players)data.walletPaidBids=walletPaidBids??{state:'error'};
  if(players||money)data.daily={
   ...(players?{newMembers:count('newMembers')}:{}),
-  ...(money?{money:dailyMoney?{state:'ready',...dailyMoney}:{state:'error'}}:{}),
+  ...(money?{money:dailyMoney?{state:'ready',...dailyMoney}:{state:'error'},bidFees:bidFees??{state:'error'}}:{}),
  };
  return data;
 }
