@@ -5,7 +5,6 @@ import {beforeEach,describe,expect,it,vi} from 'vitest';
 const state=vi.hoisted(()=>({view:null as string|null,status:null as string|null,language:'en',outcome:'LIVE',secondOutcome:null as string|null,more:false,urls:[] as string[],queryOptions:[] as Array<Record<string,unknown>>}));
 vi.mock('../src/components/telegram-provider',()=>({useTelegram:()=>({queryIdentity:'verified-player'})}));
 vi.mock('../src/components/mini-query-state',()=>({useMiniQueryState:()=>({params:new URLSearchParams({...state.view?{view:state.view}:{},...state.status?{status:state.status}:{}}),set:()=>{}}),useMiniPage:()=>[1,()=>{}]}));
-vi.mock('../src/components/offline-retry',()=>({OfflineRetry:()=>null}));
 vi.mock('../src/components/mini-locale',()=>({useMiniLocale:()=>({language:state.language})}));
 vi.mock('../src/components/auction-activity',()=>({useAuctionActivity:()=>({activity:null})}));
 vi.mock('../src/components/auction-countdown',()=>({AuctionCountdown:()=>createElement('span',null,'Countdown')}));

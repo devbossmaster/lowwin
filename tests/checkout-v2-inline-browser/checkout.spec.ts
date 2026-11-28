@@ -2,9 +2,9 @@ import {expect,test,type Locator,type Page} from '@playwright/test';
 import {continueToBidPayment,inlineFixture,openBid,selectBids,wakePayment,walletFixture} from './fixtures';
 
 const resultClose=(dialog:Locator,am=false)=>dialog.locator('[data-payment-result-actions]').getByRole('button',{name:am?'ዝጋ':'Close',exact:true});
-async function expectSharedAuthorization(dialog:Locator){
+async function expectSharedAuthorization(dialog:Locator,heading='Waiting for authorization…'){
  await expect(dialog.locator('[data-payment-view="authorization"]')).toBeVisible();
- await expect(dialog.getByRole('heading',{name:'Waiting for authorization…',exact:true})).toBeVisible();
+ await expect(dialog.getByRole('heading',{name:heading,exact:true})).toBeVisible();
  await expect(dialog.locator('[data-payment-result-actions]')).toHaveCount(0);
  await expect(dialog.getByRole('button',{name:/^(Check payment|Retry original request|Try again)$/})).toHaveCount(0);
  await expect(dialog.locator('[data-payment-support-reference]')).toHaveCount(0);
@@ -12,7 +12,13 @@ async function expectSharedAuthorization(dialog:Locator){
 
 async function expectBrandFieldFocus(page:Page,input:Locator){
  const inspect=()=>input.evaluate(node=>{const field=getComputedStyle(node),parent=getComputedStyle(node.parentElement!);return {inputOutline:field.outlineWidth,inputShadow:field.boxShadow,parentOutlineStyle:parent.outlineStyle,parentShadow:parent.boxShadow,parentBorder:parent.borderTopColor}});
- const brand=await input.evaluate(node=>{const probe=document.createElement('span');node.parentElement!.append(probe);probe.style.color='var(--brand-primary)';const primary=getComputedStyle(probe).color;probe.style.color='var(--brand-soft)';const soft=getComputedStyle(probe).color;probe.remove();return {primary,soft}});
+ const brand=await input.evaluate(node=>{
+  const entry=!!node.closest('[data-bid-entry]'),probe=document.createElement('span');node.parentElement!.append(probe);
+  probe.style.color=entry?'var(--action-primary)':'var(--brand-primary)';
+  const primary=getComputedStyle(probe).color;
+  probe.style.color=entry?'color-mix(in srgb, var(--action-primary) 14%, transparent)':'var(--brand-soft)';
+  const soft=getComputedStyle(probe).color;probe.remove();return {primary,soft};
+ });
  const expected={inputOutline:'0px',inputShadow:'none',parentOutlineStyle:'none',parentBorder:brand.primary};
  await input.click();await expect(input).toBeFocused();const current=await inspect();expect(current).toMatchObject(expected);expect(current.parentShadow).not.toBe('none');expect(current.parentShadow).toContain(brand.soft);
  await input.press('Tab');await page.keyboard.press('Shift+Tab');await expect(input).toBeFocused();expect(await input.evaluate(node=>node.matches(':focus-visible'))).toBe(true);const keyboard=await inspect();expect(keyboard).toMatchObject(expected);expect(keyboard.parentShadow).not.toBe('none');expect(keyboard.parentShadow).toContain(brand.soft);
@@ -78,8 +84,8 @@ test('v2 USSD uses one server attempt and succeeds only after accepted bids',asy
   // A failed check backs off without a redundant GET or another charge.
   f.setUnavailable(true);const unavailable=reply('POST',503);await wakePayment(page);await unavailable;expect(f.checks).toHaveLength(count+1);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toHaveCount(0);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();
   const wakeAndCheck=async()=>{await page.clock.fastForward(1000);const checked=reply('POST');await wakePayment(page);await checked};
-  f.setUnavailable(false);f.setOrder({status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',authorizationReasonCode:'INSUFFICIENT_FUNDS'});await wakeAndCheck();await expect(dialog.locator('[data-payment-authorization-error="INSUFFICIENT_FUNDS"]')).toBeVisible();await expectSharedAuthorization(dialog);await expect(dialog).not.toContainText('insufficient funds');await expect(dialog.locator('[data-payment-inline-error]')).toHaveCount(0);await expect(dialog.locator('[data-payment-progress] .lucide-loader-circle')).toHaveCount(1);expect(f.commands).toHaveLength(1);
-  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED',authorizationReasonCode:null});await wakeAndCheck();await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog);await expect(resultClose(dialog)).toHaveCount(0);
+  f.setUnavailable(false);f.setOrder({status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',authorizationReasonCode:'INSUFFICIENT_FUNDS'});await wakeAndCheck();await expect(dialog.locator('[data-payment-authorization-error="INSUFFICIENT_FUNDS"]')).toBeVisible();await expectSharedAuthorization(dialog,'Payment authorization stopped');await expect(dialog.locator('[data-payment-inline-error]')).toContainText('insufficient funds');await expect(dialog.locator('[data-payment-progress] .lucide-loader-circle')).toHaveCount(0);expect(f.commands).toHaveLength(1);
+  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED',authorizationReasonCode:null});await wakeAndCheck();await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog,'Confirmation pending');await expect(resultClose(dialog)).toHaveCount(0);
   f.acceptBids();await page.clock.fastForward(1000);const accepted=reply('POST');await wakePayment(page);await accepted;await expect(resultClose(dialog)).toBeVisible();await expect(dialog).toContainText('2 bids accepted');expect(new Set(f.checks)).toEqual(new Set([original]));expect(f.maxActiveChecks()).toBeLessThanOrEqual(1);expect(f.commands).toHaveLength(1);expect(ownedSnapshotReads).toEqual([]);expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}
 });
@@ -89,10 +95,10 @@ test('stalled Direct initialization observes the original after five seconds and
  page.on('response',response=>{if(new URL(response.url()).pathname==='/api/payments/chapa/direct/current'&&response.request().method()==='POST')replied=true});
  try{
   await page.clock.install();await page.goto('/telegram?next='+encodeURIComponent(f.home));const dialog=await selectBids(page,f.title,['4.25','5.50']);await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');
-  await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(1);await expectSharedAuthorization(dialog);
+  await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(1);await expectSharedAuthorization(dialog,'Sending payment request…');
   await page.clock.fastForward(5000);await expect.poll(()=>f.resolutions.length).toBe(1);await expect.poll(()=>f.checks.length).toBeGreaterThan(0);
   expect(replied).toBe(false);expect(new Set(f.resolutions)).toEqual(new Set([f.commands[0].key]));
-  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'});await wakePayment(page);await expectSharedAuthorization(dialog);await expect(resultClose(dialog)).toHaveCount(0);
+  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'});await wakePayment(page);await expectSharedAuthorization(dialog,'Confirming your payment');await expect(resultClose(dialog)).toHaveCount(0);
   f.acceptBids();await page.clock.fastForward(1000);await wakePayment(page);await expect(resultClose(dialog)).toBeVisible();await expect(dialog).toContainText('2 bids accepted');expect(replied).toBe(false);
   // The eventual initialization reply contains its older AUTH_NEEDED snapshot.
   release();await expect.poll(()=>replied).toBe(true);await expect(resultClose(dialog)).toBeVisible();await expect(dialog).toContainText('2 bids accepted');
@@ -107,7 +113,7 @@ test('wallet-app return discovers a stalled Direct top-up immediately and keeps 
  await page.route(/\/api\/payments\/chapa\/checkouts\/[^/]+\/authorize$/,async route=>{authorizing=true;await authorizationGate;return route.fallback()});
  try{
   await page.clock.install();await page.goto('/payments');await page.getByRole('button',{name:'Top up',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.locator('[data-wallet-top-up] input[inputmode="decimal"]').fill('35');await dialog.locator('[data-payment-action]').click();await expect(dialog.locator('[data-top-up-step=payment]')).toBeVisible();await dialog.getByRole('radio',{name:'CBE Birr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(1);
-  await expectSharedAuthorization(dialog);expect(f.resolutions).toHaveLength(0);await wakePayment(page);const code=dialog.getByLabel('One-time code',{exact:true});await expect(code).toBeEnabled();expect(f.resolutions).toHaveLength(1);expect(replied).toBe(false);
+  await expectSharedAuthorization(dialog,'Sending payment request…');expect(f.resolutions).toHaveLength(0);await wakePayment(page);const code=dialog.getByLabel('One-time code',{exact:true});await expect(code).toBeEnabled();expect(f.resolutions).toHaveLength(1);expect(replied).toBe(false);
   await code.fill('654321');await dialog.getByRole('button',{name:'Confirm code',exact:true}).click();await expect.poll(()=>authorizing).toBe(true);await expect(code).toBeDisabled();
   release();await expect.poll(()=>replied).toBe(true);await expect(code).toBeDisabled();expect(f.commands).toHaveLength(1);
   releaseAuthorization();await expect(code).toBeEnabled();expect(f.authorizations).toEqual([{otp:'654321'}]);

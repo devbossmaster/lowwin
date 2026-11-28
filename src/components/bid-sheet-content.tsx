@@ -8,14 +8,14 @@ import type {WalletBalance} from '@/modules/wallet/balance';
 import {isSubmissionFeeOnly} from '@/modules/auctions/rules';
 import {centsToEtb,etbToCents,formatEtb} from '@/lib/money';
 import {normalizeBidDraft,normalizePaymentPhone,previewBidFees,validateBidDraft,type BidBatchQuote,type BidBatchReceipt,type BidDraftError} from '@/lib/bid-batch-client';
-import {ChapaClientError,requestChapaJson,type ChapaCheckoutConfig,type WalletPaymentShortfall} from '@/lib/chapa-client';
+import {chapaConfirmed,ChapaClientError,requestChapaJson,type ChapaCheckoutConfig,type WalletPaymentShortfall} from '@/lib/chapa-client';
 import {bidQuoteAttemptFor,loadBidQuote,walletBidAttemptKey,type BidQuoteAttempt} from '@/lib/bid-quote-readiness';
 import {paymentPhoneProblem,paymentPhoneProblemMessage} from '@/lib/payment-phone';
 import {defaultBidRangeStep,previewBidRange,type BidRangeError} from '@/lib/bid-range';
 import {clearBidWalletRecovery,readBidWalletRecovery,retainBidWalletRecovery} from '@/lib/bid-wallet-recovery';
 import {clearWalletBidCommand,readWalletBidCommand,recoverWalletBidCommand,retainWalletBidCommand,submitWalletBidCommand,walletBidDefinitiveRejection,type WalletBidCommand,type WalletBidTarget} from '@/lib/wallet-bid-command';
 import {clearBidFundingDraft,readBidFundingDraft,retainBidFundingDraft} from '@/lib/bid-funding-draft';
-import {readChapaOriginalAttempt,retainChapaOriginalAttempt} from '@/lib/chapa-original-attempt';
+import {readChapaOriginalAttempt} from '@/lib/chapa-original-attempt';
 import {readPaymentRetryDraft} from '@/lib/payment-retry-draft';
 import {consumeTelegramResumeDraft,registerTelegramResumeDraft,type TelegramBidResumeDraft} from '@/lib/telegram-auth-resume';
 import {AccountSheetFooter} from './account-sheet';
@@ -130,7 +130,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  // Prepare the immutable quote before a method is selected. Review, method
  // changes and final Pay share one draft-owned request; only Pay can charge.
  useEffect(()=>{
-  if(!quotePhase||zero||!queryIdentity||!state||!active||!current||draft.error||!draft.numbers.length||payment.started)return;
+  if(!quotePhase||zero||!queryIdentity||!state||!active||!current||draft.error||!draft.numbers.length||showProgress)return;
   if(quoteAttempt.current?.fingerprint===fingerprint&&quoteAttempt.current.quote){setQuote(quoteAttempt.current.quote);return}
   const attempt=quoteAttempt.current=bidQuoteAttemptFor(quoteAttempt.current,fingerprint);
   const version=generation.current;let mounted=true;setQuote(null);reportError('');
@@ -142,7 +142,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
   // The request belongs to the unchanged draft across steps. Draft changes
   // and account or sheet teardown own cancellation.
   return()=>{mounted=false};
- },[quotePhase,zero,fingerprint,queryIdentity,!!state,active,current,payment.started,quoteRetry,loadQuote]);
+ },[quotePhase,zero,fingerprint,queryIdentity,!!state,active,current,showProgress,quoteRetry,loadQuote]);
  // These codes are definitive pre-creation rejections, not uncertain charges.
  // The hook preserves all transport/server ambiguities on their original key.
  useEffect(()=>{
@@ -220,7 +220,6 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
   if(lock.current)return;
   if(!authenticated||!queryIdentity){openRegistration();return}
   if(walletTarget){presentPayment();if(walletObservation.current){setBusy(true);return}await executeWallet(walletTarget,{readOnly:!retryOriginalWallet});return}
-  if(payment.started){viewPaymentStatus();return}
   if(numberMode==='range'&&(rangeFrom||rangeTo)){reportError(rangeDraft?.error?rangeError(rangeDraft.error):text('Add the range before paying.','ከመክፈልዎ በፊት ክልሉን ይጨምሩ።'));return}
   if(draft.error||!draft.numbers.length){reportError(draft.error?text(...copy[draft.error]):text('Add at least one bid amount.','ቢያንስ አንድ የጨረታ መጠን ያስገቡ።'));return}
   if(!active||!current){reportError(text('This auction is not accepting bids.','ይህ ጨረታ አዲስ ጨረታ አይቀበልም።'));return}
@@ -254,6 +253,15 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
   if(!zero&&method==='wallet'&&walletAvailable===null){reportError(text('Your wallet balance could not be confirmed. Refresh it before paying.','ከመክፈልዎ በፊት የዋሌት ቀሪ ሂሳብዎን ያድሱ።'));wallet.reload();return}
   if(!zero&&method==='wallet'&&insufficient){reportError(text(`Your LowWin Wallet has ${walletAvailable} ETB. You need ${total} ETB; top up ${centsToEtb(totalCents-etbToCents(walletAvailable!))} ETB or choose another method.`,`በዋሌትዎ ${walletAvailable} ብር አለ። ${total} ብር ያስፈልጋል። ዋሌትዎን ይሙሉ ወይም ሌላ መንገድ ይምረጡ።`));return}
   if(!zero&&method!=='wallet'&&!normalizedPhone){reportError(paymentPhoneProblemMessage(phoneProblem??'invalid',am));return}
+  lock.current=true;
+  const guardVersion=generation.current;let reuseMissingKey=false;
+  try{
+   const recovery=await payment.recoverSelection({purpose:'BID',numbers:draft.numbers},!zero&&method!=='wallet');
+   reuseMissingKey=recovery==='reuse-key';
+   if(guardVersion!==generation.current||recovery==='interrupted')return;
+   if(recovery==='original'){presentPayment();void payment.check();return}
+  }catch{reportError(text('Could not check an earlier bid payment. Reconnect and try again.','የቀድሞውን የጨረታ ክፍያ ማረጋገጥ አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።'));return}
+  finally{if(guardVersion===generation.current)lock.current=false}
   const attempt=quoteAttempt.current=bidQuoteAttemptFor(quoteAttempt.current,fingerprint);
   setReceipt(null);payment.beginTiming(true);
   if(zero||method==='wallet'){
@@ -269,7 +277,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    if(etbToCents(confirmedQuote.total)!==totalCents){reportError(text('The total was updated. Review the amount before paying.','ጠቅላላ ክፍያው ተቀይሯል። ከመክፈልዎ በፊት መጠኑን ይመልከቱ።'));return}
    setNumbers(confirmedQuote.lines.map(line=>line.number));setInput('');setEditing(null);
    const intent={key:attempt.paymentKey,purpose:'BID' as const,batchId:confirmedQuote.id,quoteHash:confirmedQuote.quoteHash,paymentMethod:method,phone:normalizedPhone!,apiVersion:'v2' as const,kind:'direct' as const,flow:'DIRECT' as const};
-   retainChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,'bid:'+auction.slug,intent,undefined,confirmedQuote);await payment.createInline(intent,{preserveTiming:true});
+   await payment.createInline(intent,{preserveTiming:true,bidQuote:confirmedQuote,reuseMissingKey});
   }catch(cause){
    if(generation.current===version){reportError(cause instanceof ChapaClientError?cause.message:text('Could not prepare your bids. Please retry.','ጨረታዎችዎን ማዘጋጀት አልተቻለም። እንደገና ይሞክሩ።'));if(cause instanceof ChapaClientError&&['QUOTE_CHANGED','STALE_QUOTE','COUPON_UNAVAILABLE','RETRYABLE_CONFLICT','TERMS_CHANGED'].includes(cause.code)){setQuote(null);quoteAttempt.current=null}own.reload();wallet.reload()}
   }finally{controllers.current.delete(controller);if(generation.current===version){lock.current=false;setBusy(false)}}
@@ -295,13 +303,13 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const topUpProgress=useCallback((active:boolean)=>{if(fundingOpen.current)onPhaseChange(active?'payment':'topup')},[onPhaseChange]);
  const topUpBack=useCallback((handler:(()=>void)|null)=>{if(fundingOpen.current)onDismissChange?.(handler??returnFromTopUp)},[onDismissChange,returnFromTopUp]);
  const topUpCredited=useCallback(()=>{setToppingUp(false);flow.openPayment();setQuote(null);quoteAttempt.current=null;setQuoteRetry(value=>value+1);setWalletFailure(null);setFundingNotice(text('Wallet topped up. Review your bids, then confirm payment from your wallet.','ዋሌትዎ ተሞልቷል። ጨረታዎችዎን ይመልከቱና ከዋሌት ለመክፈል ያረጋግጡ።'));own.reload();wallet.reload()},[flow.openPayment,own.reload,wallet.reload,language]);
- const openTopUp=()=>{if(!queryIdentity||busy||walletRetry||payment.started)return;fundingRetained.current=true;retainBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug,{numbers:selectedNumbers,method:'wallet',phone});setNumbers(selectedNumbers);setInput('');setEditing(null);setMethod('wallet');setToppingUp(true)};
+ const openTopUp=()=>{if(!queryIdentity||busy||walletRetry)return;fundingRetained.current=true;retainBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug,{numbers:selectedNumbers,method:'wallet',phone});setNumbers(selectedNumbers);setInput('');setEditing(null);setMethod('wallet');setToppingUp(true)};
  useEffect(()=>{if(toppingUp)return;onDismissChange?.(backInCheckout);return()=>onDismissChange?.(null)},[toppingUp,backInCheckout,onDismissChange]);
  if(toppingUp)return <WalletTopUp embedded onClose={onClose} onCredited={topUpCredited} onProgressChange={topUpProgress} onDismissChange={topUpBack}/>;
  if(showProgress)return <BidPaymentProgress walletPayment={!!receipt||walletRetry||busy&&(zero||method==='wallet')} payment={payment} preparing={busy} walletRetry={walletRetry} receipt={receipt} error={error} summary={{auctionTitle:known.product.title,auctionTitleAm:known.product.titleAm,numbers:quote?.lines.map(line=>line.number)??selectedNumbers,total:quote?.total??(directDraft&&'approvedTotal'in directDraft?directDraft.approvedTotal:payment.started?null:total),provider:directDraft?.paymentMethod??(payment.started&&!quote?null:zero?'wallet':method),phone:directDraft?.phone??(external?phone:null)}} onRetry={()=>void startNewBidPayment()} onChangePayment={()=>void startNewBidPayment()} onEditPayment={()=>{if(payment.started)return;showProgressRef.current=false;setShowProgress(false);reportError('');flow.openPayment()}} onRetryWallet={()=>void pay(true)} onRetryOriginal={()=>void retryOriginalDirect()} onClose={onClose}/>;
 
  const invalidDraft=!!draft.error&&!!input;
- const pendingOriginal=!!walletTarget||payment.started;
+ const pendingOriginal=!!walletTarget;
  const payDisabled=busy;
  const fieldHelp=text(`Enter an amount from ${bounds?.minPoints??'—'}${bounds?.maxPoints?` to ${bounds.maxPoints}`:''}. Step ${bounds?.stepPoints??'—'}.`,`ከ ${bounds?.minPoints??'—'}${bounds?.maxPoints?` እስከ ${bounds.maxPoints}`:''} መጠን ያስገቡ። ልዩነት ${bounds?.stepPoints??'—'}።`);
  const setDecimal=(value:string,setter:(value:string)=>void)=>{if(/^\d{0,16}(?:\.\d{0,2})?$/.test(value)){setter(value);reportError('')}else reportError(text(...copy.precision))};
@@ -368,7 +376,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
     </div>
     <div className={reference.timer} data-bid-timer><AuctionCountdown target={known.endsAt} serverNow={serverNow} label="Ends" showLabel={false} onElapsed={()=>{detail.reload();if(authenticated)own.reload()}}/></div>
    </section>
-   {pendingOriginal&&<p className={reference.notice} role="status" data-bid-pending-payment>{text(walletObserving?'Checking your previous payment. Your draft stays editable.':'A previous payment is still open. Check its status before paying again.',walletObserving?'የቀደመውን ክፍያ በማረጋገጥ ላይ ነን። መጠኖችዎን ማስተካከል ይችላሉ።':'የቀደመ ክፍያ ገና አለ። ደግመው ከመክፈልዎ በፊት ሁኔታውን ይመልከቱ።')} <button type="button" onClick={viewPaymentStatus}>{text('View payment status','የክፍያ ሁኔታ ይመልከቱ')}</button></p>}
+   {(pendingOriginal||payment.started&&!(payment.order&&(chapaConfirmed(payment.order)||bidPaymentCanRetry(payment.order))))&&<p className={reference.notice} role="status" data-bid-pending-payment>{text(walletObserving?'Checking your previous payment. Your draft stays editable.':'Previous payment',walletObserving?'የቀደመውን ክፍያ በማረጋገጥ ላይ ነን። መጠኖችዎን ማስተካከል ይችላሉ።':'የቀድሞ ክፍያ')} <button type="button" onClick={viewPaymentStatus}>{text('View payment status','የክፍያ ሁኔታ ይመልከቱ')}</button></p>}
    {!pendingOriginal&&receipt&&<p className={reference.notice} role="status">{text('Your previous wallet payment was confirmed.','የቀደመው የዋሌት ክፍያዎ ተረጋግጧል።')} <button type="button" onClick={presentPayment}>{text('View receipt','ደረሰኝ ይመልከቱ')}</button></p>}
    {fundingNotice&&<p className={reference.notice} role="status" data-bid-funding-notice>{fundingNotice}</p>}
    {active&&current?<>

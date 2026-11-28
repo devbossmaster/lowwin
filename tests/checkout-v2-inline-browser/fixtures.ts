@@ -47,7 +47,9 @@ export async function inlineFixture(page:Page,am=false){
  await page.route(/\/api\/payments\/chapa\/(?:inline|direct\/current)\?key=/,route=>{if(route.request().method()!=='GET'){unexpected.push(route.request().url());return route.abort()}const url=new URL(route.request().url()),key=url.searchParams.get('key')??'';resolutions.push(key);discoveryPaths.push(url.pathname);if(missingDiscoveries>0){missingDiscoveries--;return route.fulfill({status:404,json:{code:'NOT_FOUND',error:'Payment not found.'}})}const saved=owned.get(key),candidate=saved&&order?.id===saved.id?order:saved,result=candidate&&candidate.flowVersion===(url.pathname.endsWith('/direct/current')?5:4)?candidate:null;return route.fulfill(result?{json:result}:{status:404,json:{code:'NOT_FOUND',error:'Payment not found.'}})});
  await page.route('**/api/payments/chapa/checkouts/**',async route=>{
   const request=route.request(),isCheck=request.method()==='POST';if(isCheck){activeChecks.add(request);maxChecks=Math.max(maxChecks,activeChecks.size);checks.push(new URL(request.url()).pathname.split('/').at(-1)!)}
-  try{await new Promise(resolve=>setTimeout(resolve,30));return await route.fulfill(unavailable?{status:503,json:{code:'UNAVAILABLE',error:'Synthetic connection interruption'}}:{json:order})}finally{if(isCheck)activeChecks.delete(request)}
+  const id=new URL(request.url()).pathname.split('/').at(-1);
+  const selected=order?.id===id?order:[...owned.values()].find(value=>value.id===id);
+  try{await new Promise(resolve=>setTimeout(resolve,30));return await route.fulfill(unavailable?{status:503,json:{code:'UNAVAILABLE',error:'Synthetic connection interruption'}}:selected?{json:selected}:{status:404,json:{code:'NOT_FOUND'}})}finally{if(isCheck)activeChecks.delete(request)}
  });
  await page.route(/\/api\/payments\/chapa\/checkouts\/[^/]+\/authorize$/,route=>{
   const body=route.request().postDataJSON() as {otp?:string};authorizations.push(body);

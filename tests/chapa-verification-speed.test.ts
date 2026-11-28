@@ -18,6 +18,7 @@ function fixture(patch:Partial<ChapaCheckout>={}){
   if(key==='OR')return value.some(matches);if(key==='AND')return value.every(matches);if(key==='NOT')return !matches(value);
   const actual=(order as any)[key];
   if(value instanceof Date)return actual instanceof Date&&actual.getTime()===value.getTime();
+  if(value&&typeof value==='object'&&'gt'in value)return actual>value.gt;
   if(value&&typeof value==='object')return Object.entries(value).every(([operator,expected]:[string,any])=>operator==='lte'?actual instanceof Date&&actual<=expected:operator==='lt'?actual<expected:operator==='in'?expected.includes(actual):operator==='not'?actual!==expected:operator==='startsWith'?typeof actual==='string'&&actual.startsWith(expected):false);
   return actual===value;
  });
@@ -211,6 +212,11 @@ describe('bounded Chapa authorization refresh and private verification',()=>{
   await expect(authorizeDirectCheckout(f.db,'owner',id,{otp:'123456'},undefined,f.transport)).resolves.toMatchObject({status:'PENDING'});
   expect(f.validate).toHaveBeenCalledExactlyOnceWith({reference:'CHowned',paymentMethod:'telebirr',otp:'123456'});
   expect(f.lookup).toHaveBeenCalledExactlyOnceWith('LWowned');expect(f.row().leaseUntil).toBeNull();
+ });
+ it('checks an expired OTP attempt privately without submitting the OTP again',async()=>{
+  const f=fixture({authType:'OTP',validationAttempts:0,expiresAt:new Date(Date.now()-1)});
+  await expect(authorizeDirectCheckout(f.db,'owner',id,{otp:'123456'},undefined,f.transport)).resolves.toMatchObject({status:'PENDING'});
+  expect(f.validate).not.toHaveBeenCalled();expect(f.lookup).toHaveBeenCalledExactlyOnceWith('LWowned');
  });
  it('refreshes an active prompt after five seconds and keeps cooldown reads free of provider HTTP',async()=>{
   const f=fixture();expect(await f.verify()).toMatchObject({status:'PENDING'});expect(f.row().nextCheckAt.getTime()-Date.now()).toBe(5000);

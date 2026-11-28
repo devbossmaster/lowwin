@@ -45,8 +45,12 @@ export async function processChapaEvent(client:PrismaClient,id:string,transport:
   // That older terminal response cannot consume the newer completion signal.
   // A committed credit ends every hint. A different private terminal outcome
   // can also resolve it once the latest generation has a fresh acknowledgement.
-  const freshTerminal=result.verificationCompletionStatus===null&&result.verificationHandledSignalVersion>=result.verificationSignalVersion&&!!result.lastPrivateCheckAt&&result.lastPrivateCheckAt>=event.receivedAt;
-  verified=credited||!unavailable&&result.verificationState==='VERIFIED'&&!result.leaseUntil&&!!terminal&&(reconcilesEvent(event.event,result.providerStatus)||freshTerminal);
+  const fresh=result.verificationCompletionStatus===null&&result.verificationHandledSignalVersion>=result.verificationSignalVersion&&!!result.lastPrivateCheckAt&&result.lastPrivateCheckAt>=event.receivedAt;
+  const matches=reconcilesEvent(event.event,result.providerStatus);
+  // A matching private read can finish an intermediate event without finishing
+  // the payment. Its checkout already has the next reconciliation scheduled.
+  const intermediate=fresh&&matches&&(event.event==='payment.pending'||event.event==='payment.auth_needed');
+  verified=credited||!unavailable&&result.verificationState==='VERIFIED'&&!result.leaseUntil&&(!!terminal&&(matches||fresh)||intermediate);
   return verified;
  }catch{return false}
  finally{

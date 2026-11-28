@@ -32,6 +32,25 @@ export function clearChapaRecoveryPointer(storage:Storage|null,owner:string,reso
  if(!storage||!name||!value||!expected.key&&!expected.orderId||expected.key&&expected.key!==value.key||expected.orderId&&expected.orderId!==value.orderId)return;
  try{storage.removeItem(name)}catch{}
 }
+/** Other unresolved orders from this form. Only opaque server IDs are stored.
+ * An unavailable store must never silently discard the duplicate guard. */
+export function checkoutHistoryIds(storage:Storage|null,owner:string,resource:string):string[]{
+ const name=storageKey(owner,resource);
+ if(!storage||!name)return [];
+ const raw=storage.getItem(name+':orders');
+ if(!raw)return [];
+ const ids:unknown=JSON.parse(raw);
+ if(!Array.isArray(ids)||!ids.every(id=>typeof id==='string'&&chapaUuid.test(id)))throw new Error('Invalid payment recovery data.');
+ return ids;
+}
+export function recordCheckoutHistoryId(storage:Storage|null,owner:string,resource:string,id:string,keep:boolean){
+ const name=storageKey(owner,resource);
+ if(!storage||!name||!chapaUuid.test(id))throw new Error('Payment recovery storage unavailable.');
+ const ids=new Set(checkoutHistoryIds(storage,owner,resource));
+ if(keep)ids.add(id);else ids.delete(id);
+ if(ids.size)storage.setItem(name+':orders',JSON.stringify([...ids]));
+ else storage.removeItem(name+':orders');
+}
 /** Call only after verified account restoration/change or explicit sign-out. */
 export function clearChapaRecoveryPointers(storage:Storage|null,keepOwner?:string){
  if(!storage)return;

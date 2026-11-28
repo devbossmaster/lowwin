@@ -42,6 +42,12 @@ function existingLegacyEvent(patch:Partial<EventRow>={}){
 }
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()});
 describe('Chapa HTTP authorization and durable webhook boundary',()=>{
+ it('uses private receipt verification even if a wallet-return hint is attached',async()=>{
+  const receipt=request('/api/payments/chapa/checkouts/'+id,{});
+  receipt.headers.set('X-Lowwin-Receipt-Check','1');receipt.headers.set('X-Lowwin-Wallet-Return','1');
+  expect((await verify(receipt,{params:Promise.resolve({id})})).status).toBe(200);
+  expect(f.prepareVerify).toHaveBeenCalledExactlyOnceWith(expect.anything(),id,'owner-user',undefined,'receipt');
+ });
  it.each(['USER','SYSTEM'])('preserves exact-body-authenticated %s cancellation attribution without changing financial state',async cancelled_by=>{
   const event={...hint,event:'payment.cancelled',status:'cancelled',cancelled_by,reason:'PAYMENT_CANCELLED',payment_method:'telebirr',updated_at:'2026-11-17T10:00:00Z',message:'private diagnostic 251911111111'};
   expect((await webhook(signed(event))).status).toBe(200);
@@ -128,7 +134,7 @@ describe('Chapa HTTP authorization and durable webhook boundary',()=>{
   for(const phase of ['auth','database','verify','checkout','total'])expect(checked.headers.get('Server-Timing')).toMatch(new RegExp(`(?:^|, )${phase};dur=\\d+\\.\\d`));
   expect(checked.headers.get('Server-Timing')).not.toContain('initialize;');
   f.auth.mockRejectedValue(new PrivateApiError(401,'Sign in'));
-  const denied=await verify(request('/api/payments/chapa/checkouts/'+id,{}),{params:Promise.resolve({id})});expect(denied.status).toBe(401);expect(denied.headers.get('Server-Timing')).toMatch(/^auth;dur=/);expect(denied.headers.get('Server-Timing')).not.toContain('verify;');expect(f.prepareVerify).toHaveBeenCalledExactlyOnceWith(expect.anything(),id,'owner-user',undefined,false);
+  const denied=await verify(request('/api/payments/chapa/checkouts/'+id,{}),{params:Promise.resolve({id})});expect(denied.status).toBe(401);expect(denied.headers.get('Server-Timing')).toMatch(/^auth;dur=/);expect(denied.headers.get('Server-Timing')).not.toContain('verify;');expect(f.prepareVerify).toHaveBeenCalledExactlyOnceWith(expect.anything(),id,'owner-user',undefined,'poll');
  });
  it('keeps config/list/owned reads private and forwards authenticated ownership',async()=>{for(const response of [await availability(request('/api/payments/chapa')),await list(request('/api/payments/chapa/checkouts')),await read(request('/api/payments/chapa/checkouts/'+id),{params:Promise.resolve({id})})]){expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toContain('private, no-store');expect(response.headers.get('vary')).toBe('Cookie')}expect(f.read).toHaveBeenCalledWith(expect.anything(),'owner-user',id)});
  it('filters owned payment history by purpose while keeping default history and private responses',async()=>{

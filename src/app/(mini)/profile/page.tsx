@@ -7,7 +7,6 @@ import {invalidatePrivateQueries} from '@/components/private-query-cache';
 import {usePrivateQuery,PrivateState} from '@/components/private-query';
 import {MiniRouteSkeleton} from '@/components/mini-route-skeleton';
 import {useTelegram} from '@/components/telegram-provider';
-import {OfflineRetry} from '@/components/offline-retry';
 import {WalletTopUpTrigger} from '@/components/wallet-top-up-trigger';
 import {WalletOverviewTrigger} from '@/components/wallet-overview-trigger';
 import {useMiniLocale} from '@/components/mini-locale';
@@ -60,7 +59,7 @@ function PlayerProfile(){
     finally{setLoggingOut(false)}
   }
   if(query.status==='loading'||query.status==='authenticated'&&!data&&!query.error)return <MiniRouteSkeleton/>;
-  return <><OfflineRetry/><section className={styles.page} data-profile-ready={!!data||undefined}>
+  return <><section className={styles.page} data-profile-ready={!!data||undefined}>
     <PrivateState query={query} variant="profile"/>
     {query.status==='authenticated'&&data&&<>
       <section className={styles.identity} aria-label={text('Your account','መለያዎ')}>

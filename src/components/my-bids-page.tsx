@@ -16,7 +16,6 @@ import {useAuctionActivity} from './auction-activity';
 import {AuctionCountdown} from './auction-countdown';
 import {CatalogImage} from './catalog-image';
 import {IntentPrefetchLink as Link} from './intent-prefetch-link';
-import {OfflineRetry} from './offline-retry';
 import {RefundStatus} from './auction-refund-notice';
 import AuctionSheet from './my-bid-auction-sheet';
 import {myBidListView,myBidOutcomeLabel,myBidsQueryUrl,myBidsGroupQueryUrl,type MyBidListView} from './my-bids-list-copy';
@@ -48,7 +47,7 @@ function PlayerBids({initialView}:{initialView:MyBidListView|'all'|'history'}){
  },[queryIdentity]);
  const choose=(next:MyBidListView)=>{if(next===view)return;setSelected(null);set({view:next==='live'?null:'finished',page:null,section:null,status:null,paymentPage:null})};
  const handleTabs=(event:React.KeyboardEvent<HTMLButtonElement>,next:MyBidListView)=>{if(event.key==='ArrowRight'||event.key==='ArrowLeft'||event.key==='Home'||event.key==='End'){event.preventDefault();const destination=event.key==='Home'?'live':event.key==='End'?'finished':next;choose(destination);event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[data-view="'+destination+'"]')?.focus()}};
- return <><OfflineRetry/><section className={styles.page} data-my-bids-ready={!!data||undefined}>
+ return <><section className={styles.page} data-my-bids-ready={!!data||undefined}>
   <div className={styles.tabs} role="tablist" data-my-bids-tabs aria-label={text('Your accepted bids','የተቀበሉ ጨረታዎችዎ')}>
    {(['live','finished'] as const).map(tab=><button key={tab} id={'my-bids-tab-'+tab} type="button" role="tab" data-view={tab} aria-controls="my-bids-panel" aria-selected={tab===view} tabIndex={tab===view?0:-1} onClick={()=>choose(tab)} onKeyDown={event=>handleTabs(event,tab==='live'?'finished':'live')}>{tab==='live'?text('Live','ቀጥታ'):text('Finished','ያለቁ')}</button>)}
   </div>

@@ -8,7 +8,7 @@ import {batchLines,ownBatch,normalizeBatchNumbers,persistBidBatchQuoteInTransact
 import {auctionMaintenance} from '../auctions/maintenance';
 import {ChapaError,ChapaProviderError,chapaHash,chapaTransport,createdChapaDirect,requireChapa,type ChapaTransport} from './chapa-provider';
 import {createDirectMethodCatalog,directMethodCatalog} from './chapa-direct-methods';
-import {eligible,getChapaCheckout,ownChapaCheckout,verifyChapaCheckout} from './chapa';
+import {eligible,getChapaCheckout,ownChapaCheckout,reconcileDueChapaCheckouts,verifyChapaCheckout} from './chapa';
 import {PAYMENT_TRANSACTION_OPTIONS} from './timing';
 import {markChapaDispatch,measureChapa} from './chapa-timing';
 import {chapaAuthorizationErrorFeedback,chapaAuthorizationFeedback,type ChapaAuthorizationFeedback} from './chapa-authorization-feedback';
@@ -114,13 +114,14 @@ export async function initializeDirectCheckout(client:PrismaClient,order:ChapaCh
  // repeatedly sending the rejected phone/method under the original key.
  if(classifyChapaApiError(order.initializationHttpStatus,order.initializationErrorCode)==='request')return getChapaCheckout(client,userId,order.id);
  // An old unknown intent is reconciled by reference, never blindly re-created.
- if(Date.now()-order.createdAt.getTime()>86400000)return verifyChapaCheckout(client,order.id,userId,reauthorize,transport,true);
+ if(order.expiresAt.getTime()<=Date.now()||Date.now()-order.createdAt.getTime()>86400000)return verifyChapaCheckout(client,order.id,userId,reauthorize,transport);
  const acquired=await measureChapa('prepare',()=>client.$transaction(async tx=>{if(reauthorize)await reauthorize(tx);if(await auctionMaintenance(tx))throw new ChapaError(503,'AUCTIONS_PAUSED','New payments are paused.');
   // Verification attempts must not exhaust initialization replay: a lost OTP
   // initialization response may need its original authorization data replayed.
   // Keep a separate durable, per-intent bound using the existing rate limiter.
   if(!await allowIdentityRequest(tx,'direct-initialize',order.id,5,86400000))return {count:0};
-  return tx.chapaCheckout.updateMany({where:{id:order.id,creditJournalId:null,authorizationReference:null,OR:[{leaseUntil:null},{leaseUntil:{lte:new Date()}}]},data:{leaseUntil:new Date(Date.now()+45000),nextCheckAt:new Date(Date.now()+15000),attempts:{increment:1}}})},PAYMENT_TRANSACTION_OPTIONS));
+  const now=new Date();
+  return tx.chapaCheckout.updateMany({where:{id:order.id,creditJournalId:null,authorizationReference:null,expiresAt:{gt:now},status:{in:['SUBMITTING','PENDING','AUTH_NEEDED','VERIFYING']},verificationState:{not:'MISMATCH'},OR:[{leaseUntil:null},{leaseUntil:{lte:now}}]},data:{leaseUntil:new Date(Date.now()+45000),nextCheckAt:new Date(Date.now()+15000),attempts:{increment:1}}})},PAYMENT_TRANSACTION_OPTIONS));
  if(!acquired.count)return getChapaCheckout(client,userId,order.id);
  return dispatchDirectCheckout(client,order,userId,transport);
 }
@@ -159,12 +160,22 @@ export async function authorizeDirectCheckout(client:PrismaClient,userId:string,
  requireChapa('recover');z.string().uuid().parse(id);const body=z.object({otp:z.string().regex(/^\d{4,10}$/).optional()}).strict().parse(raw),order=await client.chapaCheckout.findFirst({where:{id,userId,OR:[{chargeType:'DIRECT'},{chargeType:'INLINE',flowVersion:4}]}});if(!order)throw new ChapaError(404,'NOT_FOUND','Payment not found.');if(order.creditJournalId)return ownChapaCheckout(order);
  const inline=isV2InlineCheckout(order),selectedTransport=inline&&transport===chapaTransport?chapaInlineTransport:transport;
  const health=requireChapa('recover');if(order.mode!==health.mode||order.credentialFingerprint!==health.credentialFingerprint)throw new ChapaError(503,'CONFIGURATION_CHANGED','This payment needs its original configuration.');
+ if(order.expiresAt.getTime()<=Date.now())return verifyChapaCheckout(client,id,userId,reauthorize,selectedTransport);
  if(['FAILED','CANCELLED','INCOMPLETE','BLOCKED','EXPIRED'].includes(order.status))return verifyChapaCheckout(client,id,userId,reauthorize,selectedTransport,true);
  if(inline&&!inlineTransportBinding(order))throw new ChapaError(503,'CONFIGURATION_CHANGED','This authorization needs its original public-key configuration. Check the original payment.');
  if(order.validationAttempts>=20)throw new ChapaError(429,'AUTHORIZATION_LIMIT','Too many authorization attempts. Check this original payment in Transactions.');
  if(!order.authorizationReference||!order.authType)throw new ChapaError(409,'PAYMENT_INITIALIZING','Check the original payment while it is being initialized.');
  if(order.authType==='OTP'&&!body.otp||order.authType!=='OTP'&&body.otp)throw new ChapaError(422,'INVALID_AUTHORIZATION','Follow the authorization method requested for this payment.');
- const acquired=await client.$transaction(async tx=>{if(reauthorize)await reauthorize(tx);if(!await allowIdentityRequest(tx,'chapa-validate',`${userId}:${id}`,5))throw new ChapaError(429,'RATE_LIMITED','Wait a minute before trying authorization again.');const leaseUntil=new Date(Date.now()+AUTHORIZATION_LEASE_MS);const claimed=await tx.chapaCheckout.updateMany({where:{id,creditJournalId:null,validationAttempts:{lt:20},OR:[{leaseUntil:null},{leaseUntil:{lte:new Date()}}]},data:{leaseUntil,validationAttempts:{increment:1}}});return {...claimed,leaseUntil}},PAYMENT_TRANSACTION_OPTIONS);
+ const acquired=await client.$transaction(async tx=>{
+  if(reauthorize)await reauthorize(tx);
+  if(!await allowIdentityRequest(tx,'chapa-validate',`${userId}:${id}`,5))throw new ChapaError(429,'RATE_LIMITED','Wait a minute before trying authorization again.');
+  const now=new Date(),leaseUntil=new Date(now.getTime()+AUTHORIZATION_LEASE_MS);
+  const claimed=await tx.chapaCheckout.updateMany({where:{id,userId,creditJournalId:null,
+   status:{in:['SUBMITTING','PENDING','AUTH_NEEDED','VERIFYING']},verificationState:{not:'MISMATCH'},
+   expiresAt:{gt:now},validationAttempts:{lt:20},OR:[{leaseUntil:null},{leaseUntil:{lte:now}}]},
+   data:{leaseUntil,validationAttempts:{increment:1}}});
+  return {...claimed,leaseUntil};
+ },PAYMENT_TRANSACTION_OPTIONS);
  if(!acquired.count)return getChapaCheckout(client,userId,id);
  let authorizationLease=acquired.leaseUntil,feedback:ChapaAuthorizationFeedback|undefined,released=false,deferred=false;
  try{if(order.authType==='OTP'){
@@ -192,4 +203,7 @@ export async function authorizeDirectCheckout(client:PrismaClient,userId:string,
  if(deferred)return {...await getChapaCheckout(client,userId,id),verificationUnavailable:true};
  return verifyChapaCheckout(client,id,userId,reauthorize,selectedTransport,true,feedback);
 }
-export async function reconcileDirectCheckouts(client:PrismaClient,limit=10,transport:ChapaTransport=chapaTransport){const health=requireChapa('recover'),rows=await client.chapaCheckout.findMany({where:{chargeType:'DIRECT',mode:health.mode,credentialFingerprint:health.credentialFingerprint!,creditJournalId:null,reconcileUntil:{gt:new Date()},nextCheckAt:{lte:new Date()},attempts:{lt:500},OR:[{status:{in:['SUBMITTING','PENDING','AUTH_NEEDED','VERIFYING','NEEDS_REVIEW']}},{verificationSignalVersion:{gt:client.chapaCheckout.fields.verificationHandledSignalVersion}}]},orderBy:[{nextCheckAt:'asc'},{id:'asc'}],take:Math.max(1,Math.min(20,limit)),select:{id:true}});let checked=0;for(const row of rows){try{await verifyChapaCheckout(client,row.id,undefined,undefined,transport);checked++}catch{/* Durable intent remains recoverable without disclosing provider/contact data. */}}return {checked}}
+export async function reconcileDirectCheckouts(client:PrismaClient,limit=10,transport:ChapaTransport=chapaTransport){
+ const health=requireChapa('recover');
+ return reconcileDueChapaCheckouts(client,{chargeType:'DIRECT',mode:health.mode,credentialFingerprint:health.credentialFingerprint!},limit,transport);
+}

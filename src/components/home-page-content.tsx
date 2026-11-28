@@ -17,7 +17,6 @@ import {HomeHowItWorks} from './home-how-it-works';
 import {HomeFooter} from './home-footer';
 import {resolveHomeCopy} from './home-copy';
 import {MiniPhrase} from './mini-locale';
-import {OfflineRetry} from './offline-retry';
 import {WinnersClientList,type WinnersData} from './winners-client-list';
 import {readPublicQuery,seedPublicQuery} from './public-query-cache';
 
@@ -54,7 +53,7 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
  * unavailable, never empty results; only successful server data enters caches. */
 export function HomePageSections({view,categories,auctions,winners,query,error,auctionError,awaitingAuctions,onRetry}:{view?:Shell;categories?:HomeData['categories'];auctions?:HomeData['auctions'];winners?:WinnersData;query:CatalogQuery;error:boolean;auctionError?:boolean;awaitingAuctions?:boolean;onRetry:()=>void}){
  if((!view||!categories)&&!error)return <MiniRouteSkeleton path="/"/>;
- return <><OfflineRetry/>{error&&<div role="status" className={styles.homeNotice}><p><MiniPhrase en="Home could not refresh. Please try again." am="መነሻውን ማደስ አልተቻለም። እንደገና ይሞክሩ።"/></p><HomeRetry onRetry={onRetry}/></div>}
+ return <>{error&&<div role="status" className={styles.homeNotice}><p><MiniPhrase en="Home could not refresh. Please try again." am="መነሻውን ማደስ አልተቻለም። እንደገና ይሞክሩ።"/></p><HomeRetry onRetry={onRetry}/></div>}
   <HomeHero copy={resolveHomeCopy(view?.managed??null)} media={view?.media??null} experience={view?.experience??null}/>
   {categories&&<HomeCategories categories={categories} query={query} home/>}
   {(error||auctionError)&&!auctions?<section id="discover-auctions" tabIndex={-1} className={styles.section} data-home-unavailable="auctions"><div className={styles.heading}><h2><MiniPhrase en="Live auctions" am="ክፍት ጨረታዎች"/></h2></div><div className={styles.unavailable}><p><MiniPhrase en="Live auctions are temporarily unavailable." am="ክፍት ጨረታዎችን ለጊዜው ማምጣት አልተቻለም።"/></p><HomeRetry onRetry={onRetry}/></div></section>:<HomeAuctions key={[query.category??'all',query.sort,query.q].join(':')} initial={auctions} awaitingInitial={awaitingAuctions} query={query}/>}

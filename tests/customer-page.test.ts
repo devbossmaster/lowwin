@@ -11,7 +11,6 @@ vi.mock('../src/components/auction-detail',()=>({AuctionDetail:()=>null}));
 vi.mock('../src/components/winner-result-route',()=>({WinnerResultRoute:()=>null}));
 vi.mock('../src/components/help-pages',()=>({LegalPage:()=>null}));
 vi.mock('../src/components/tutorial-content',()=>({TutorialContent:()=>null}));
-vi.mock('../src/components/offline-retry',()=>({OfflineRetry:()=>null}));
 vi.mock('../src/components/home-categories',()=>({HomeCategories:()=>null}));
 import {browserAccountBootstrap,browserDocumentAccountBootstrap,requireCustomerPage} from '../src/modules/auth/customer-page';
 import AuctionPage from '../src/app/(mini)/auctions/[slug]/page';

@@ -11,7 +11,7 @@ import {quoteBidBatch} from '../src/modules/auctions/batch';
 import {createCurrentDirectCheckout,findCurrentDirectCheckoutByKey,findInlineCheckoutByKey,prepareCurrentDirectCreation,tryCreateCurrentDirectCheckout} from '../src/modules/payments/chapa-inline';
 import {prepareAtomicDirectBid} from '../src/modules/payments/chapa-direct-bid-prepare';
 import {prepareAtomicDirectTopUp} from '../src/modules/payments/chapa-direct-topup-prepare';
-import {prepareOwnedChapaVerification,verifyChapaCheckout,verifyChapaWebhookCheckout} from '../src/modules/payments/chapa';
+import {prepareOwnedChapaVerification,reconcileDueChapaCheckouts,verifyChapaCheckout,verifyChapaWebhookCheckout} from '../src/modules/payments/chapa';
 import {authorizeCurrentDirectCreation,type PaymentSessionAuthorizer} from '../src/modules/payments/creation-eligibility';
 import {contactBotId} from '../src/modules/auth/own-contact';
 import {authorizeDirectCheckout} from '../src/modules/payments/chapa-direct';
@@ -142,6 +142,20 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
    expect(await findCurrentDirectCheckoutByKey(db,f.user,f.command.key)).toMatchObject({status:'SUBMITTING'});
    expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(1);
   }finally{methods.mockRestore();direct.mockRestore()}
+ });
+ it('does not send a wallet prompt when the prepared dispatch lease has already elapsed',async()=>{
+  const f=await fixture(),{authorize}=await creationBinding(f.user);
+  const prepareOriginal=authorize.forCurrentDirectTopUp!;
+  authorize.forCurrentDirectTopUp=async(...args)=>{
+   const row=await prepareOriginal(...args);
+   if(!row)throw Error('Expected a committed top-up');
+   return db.chapaCheckout.update({where:{id:row.id},data:{leaseUntil:new Date(0)}});
+  };
+  const start=await prepareCurrentDirectCreation(db,f.user,f.command,f.transport,false);
+  const {order}=await start(authorize);
+  expect(order.id).toBe((await findCurrentDirectCheckoutByKey(db,f.user,f.command.key)).id);
+  expect(f.direct).not.toHaveBeenCalled();
+  expect(await balance(f.user)).toBe('0');
  });
  it.each(['TOP_UP','BID'] as const)('checks two prepared %s requests again under the existing locks and dispatches the original key once',async purpose=>{
   const f=await fixture(purpose),{authorize}=await creationBinding(f.user);
@@ -407,7 +421,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  it('brings an owned USSD check forward once on wallet return and waits for private proof',async()=>{
   const f=await fixture('BID'),{order}=await f.start(),reauthorize=vi.fn(async()=>{});
   await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:new Date(Date.now()+30_000)}});
-  const check=async(walletReturn:boolean)=>(await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,walletReturn))(reauthorize);
+  const check=async(walletReturn:boolean)=>(await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,walletReturn?'wallet-return':'poll'))(reauthorize);
   await expect(check(false)).resolves.toMatchObject({status:'AUTH_NEEDED'});
   expect(f.validate).not.toHaveBeenCalled();expect(f.lookup).not.toHaveBeenCalled();
   await Promise.all([check(true),check(true)]);
@@ -451,7 +465,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  it.each(['PENDING','SUCCESS'] as const)('checks private %s on one short ordinary retry after a later owned Telebirr wallet return',async(status)=>{
   const f=await fixture(),{order}=await f.start();
   await db.chapaCheckout.update({where:{id:order.id},data:{attempts:10,nextCheckAt:new Date(Date.now()+30000)}});
-  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({status:'PENDING',verificationState:'VERIFIED',pollAfterMs:2000});
   const waiting=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
   expect(waiting.nextCheckAt.getTime()-waiting.lastPrivateCheckAt!.getTime()).toBe(2000);
@@ -479,7 +493,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   let verification:Promise<unknown>|undefined,timer:ReturnType<typeof setTimeout>|undefined;
   try{
    await ready;
-   const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+   const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
    verification=returned(async()=>{});
    const limit=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>reject(Error('Checkout status waited for a financial lock.')),3000)});
    await expect(Promise.race([verification,limit])).resolves.toMatchObject({status,providerStatus:status,verificationState:'VERIFIED'});
@@ -490,7 +504,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const f=await fixture('BID'),{order}=await f.start();
   await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:new Date(Date.now()+(due?-1:30_000))}});
   f.setStatus('SUCCESS');
-  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(vi.fn(async()=>{}))).resolves.toMatchObject({status:'BID_ACCEPTED',verificationState:'VERIFIED'});
   expect(f.lookup).toHaveBeenCalledOnce();expect(f.validate).not.toHaveBeenCalled();
   expect(await db.bid.count({where:{userId:f.user}})).toBe(2);
@@ -498,7 +512,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  });
  it('records a privately cancelled wallet return without running another authorization',async()=>{
   const f=await fixture(),{order}=await f.start();f.setStatus('CANCELLED');
-  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({status:'CANCELLED',providerStatus:'CANCELLED',verificationState:'VERIFIED'});
   expect(f.lookup).toHaveBeenCalledOnce();expect(f.validate).not.toHaveBeenCalled();
   expect(await balance(f.user)).toBe('0');
@@ -507,32 +521,81 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const f=await fixture(),{order}=await f.start();
   f.setValidation('SUCCESS');
   f.lookup.mockImplementationOnce(async()=>{const pendingProof=f.proof();f.setStatus('SUCCESS');return pendingProof});
-  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({status:'CREDITED',providerStatus:'SUCCESS'});
   expect(f.lookup).toHaveBeenCalledTimes(2);expect(f.validate).toHaveBeenCalledOnce();
   expect(f.lookup.mock.invocationCallOrder[0]).toBeLessThan(f.validate.mock.invocationCallOrder[0]);
   expect(f.validate.mock.invocationCallOrder[0]).toBeLessThan(f.lookup.mock.invocationCallOrder[1]);
  });
- it('retains authorization refresh when the initial merchant lookup has no reference yet',async()=>{
+ it('privately verifies the saved Chapa reference when the initial merchant lookup is unavailable',async()=>{
   const f=await fixture(),{order}=await f.start();f.setStatus('SUCCESS');
   f.lookup.mockRejectedValueOnce(new ChapaProviderError(404,'PAYMENT_NOT_FOUND'));
-  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({status:'CREDITED',providerStatus:'SUCCESS'});
   expect(f.lookup).toHaveBeenCalledTimes(2);expect(f.validate).toHaveBeenCalledOnce();
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  expect(f.lookup).toHaveBeenNthCalledWith(1,stored.merchantReference);expect(f.lookup).toHaveBeenNthCalledWith(2,stored.authorizationReference);
+ });
+ it('checks a historical receipt with a private lookup and no wallet authorization mutation',async()=>{
+  const f=await fixture(),{order}=await f.start();
+  const read=async()=>(await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'receipt'))(async()=>{});
+  await f.due();
+  expect(await read()).toMatchObject({status:'PENDING',providerStatus:'PENDING'});
+  expect(f.lookup).toHaveBeenCalledOnce();expect(f.validate).not.toHaveBeenCalled();
+  expect(await read()).toMatchObject({status:'PENDING'});expect(f.lookup).toHaveBeenCalledOnce();
+  f.setStatus('SUCCESS');await f.due();
+  expect(await read()).toMatchObject({status:'CREDITED'});
+  expect(f.validate).not.toHaveBeenCalled();expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');
+ });
+ it.each(['TOP_UP','BID'] as const)('only privately verifies a lost %s initialization after the authorization window closes',async purpose=>{
+  const f=await fixture(purpose),initialize=f.direct.getMockImplementation()!;
+  f.direct.mockImplementationOnce(async request=>{await initialize(request);throw new ChapaProviderError(503,'UNAVAILABLE')});
+  const {order}=await f.start();
+  expect(order.status).toBe('PENDING');
+  await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:new Date(0),expiresAt:new Date(Date.now()-1)}});
+  f.setStatus('CANCELLED');
+  const retry=await f.start();
+  expect(retry.order).toMatchObject({id:order.id,status:'CANCELLED',verificationState:'VERIFIED'});
+  expect(f.direct).toHaveBeenCalledOnce();expect(f.lookup).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('0');
+ });
+ it('reconciles the next due checkout even when the oldest are leased or backed off',async()=>{
+  const leased=await fixture(),backedOff=await fixture(),ready=await fixture();
+  await Promise.all([leased.start(),backedOff.start(),ready.start()]);
+  const ids=[leased.id(),backedOff.id(),ready.id()],later=new Date(Date.now()+300000);
+  await db.chapaCheckout.update({where:{id:leased.id()},data:{leaseUntil:later,nextCheckAt:new Date(1000)}});
+  await db.chapaCheckout.update({where:{id:backedOff.id()},data:{verificationRetryAfter:later,nextCheckAt:new Date(2000)}});
+  await db.chapaCheckout.update({where:{id:ready.id()},data:{nextCheckAt:new Date(3000)}});
+  ready.setStatus('SUCCESS');
+  expect(await reconcileDueChapaCheckouts(db,{id:{in:ids}},1,ready.transport)).toEqual({checked:1});
+  expect(await balance(ready.user)).toBe('40');expect(ready.lookup).toHaveBeenCalledOnce();expect(ready.direct).toHaveBeenCalledOnce();
+ });
+ it('hands exhausted pending work to review while preserving settlement from a late successful webhook',async()=>{
+  const f=await fixture(),{order}=await f.start();
+  await db.chapaCheckout.update({where:{id:order.id},data:{attempts:500,nextCheckAt:new Date(0)}});
+  expect(await reconcileDueChapaCheckouts(db,{id:order.id},1,f.transport)).toEqual({checked:1});
+  const unresolved=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  expect(unresolved).toMatchObject({status:'NEEDS_REVIEW',reason:'RECONCILIATION_EXHAUSTED',providerStatus:null,creditJournalId:null});
+  expect(await balance(f.user)).toBe('0');expect(f.lookup).not.toHaveBeenCalled();
+  expect(await reconcileDueChapaCheckouts(db,{id:order.id},1,f.transport)).toEqual({checked:0});
+  f.setStatus('SUCCESS');
+  await expect(verifyChapaWebhookCheckout(db,unresolved,f.transport,'SUCCESS')).resolves.toMatchObject({status:'CREDITED'});
+  const paid=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  await verifyChapaWebhookCheckout(db,paid,f.transport,'SUCCESS');
+  expect(await balance(f.user)).toBe('40');expect(f.lookup).toHaveBeenCalledOnce();expect(f.direct).toHaveBeenCalledOnce();
  });
  it('keeps provider rate limiting on a private-first wallet return',async()=>{
   const f=await fixture(),{order}=await f.start();
   f.lookup.mockRejectedValueOnce(new ChapaProviderError(429,'RATE_LIMITED'));
-  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({verificationUnavailable:true});
-  const retry=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true);
+  const retry=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(retry(async()=>{})).resolves.toMatchObject({verificationState:'UNAVAILABLE'});
   expect(f.lookup).toHaveBeenCalledOnce();expect(f.validate).not.toHaveBeenCalled();
   expect(await balance(f.user)).toBe('0');
  });
  it('keeps the existing provider deadline, lease and fresh session checks on return',async()=>{
   const f=await fixture(),{order}=await f.start(),reauthorize=vi.fn(async()=>{}),future=new Date(Date.now()+30_000);
-  const check=async()=>(await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,true))(reauthorize);
+  const check=async()=>(await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return'))(reauthorize);
   await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:future,verificationRetryAfter:future}});
   await check();
   await db.chapaCheckout.update({where:{id:order.id},data:{verificationRetryAfter:null,leaseUntil:future}});

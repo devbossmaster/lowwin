@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {useEffect,useId,useState} from 'react';
-import {ArrowUpRight,Check,LoaderCircle,ShieldCheck,TriangleAlert} from 'lucide-react';
+import {ArrowUpRight,Check,Clock3,LoaderCircle,ShieldCheck,TriangleAlert} from 'lucide-react';
 import type {BidBatchReceipt} from '@/lib/bid-batch-client';
 import {bidPaymentAuthorizationError,bidPaymentConnectionDelayed,bidPaymentCanRetry,bidPaymentCanRetryOriginal,bidPaymentProgressPhase,maskedBidPaymentPhone,type BidPaymentProgressPhase} from '@/lib/bid-payment-progress';
 import {chapaPaymentReasonMessage,chapaRequestReasonMessage} from '@/lib/chapa-payment-reason';
@@ -24,13 +24,15 @@ const providerImages:Record<string,string>={telebirr:'/icons/payments/telebirr.j
 export default function PaymentProgress({purpose='BID',footerPortal=true,payment,summary,preparing=false,walletRetry=false,receipt,error='',onRetry,onChangePayment,onEditPayment,onClose,onRetryWallet,onRetryOriginal}:PaymentProgressProps){
  const {language}=useMiniLocale(),am=language==='am',text=(en:string,translated:string)=>am?translated:en;
  const id=useId(),[otp,setOtp]=useState(''),order=payment.order;
- const now=useChapaPaymentClock(order);
+ const [openedAt]=useState(()=>Date.now());
+ const foregroundDeadline=Math.min(openedAt,Date.parse(order?.createdAt??'')||openedAt)+30000;
+ const now=useChapaPaymentClock(order,foregroundDeadline);
  const deposit=purpose==='TOP_UP';
  const phase=bidPaymentProgressPhase({...payment,preparing,walletRetry,hasReceipt:!deposit&&!!receipt,now});
  const busy=preparing||payment.busy||payment.restoring;
  const legacy=order?.apiVersion==='legacy',legacyRecovery=legacy&&order.legacyRecoveryAvailable===true;
  const currentInline=!!order&&chapaCurrentInline(order),hosted=currentInline&&order?.chargeType==='HOSTED';
- const otpNeeded=phase==='authorization'&&order?.authType==='OTP';
+ const otpNeeded=phase==='authorization'&&order?.authType==='OTP'&&Date.parse(order.expiresAt)>now;
  const finished=phase==='success'||phase==='preserved';
  const completionPending=!finished&&order?.completionSignalPending===true;
  const terminal=phase==='terminal';
@@ -94,14 +96,18 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  }
  if(currentInline&&hostedUrl&&!finished&&!terminal){headings[phase]=['Complete your payment','ክፍያዎን ያጠናቅቁ'];messages[phase]=['Complete payment on the secure payment page. Your status updates automatically.','ክፍያውን በተጠበቀው የክፍያ ገጽ ያጠናቅቁ። ውጤቱ በራሱ ይዘምናል።']}
  if(legacyRecovery&&phase==='uncertain'){headings.uncertain=['Checking your previous payment','የቀድሞ ክፍያዎን እያረጋገጥን ነው'];messages.uncertain=['We are checking the original payment. Please do not pay again yet.','የጀመሩትን ክፍያ እያረጋገጥን ነው። እስከዚያው ድረስ እንደገና አይክፈሉ።']}
- // Keep one authorization panel while the original attempt settles. Only a
- // committed result changes its pending presentation; errors stay inline.
+ const reviewIssue=!completionPending&&(order?.verificationState==='MISMATCH'||order?.status==='NEEDS_REVIEW');
  const steadyPending=simpleDirect&&!result;
- const reviewIssue=steadyPending&&(order?.verificationState==='MISMATCH'||order?.status==='NEEDS_REVIEW')?text('Payment needs review. We are checking the original payment. Do not pay again.','ክፍያው ማረጋገጥ ያስፈልገዋል። የጀመሩትን ክፍያ እያረጋገጥን ነው። እንደገና አይክፈሉ።'):null;
- const inlineIssue=reasonMessage??reviewIssue??(editableRejection?error||payment.error:null);
- if(steadyPending){
-  headings[phase]=['Waiting for authorization…','የክፍያ ፈቃድ በመጠባበቅ ላይ…'];
-  messages[phase]=otpNeeded?['Enter the one-time code below. Never enter your wallet PIN here.','የአንድ ጊዜ ኮዱን ከታች ያስገቡ። የዋሌት PIN እዚህ አያስገቡ።']:['Approve the request on your phone when it appears. Your result will update here.','ጥያቄው በስልክዎ ሲታይ ያጽድቁ። ውጤቱ እዚህ ይታያል።'];
+ // This deadline only quiets the UI. Verification continues against the same
+ // order and authoritative success can arrive after the customer leaves.
+ const delayed=steadyPending&&!otpNeeded&&(now>=foregroundDeadline||connectionDelayed||phase==='uncertain'&&!preparing||reviewIssue);
+ const inlineIssue=reasonMessage??(editableRejection?error||payment.error:null);
+ if(steadyPending&&phase==='authorization'&&!otpNeeded&&!delayed){
+  messages.authorization=['Approve the request on your phone when it appears. Your result will update here.','ጥያቄው በስልክዎ ሲታይ ያጽድቁ። ውጤቱ እዚህ ይታያል።'];
+ }
+ if(delayed&&!reviewIssue&&!authorizationError){
+  headings[phase]=['Confirmation pending','ማረጋገጫ በመጠባበቅ ላይ'];
+  messages[phase]=['You can close this window. Check Transactions for the result before paying again.','ይህን መስኮት መዝጋት ይችላሉ። ድጋሚ ከመክፈልዎ በፊት ውጤቱን በግብይቶች ይመልከቱ።'];
  }
  if(simpleDirect&&editableRejection)headings[phase]=['Payment could not start','ክፍያው ሊጀመር አልቻለም'];
  if(simpleDirect&&insufficientBalance)headings[phase]=['Insufficient funds','በቂ ቀሪ ሂሳብ የለም'];
@@ -127,11 +133,11 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  return <>
   <section className={styles.progress} data-payment-panel="persistent" data-payment-view={simpleDirect?result?'result':'authorization':undefined} data-payment-progress={phase} data-bid-payment-progress={!deposit?phase:undefined} data-wallet-payment-progress={deposit?phase:undefined} data-direct-approval={phase==='authorization'?otpNeeded?'otp':'phone':phase==='connecting'?'connecting':phase==='confirming'?'confirming':undefined} data-payment-state={terminal?'failed':phase==='success'?'confirmed':phase==='uncertain'?'pending':phase} data-payment-authorization-error={authorizationError??undefined} aria-labelledby={`${id}-heading`}>
    <div className={styles.status} data-tone={terminal||editableRejection?'error':finished?'success':'pending'}>
-    <div className={styles.stateIcon} aria-hidden="true">{finished?<Check size={27}/>:terminal||editableRejection?<TriangleAlert size={26}/>:<LoaderCircle className={styles.spin} size={27} data-bid-submitting={phase==='preparing'||undefined}/>}</div>
+    <div className={styles.stateIcon} aria-hidden="true">{finished?<Check size={27}/>:terminal||editableRejection?<TriangleAlert size={26}/>:delayed?<Clock3 size={27}/>:<LoaderCircle className={styles.spin} size={27} data-bid-submitting={phase==='preparing'||undefined}/>}</div>
     <div role={terminalReason?'alert':'status'} aria-live={terminalReason?'assertive':'polite'} aria-atomic="true"><h3 id={`${id}-heading`}>{text(...headings[phase])}</h3><p data-payment-reason={terminalReason?true:undefined}>{terminalReason??text(...messages[phase])}</p></div>
    </div>
-   {steadyPending&&<div className={styles.activity} data-payment-activity aria-hidden="true"><span/></div>}
-   {inlineIssue&&(!simpleDirect||otpNeeded||editableRejection)&&<p className={styles.inlineError} role="alert" data-payment-reason data-payment-inline-error>{inlineIssue}</p>}
+   {steadyPending&&!delayed&&<div className={styles.activity} data-payment-activity aria-hidden="true"><span/></div>}
+   {inlineIssue&&(!simpleDirect||otpNeeded||editableRejection||authorizationError)&&<p className={styles.inlineError} role="alert" data-payment-reason data-payment-inline-error>{inlineIssue}</p>}
    {!simpleDirect&&connectionDelayed&&<p className={styles.connection} role="status" data-payment-connection>{text('We’re still checking the original payment. Do not pay again.','የመጀመሪያውን ክፍያ እያረጋገጥን ነው። እንደገና አይክፈሉ።')}</p>}
    {!simpleDirect&&!finished&&(phase==='uncertain'||connectionDelayed||completionPending)&&supportReference&&<p className={styles.connection} data-payment-support-reference>{text('Support reference','የእርዳታ መለያ')}: {supportReference}</p>}
    <dl className={styles.summary}>
@@ -147,7 +153,8 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
    </form>}
    <p className={styles.security}><ShieldCheck size={14}/>{text('Secure payment · LowWin','የተጠበቀ ክፍያ · LowWin')}{order?.mode==='test'&&<span>{text('Test','ሙከራ')}</span>}</p>
   </section>
-  {simpleDirect?((result||otpNeeded)&&renderActions(<div className={styles.actions} data-payment-result-actions={result||undefined}>
+  {simpleDirect?((result||otpNeeded||delayed)&&renderActions(<div className={styles.actions} data-payment-result-actions={result||undefined}>
+   {delayed&&<><button type="button" className={styles.primary} disabled={busy} onClick={()=>void payment.check()}>{text('Check payment status','የክፍያ ሁኔታ ያረጋግጡ')}</button><Link className={styles.outline} href="/payments" onClick={onClose}>{text('View transactions','ግብይቶችን ይመልከቱ')}</Link></>}
    {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}
    {editableRejection&&<button type="button" className={styles.primary} onClick={onEditPayment}>{text('Try again','እንደገና ይሞክሩ')}</button>}
    {otpNeeded&&<button type="submit" form={`${id}-otp-form`} className={styles.primary} disabled={busy||!/^\d{4,10}$/.test(otp)}>{payment.busy&&<LoaderCircle className={styles.spin} size={17} aria-hidden="true"/>}{text('Confirm code','ኮዱን ያረጋግጡ')}</button>}

@@ -8,8 +8,6 @@ import {createBidDirectCheckout,createDirectCheckout} from '../src/modules/payme
 import {verifyChapaCheckout} from '../src/modules/payments/chapa';
 import {ChapaProviderError,type ChapaTransport,type ChapaDirectCreate} from '../src/modules/payments/chapa-provider';
 import {PrivateApiError} from '../src/modules/auth/private-api';
-import {creditDevelopmentPoints} from '../src/modules/wallet/ledger';
-import {submitBid} from '../src/modules/auctions/bids';
 import {TEST_TOKEN} from './helpers';
 
 const database=process.env.CHAPA_SPEED_TEST_DATABASE_URL;
@@ -64,12 +62,15 @@ describe.skipIf(!database)('single-command direct bid preparation on isolated Po
   const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:first.order.id}});f.transport.lookup=vi.fn(async()=>({status:'success',data:{merchant_reference:stored.merchantReference,chapa_reference:f.reference,amount:3000,currency:'ETB',mode:'test',status:'SUCCESS',payment_method:'telebirr',customer:{phone_number:'251911652904'}}}));
   await db.chapaCheckout.update({where:{id:first.order.id},data:{nextCheckAt:new Date(0),leaseUntil:null}});expect(await verifyChapaCheckout(db,first.order.id,f.user,undefined,f.transport,true)).toMatchObject({status:'BID_ACCEPTED'});await verifyChapaCheckout(db,first.order.id,f.user,undefined,f.transport,true);expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(1);expect(await db.bid.count({where:{userId:f.user}})).toBe(3);
  });
- it('rejects expired login, invalid phone, disabled method, changed terms and unavailable coupons before dispatch',async()=>{
+ it('rejects expired login, invalid phone, disabled method, changed terms and retired coupons before dispatch',async()=>{
   const f=await fixture();await expect(createBidDirectCheckout(db,f.user,f.command,async()=>{throw new PrivateApiError(401,'Sign in again.')},f.transport)).rejects.toMatchObject({status:401});
   await expect(createBidDirectCheckout(db,f.user,{...f.command,paymentMethod:'mpesa'},undefined,f.transport)).rejects.toMatchObject({code:'INVALID_PHONE'});
   await expect(createBidDirectCheckout(db,f.user,{...f.command,paymentMethod:'cbebirr'},undefined,f.transport)).rejects.toMatchObject({code:'METHOD_UNAVAILABLE'});
   await expect(createBidDirectCheckout(db,f.user,{...f.command,feeVersion:2},undefined,f.transport)).rejects.toMatchObject({code:'TERMS_CHANGED'});
-  const coupon=(await earnedReferralCoupon(db,f.user)).coupon;await creditDevelopmentPoints(db,f.user,'10',randomUUID());await submitBid(db,{userId:f.user,auctionSlug:f.auction.slug!,amount:'8',feeVersion:1,key:randomUUID(),couponId:coupon.id});await expect(createBidDirectCheckout(db,f.user,{...f.command,couponId:coupon.id},undefined,f.transport)).rejects.toMatchObject({code:'COUPON_UNAVAILABLE'});expect(f.direct).not.toHaveBeenCalled();expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(0);
+  const {coupon}=await earnedReferralCoupon(db,f.user);
+  await expect(createBidDirectCheckout(db,f.user,{...f.command,couponId:coupon.id},undefined,f.transport)).rejects.toMatchObject({status:409,code:'COUPON_UNAVAILABLE'});
+  expect(await db.referralRedemption.count({where:{couponId:coupon.id}})).toBe(0);
+  expect(f.direct).not.toHaveBeenCalled();expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(0);
  });
  it('binds capabilities to the credential used to fetch them even if configuration changes while preparing',async()=>{
   const f=await fixture(),key=process.env.CHAPA_PRIVATE_KEY!;try{await expect(createBidDirectCheckout(db,f.user,f.command,async()=>{process.env.CHAPA_PRIVATE_KEY='CHAPA_TEST_'+'b'.repeat(40)},f.transport)).rejects.toMatchObject({code:'CONFIGURATION_CHANGED'});expect(f.direct).not.toHaveBeenCalled();expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(0)}finally{process.env.CHAPA_PRIVATE_KEY=key}

@@ -9,9 +9,11 @@ import {recordLegacyCouponBid} from './legacy-coupon-fixtures';
 import {submitBid} from '../src/modules/auctions/bids';
 import {quoteBidBatch} from '../src/modules/auctions/batch';
 import {creditDevelopmentPoints,reconcile} from '../src/modules/wallet/ledger';
-import {createChapaCheckout,verifyChapaCheckout} from '../src/modules/payments/chapa';
+import {createChapaCheckout,getChapaCheckout,verifyChapaCheckout} from '../src/modules/payments/chapa';
 import {createDirectCheckout} from '../src/modules/payments/chapa-direct';
 import type {ChapaCreate,ChapaDirectCreate,ChapaTransport} from '../src/modules/payments/chapa-provider';
+import {chapaTransactionRow} from '../src/lib/transactions';
+import type {ChapaCheckoutView} from '../src/lib/chapa-client';
 import {signedLaunch,TEST_TOKEN} from './helpers';
 
 const database=process.env.TEST_DATABASE_URL;
@@ -62,6 +64,23 @@ describe.skipIf(!database)('owner-only unified transactions on isolated PostgreS
  it('keeps unverified attempts checking and verified failures separate from completed deposits',async()=>{
   const user=(await verifiedReferralUser(db)).id,pending=await external(user),failed=await external(user,{failed:true}),paid=await external(user);await failed.verify();await paid.verify();const page=await getTransactions(db,user),byId=new Map(page.items.map(row=>[row.id,row]));
   expect(byId.get(pending.order.id)).toMatchObject({summary:'checking',direction:'none'});expect(byId.get(failed.order.id)).toMatchObject({summary:'failed',direction:'none'});expect(byId.get(paid.order.id)).toMatchObject({summary:'done',direction:'incoming'});
+ });
+ it('returns the same outcome in history and its owned receipt for an explicitly rejected initialization and a late signal',async()=>{
+  const userId=(await verifiedReferralUser(db)).id,id=randomUUID();
+  await db.chapaCheckout.create({data:{id,userId,purpose:'TOP_UP',mode:'test',credentialFingerprint:'b'.repeat(64),key:randomUUID(),requestHash:'a'.repeat(64),
+   initialization:{amountCents:'1000'},merchantReference:'LW'+id.replaceAll('-','').slice(0,18),amountCents:1000n,
+   status:'NEEDS_REVIEW',reason:'INITIALIZATION_REJECTED',verificationState:'UNAVAILABLE',initializationHttpStatus:422,expiresAt:new Date(Date.now()+60000)}});
+  async function assertOutcome(summary:'not_started'|'checking'|'under_review'){
+   const [list,detail]=await Promise.all([getTransactions(db,userId),getChapaCheckout(db,userId,id)]);
+   expect(list.items).toHaveLength(1);
+   expect(list.items[0]).toMatchObject({id,summary,direction:'none'});
+   expect(chapaTransactionRow(detail as ChapaCheckoutView).summary).toBe(list.items[0].summary);
+  }
+  await assertOutcome('not_started');
+  await db.chapaCheckout.update({where:{id},data:{reason:'RECONCILIATION_EXHAUSTED'}});
+  await assertOutcome('under_review');
+  await db.chapaCheckout.update({where:{id},data:{verificationSignalVersion:{increment:1},verificationCompletionStatus:'SUCCESS'}});
+  await assertOutcome('checking');
  });
  it('reports late verified bid funds as incoming wallet funds without inventing an accepted bid',async()=>{
   const user=(await verifiedReferralUser(db)).id,paid=await external(user,{batch:true,late:true});expect((await paid.verify()).fundsPreserved).toBe(true);expect((await getTransactions(db,user)).items).toEqual([expect.objectContaining({source:'chapa',type:'BID',summary:'done',direction:'incoming',fundsPreserved:true})]);expect(await db.bid.count({where:{userId:user}})).toBe(0);

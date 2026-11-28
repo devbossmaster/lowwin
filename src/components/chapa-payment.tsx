@@ -14,9 +14,9 @@ import {retainChapaObserver,stopChapaObservers,type ChapaVerificationTrigger} fr
 import {CHAPA_DIRECT_DISCOVERY_DELAY_MS,startChapaOriginalPolling} from '@/lib/chapa-original-polling';
 import {chapaStatusLabel} from '@/lib/chapa-status-label';
 import {chapaDirectCreationRejected} from '@/lib/chapa-direct-request';
-import {bidPaymentCanRetry,maskedBidPaymentPhone} from '@/lib/bid-payment-progress';
+import {bidPaymentCanRetry,maskedBidPaymentPhone,overlapsChapaCheckout,type CheckoutSelection} from '@/lib/bid-payment-progress';
 import {clearChapaOriginalAttempt,clearSettledChapaOriginalAttempt,readChapaOriginalAttempt,retainChapaOriginalAttempt} from '@/lib/chapa-original-attempt';
-import {chapaRecoveryStorage,readChapaRecoveryPointer,retainChapaRecoveryPointer,clearChapaRecoveryPointer} from '@/lib/chapa-recovery-pointer';
+import {chapaRecoveryStorage,checkoutHistoryIds,recordCheckoutHistoryId,readChapaRecoveryPointer,retainChapaRecoveryPointer,clearChapaRecoveryPointer} from '@/lib/chapa-recovery-pointer';
 import {retainPaymentRetryDraft} from '@/lib/payment-retry-draft';
 export {chapaStatusLabel} from '@/lib/chapa-status-label';
 import type {BidBatchQuote,ChapaDirectIntent} from '@/lib/bid-batch-client';
@@ -56,7 +56,7 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
   if(queryIdentity&&stateRef.current.directAttempt)retainPaymentRetryDraft(getMiniQueryClient(),queryIdentity,order.id,stateRef.current.directAttempt);
   if(retainOriginal&&queryIdentity){
    const intent=stateRef.current.directAttempt;
-   if(chapaConfirmed(order))clearChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,intent?{intentKey:intent.key}:{orderId:order.id});
+   if(chapaConfirmed(order)||bidPaymentCanRetry(order))clearChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,intent?{intentKey:intent.key}:{orderId:order.id});
    else if(intent)retainChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,intent,order.id);
   }
   const keepOtpError=chapaRetainOtpError(previous,order,stateRef.current.errorCode);
@@ -166,21 +166,26 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
   catch(cause){if(current(version))update({errorCode:cause instanceof ChapaClientError?cause.code:'UNAVAILABLE',error:language==='am'?'ግንኙነቱ ተቋርጧል። ይህንኑ ጥያቄ እንደገና ይሞክሩ ወይም ግብይቶችን ይመልከቱ።':cause instanceof ChapaClientError?cause.message:'Connection interrupted. Retry this request or view Transactions.'})}
   finally{navigation.cancel();if(current(version)){locked.current=false;update({busy:false,handoff:stateRef.current.handoff==='opening'?'failed':stateRef.current.handoff})}}
  },[queryIdentity,current,update,run,language]);
- const createInline=useCallback(async(intent:ChapaDirectIntent,{preserveTiming=false}:{preserveTiming?:boolean}={})=>{
+ const createInline=useCallback(async(intent:ChapaDirectIntent,{preserveTiming=false,bidQuote,reuseMissingKey=false}:{preserveTiming?:boolean;bidQuote?:BidBatchQuote;reuseMissingKey?:boolean}={})=>{
   if(!queryIdentity||locked.current||!isPrivateQueryIdentity(queryIdentity))return;
-  const version=epoch.current,next=stateRef.current.directAttempt??intent;
+  const previous=stateRef.current;
+  const reuseKey=reuseMissingKey&&!previous.order&&!previous.recoveryId&&previous.recoveryProtocol==='direct'&&intent.kind==='direct'?previous.recoveryKey:null;
+  if(reuseMissingKey&&!reuseKey)return;
+  const version=epoch.current,next=reuseKey?{...intent,key:reuseKey}:previous.directAttempt??intent;
   if(next.apiVersion!=='v2'||!(next.kind==='inline'&&['INLINE','HOSTED'].includes(next.flow??'')||next.kind==='direct'&&next.flow==='DIRECT')||next.purpose==='BID'&&!('batchId'in next))return;
   if(stateRef.current.order&&(chapaConfirmed(stateRef.current.order)||!chapaRecoverable(stateRef.current.order)))return;
   // Reload recovery contains only an opaque pointer, never a reconstructed
   // charge payload. Observe that original before allowing another operation.
-  if(stateRef.current.active&&!stateRef.current.directAttempt&&(stateRef.current.recoveryKey||stateRef.current.recoveryId||stateRef.current.order))return;
+  if(!reuseKey&&stateRef.current.active&&!stateRef.current.directAttempt&&(stateRef.current.recoveryKey||stateRef.current.recoveryId||stateRef.current.order))return;
   if(retainOriginal&&ownerId&&!retainChapaRecoveryPointer(chapaRecoveryStorage(),ownerId,scope,{version:1,key:next.key,...(next.kind==='direct'?{protocol:'direct'}:{}),...(stateRef.current.order?{orderId:stateRef.current.order.id}:{})})){
    const existing=readChapaRecoveryPointer(chapaRecoveryStorage(),ownerId,scope);
-   if(existing)update({recoveryKey:existing.key,recoveryProtocol:existing.protocol??'inline',recoveryId:existing.orderId??null,restoring:false,active:true});
+   if(existing)update({order:null,directAttempt:null,recoveryKey:existing.key,recoveryProtocol:existing.protocol??'inline',recoveryId:existing.orderId??null,restoring:false,active:true});
    return;
   }
-  if(retainOriginal)retainChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,next,stateRef.current.order?.id??stateRef.current.recoveryId??undefined);
-  beginTiming(!preserveTiming);locked.current=true;update({directAttempt:next,recoveryKey:next.key,recoveryProtocol:next.kind==='direct'?'direct':'inline',busy:true,active:true,error:'',errorCode:null,paused:false});
+  // An original command can commit between the key lookup and this POST.
+  // Bind the edited draft only once the server confirms it matches this key.
+  if(retainOriginal&&!reuseKey)retainChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,next,stateRef.current.order?.id??stateRef.current.recoveryId??undefined,bidQuote);
+  beginTiming(!preserveTiming);locked.current=true;update({directAttempt:reuseKey?null:next,recoveryKey:next.key,recoveryProtocol:next.kind==='direct'?'direct':'inline',busy:true,active:true,error:'',errorCode:null,paused:false});
   let onOwned=()=>{};const observed=new Promise<void>(resolve=>{onOwned=resolve});
   const creation=next.kind==='direct'?{key:next.key,released:false,onOwned}:null;if(creation)pendingCreation.current=creation;
   const navigation=next.flow==='HOSTED'?prepareChapaNavigation():null,controller=new AbortController();controllers.current.add(controller);
@@ -190,13 +195,17 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
    const endpoint=next.kind==='direct'?'/api/payments/chapa/direct/current':'/api/payments/chapa/inline';
    const result=await requestChapaJson<{order:ChapaCheckoutView}>(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},controller.signal);
    if(!current(version))return;
+   if(reuseKey){
+    if(retainOriginal)retainChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,next,result.order.id,bidQuote);
+    update({directAttempt:next});
+   }
    receive(result.order);
    // receive() already invalidates confirmed/terminal outcomes exactly once.
    // A newly outstanding attempt only needs its history rows refreshed here.
    if(chapaRecoverable(result.order))invalidatePrivateQueries(queryIdentity,['/api/payments/chapa/checkouts','/api/my-bids','/api/transactions']);
    if(navigation&&!chapaConfirmed(result.order)&&chapaRecoverable(result.order))update({handoff:navigation.open(result.order.checkoutUrl)?'opened':'failed'});
   }catch(cause){if(current(version)&&!creation?.released){
-   const rejected=chapaDirectCreationRejected(cause);
+   const rejected=!reuseKey&&chapaDirectCreationRejected(cause);
    if(rejected&&retainOriginal)clearChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,{intentKey:next.key});
    if(rejected&&retainOriginal&&ownerId)clearChapaRecoveryPointer(chapaRecoveryStorage(),ownerId,scope,{key:next.key});
    update({...(rejected?{active:false,directAttempt:null,recoveryKey:null}:{}),errorCode:cause instanceof ChapaClientError?cause.code:'UNAVAILABLE',error:cause instanceof ChapaClientError?cause.message:language==='am'?'የመጀመሪያውን ክፍያ እየፈተሽን ነው። እንደገና አይክፈሉ።':'We are checking the original payment. Do not pay again.'});
@@ -255,18 +264,69 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
   epoch.current++;controllers.current.forEach(c=>c.abort());controllers.current.clear();statusRead.current=null;originalRead.current=null;pendingWalletReturn.current=null;invalidated.current=null;uiTiming.current=null;
   const next=empty(false);stateRef.current=next;setSnapshot(next);return true;
  };
- return {...state,opening:state.handoff==='opening',started:state.active,create,createInline,createDirect,authorize,check,canStartAgain,startAgain,beginTiming,markPresented};
+ // A single auction can have several independent selections awaiting their
+ // provider. Reopen overlapping payments, while keeping unrelated orders in
+ // Transactions. A new session with no pointers does no extra network work.
+ const recoverSelection=async(selection:CheckoutSelection,external=true):Promise<'new'|'original'|'reuse-key'|'interrupted'>=>{
+  if(!ownerId||!queryIdentity||!isPrivateQueryIdentity(queryIdentity))return 'interrupted';
+  const version=epoch.current,storage=chapaRecoveryStorage(),ids=checkoutHistoryIds(storage,ownerId,scope);
+  let latest=stateRef.current,missingDirectKey=false;
+  if(latest.active&&!latest.order){
+   const url=latest.recoveryId?`/api/payments/chapa/checkouts/${latest.recoveryId}`:chapaOriginalRecoveryUrl(latest.recoveryKey,latest.recoveryProtocol);
+   if(!url)return 'original';
+   try{const owned=await readOriginal(url);if(!current(version))return 'interrupted';receive(owned);latest=stateRef.current}
+   catch(cause){
+    if(!current(version))return 'interrupted';
+    // An explicit Pay can safely compete with a lost Direct POST only under
+    // its original unique operation key. A media/network error proves nothing.
+    missingDirectKey=external&&!latest.busy&&!latest.recoveryId&&!!latest.recoveryKey&&latest.recoveryProtocol==='direct'&&cause instanceof ChapaClientError&&cause.status===404;
+    if(!missingDirectKey)return 'original';
+   }
+  }
+  const primary=latest.order;
+  const settled=(order:ChapaCheckoutView)=>chapaConfirmed(order)||bidPaymentCanRetry(order);
+  if(primary&&!settled(primary)&&overlapsChapaCheckout(primary,selection))return 'original';
+  const others=await Promise.all(ids.filter(id=>id!==primary?.id).map(async id=>{
+   const order=await loadPrivateJson<ChapaCheckoutView>(queryIdentity,`/api/payments/chapa/checkouts/${id}`,{freshnessMs:60000});
+   if(order.id!==id||(scope==='topup'?order.purpose!=='TOP_UP':order.purpose!=='BID'||order.auctionSlug!==scope.slice(4)))throw new Error('Payment not found.');
+   return order;
+  }));
+  if(!current(version))return 'interrupted';
+  for(const order of others){
+   if(settled(order))recordCheckoutHistoryId(storage,ownerId,scope,order.id,false);
+  }
+  const matching=others.find(order=>!settled(order)&&overlapsChapaCheckout(order,selection));
+  if(primary){
+   if(!settled(primary))recordCheckoutHistoryId(storage,ownerId,scope,primary.id,true);
+   else if(ids.includes(primary.id))recordCheckoutHistoryId(storage,ownerId,scope,primary.id,false);
+   if(latest.recoveryKey)clearChapaRecoveryPointer(storage,ownerId,scope,{key:latest.recoveryKey});
+   clearChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,latest.directAttempt?{intentKey:latest.directAttempt.key}:{orderId:primary.id});
+  }
+  if(missingDirectKey&&!matching)return 'reuse-key';
+  if(missingDirectKey&&matching&&latest.directAttempt){
+   // Only the primary key is persisted. Observe the matching archived order
+   // without attaching its snapshot to the unrelated original key.
+   clearChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,{intentKey:latest.directAttempt.key});
+  }
+  if(primary||matching){
+   ++epoch.current;controllers.current.forEach(c=>c.abort());locked.current=false;pendingCreation.current?.onOwned();pendingCreation.current=null;statusRead.current=null;originalRead.current=null;invalidated.current=null;pendingWalletReturn.current=null;
+   const next=empty(false);stateRef.current=next;setSnapshot(next);
+   if(matching){update({active:true,recoveryId:matching.id});receive(matching);return 'original'}
+  }
+  return 'new';
+ };
+ return {...state,opening:state.handoff==='opening',started:state.active,create,createInline,createDirect,authorize,check,canStartAgain,startAgain,recoverSelection,beginTiming,markPresented};
 }
 /** One-shot health hints never change the accepted provider authorization. */
-export function useChapaPaymentClock(order:ChapaCheckoutView|null){
+export function useChapaPaymentClock(order:ChapaCheckoutView|null,foregroundDeadline?:number){
  const [now,setNow]=useState(()=>Date.now()),deadline=order?chapaPollingDeadline(order):null;
  const waitingSince=order&&!chapaApiCharge(order)&&!chapaCurrentInline(order)?Date.parse(order.createdAt)+CHAPA_LONG_WAIT_MS:NaN;
  useEffect(()=>{
   const refresh=()=>setNow(Date.now());refresh();
-  const timers=[deadline,waitingSince].filter((value):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>Date.now()).map(value=>setTimeout(refresh,Math.max(0,value-Date.now()+1)));
+  const timers=[deadline,waitingSince,foregroundDeadline].filter((value):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>Date.now()).map(value=>setTimeout(refresh,Math.max(0,value-Date.now()+1)));
   document.addEventListener('visibilitychange',refresh);window.addEventListener('focus',refresh);
   return()=>{timers.forEach(clearTimeout);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh)};
- },[order?.id,deadline,waitingSince]);
+ },[order?.id,deadline,waitingSince,foregroundDeadline]);
  return now;
 }
 export function ChapaPaymentStatus({payment,onNavigate,onStartAgain,readOnly=false}:{payment:ReturnType<typeof useChapaPayment>;onNavigate?:()=>void;onStartAgain?:()=>void;readOnly?:boolean}){

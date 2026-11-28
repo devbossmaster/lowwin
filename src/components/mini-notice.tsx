@@ -24,12 +24,13 @@ export function createMiniNoticeRouting(dispatch:NoticeDispatch,onTargetChange:(
       target.notices.clear();onTargetChange(targets.at(-1)?.id??null);
     };
   };
-  const notify:Notify=(message,kind='info',options)=>{
+  const notify=(message:string,kind:NoticeKind='info',options?:NoticeOptions)=>{
     const target=targets.at(-1);
     let notice:string|number;
     const forget=()=>target?.notices.delete(notice);
     notice=dispatch.show(message,kind,{...options,...(target?{toasterId:target.id,id:options?.id?`${target.id}:${options.id}`:undefined}:{}),onDismiss:forget,onAutoClose:forget});
     target?.notices.add(notice);
+    return notice;
   };
   return {activate,notify};
 }
@@ -67,6 +68,34 @@ export function MiniNoticeProvider({children}:{children:React.ReactNode}){
   const [activeTarget,setActiveTarget]=useState<string|null>(null);
   const routing=useRef<ReturnType<typeof createMiniNoticeRouting>|null>(null);
   if(!routing.current)routing.current=createMiniNoticeRouting({show:(message,kind,options)=>toast[kind](message,options),dismiss:id=>{toast.dismiss(id)}},setActiveTarget);
+  const notify=routing.current.notify;
+  useEffect(()=>{
+    let timer:number|undefined;
+    let notice:string|number|undefined;
+    const clear=()=>{
+      window.clearTimeout(timer);
+      timer=undefined;
+      if(notice!==undefined)toast.dismiss(notice);
+      notice=undefined;
+    };
+    const sync=()=>{
+      if(navigator.onLine){clear();return}
+      if(timer!==undefined||notice!==undefined)return;
+      // A USSD prompt can briefly interrupt mobile data. Let short interruptions pass quietly.
+      timer=window.setTimeout(()=>{
+        timer=undefined;
+        if(!navigator.onLine)notice=notify(am?'የኢንተርኔት ግንኙነት ተቋርጧል።':'Internet connection lost.','info',{id:'network-offline',duration:4500});
+      },1500);
+    };
+    sync();
+    window.addEventListener('offline',sync);
+    window.addEventListener('online',sync);
+    return ()=>{
+      window.removeEventListener('offline',sync);
+      window.removeEventListener('online',sync);
+      clear();
+    };
+  },[am,notify]);
   useEffect(()=>()=>{toast.dismiss()},[]);
   const top='calc(16px + env(safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))';
   return <NoticeContext.Provider value={routing.current.notify}><NoticeTargetContext.Provider value={routing.current.activate}>{children}</NoticeTargetContext.Provider><Toaster className={styles.pageToaster} position="top-right" hotkey={activeTarget?[]:undefined} closeButton richColors visibleToasts={2} duration={5000} offset={{top}} mobileOffset={{top}} containerAriaLabel={am?'ማሳወቂያዎች':'Notifications'} toastOptions={{style:{fontFamily:'var(--font-sans)',fontSize:13},closeButtonAriaLabel:am?'ማሳወቂያውን ዝጋ':'Dismiss notification'}}/></NoticeContext.Provider>;

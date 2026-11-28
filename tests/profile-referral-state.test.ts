@@ -6,7 +6,6 @@ const f=vi.hoisted(()=>({environment:'browser',referral:{configured:true,enabled
 vi.mock('next/dynamic',()=>({default:()=>()=>null}));
 vi.mock('../src/components/private-query',()=>({usePrivateQuery:(url:string)=>({status:'authenticated',data:url==='/api/referrals'?f.referral:url==='/api/profile'?{displayName:'Player',bio:'',counts:{bids:7}}:{available:'25.00'},error:'',reload:()=>{}}),PrivateState:()=>null}));
 vi.mock('../src/components/telegram-provider',()=>({useTelegram:()=>({environment:f.environment,queryIdentity:'fixture',me:null,refreshMe:async()=>{},signOut:async()=>{}})}));
-vi.mock('../src/components/offline-retry',()=>({OfflineRetry:()=>null}));
 vi.mock('../src/components/intent-prefetch-link',()=>({IntentPrefetchLink:({children,...props}:{children:React.ReactNode;href:string})=>createElement('a',props,children)}));
 vi.mock('../src/components/wallet-top-up-trigger',()=>({WalletTopUpTrigger:({children,...props}:{children:React.ReactNode})=>createElement('button',props,children)}));
 import Profile from '../src/app/(mini)/profile/page';

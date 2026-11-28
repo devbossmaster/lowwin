@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {bidPaymentAuthorizationError,bidPaymentCanRetry,bidPaymentCanRetryOriginal,bidPaymentProgressPhase,maskedBidPaymentPhone} from '@/lib/bid-payment-progress';
+import {overlapsChapaCheckout,bidPaymentAuthorizationError,bidPaymentCanRetry,bidPaymentCanRetryOriginal,bidPaymentProgressPhase,maskedBidPaymentPhone} from '@/lib/bid-payment-progress';
 import type {ChapaCheckoutView} from '@/lib/chapa-client';
 
 const created=Date.parse('2026-11-10T10:00:00Z');
@@ -127,4 +127,16 @@ describe('bid-only progress follows the owned payment outcome',()=>{
   expect(bidPaymentProgressPhase({...state,order:{...order,status:'FAILED',providerStatus:'FAILED',verificationState:'VERIFIED'}})).toBe('uncertain');
   expect(bidPaymentProgressPhase({...state,order:{...order,verificationState:'MISMATCH'}})).toBe('uncertain');
  });
+});
+
+it('resumes any overlapping unpaid bid and permits a distinct selection',()=>{
+ const order={...pending,batchNumbers:['2.00','3.00']};
+ expect(overlapsChapaCheckout(order,{purpose:'BID',numbers:['1','2']})).toBe(true);
+ expect(overlapsChapaCheckout(order,{purpose:'BID',numbers:['4.00']})).toBe(false);
+ expect(overlapsChapaCheckout({...pending,batchNumbers:[]},{purpose:'BID',numbers:['4.00']})).toBe(true);
+});
+it('guards equivalent unresolved top-up amounts even after changing the wallet method',()=>{
+ const order={...pending,purpose:'TOP_UP' as const,amountCents:'1000'};
+ expect(overlapsChapaCheckout(order,{purpose:'TOP_UP',amount:'10'})).toBe(true);
+ expect(overlapsChapaCheckout(order,{purpose:'TOP_UP',amount:'10.01'})).toBe(false);
 });

@@ -10,7 +10,7 @@ import {contactBotId,decryptPhone,encryptPhone,phoneHash} from '../auth/own-cont
 import {signedSessionToken} from '../auth/signed-session';
 import {batchLines,ownBatch,priceBatchInTransaction,rejectRetiredCoupon,validateBatchInTransaction} from '../auctions/batch';
 import {auctionMaintenance} from '../auctions/maintenance';
-import {eligible,getChapaCheckout,ownChapaCheckout,verifyChapaCheckout} from './chapa';
+import {eligible,getChapaCheckout,ownChapaCheckout,reconcileDueChapaCheckouts,verifyChapaCheckout} from './chapa';
 import {ChapaError,ChapaProviderError,chapaAvailability,chapaHash,chapaWebhookSignatureProfile,chapaTransport,createdChapaDirect,createdCurrentChapaDirect,createdChapaSession,type ChapaCreate,type ChapaTransport} from './chapa-provider';
 import {chapaInlineAvailability,chapaInlineTransport,createInlineMethodCatalog,inlineMethodCatalog,inlineTransportBinding,isV2InlineCheckout,requireChapaInline,type ChapaInlineTransport} from './chapa-inline-provider';
 import {PAYMENT_TRANSACTION_OPTIONS} from './timing';
@@ -270,6 +270,7 @@ export async function initializeInlineCheckout(client:PrismaClient,order:ChapaCh
  if(order.mode!==health.mode||order.credentialFingerprint!==health.credentialFingerprint)throw new ChapaError(503,'CONFIGURATION_CHANGED','Check this original payment with its original configuration.');
  if(order.creditJournalId||order.authorizationReference||order.checkoutUrl)return ownChapaCheckout(order);
  if(!['SUBMITTING','PENDING'].includes(order.status)||order.providerStatus||order.verificationState==='MISMATCH'||classifyChapaApiError(order.initializationHttpStatus,order.initializationErrorCode)==='request')return getChapaCheckout(client,userId,order.id);
+ if(direct&&order.expiresAt.getTime()<=Date.now())return verifyChapaCheckout(client,order.id,userId,reauthorize,transport);
  if(!currentBinding(order)||Date.now()-order.createdAt.getTime()>86400000)return verifyChapaCheckout(client,order.id,userId,reauthorize,transport,true);
  if(direct)requireCurrentDirect('recover');else requireChapaInline('recover');
  // A duplicate request can observe the immutable intent before its original
@@ -279,7 +280,8 @@ export async function initializeInlineCheckout(client:PrismaClient,order:ChapaCh
  const dispatchLease=after(45000);
  const acquired=await measureChapa('prepare',()=>client.$transaction(async tx=>{
   if(reauthorize)await reauthorize(tx);if(await auctionMaintenance(tx))throw new ChapaError(503,'AUCTIONS_PAUSED','New payment requests are paused.');
-  const claim=await tx.chapaCheckout.updateMany({where:{id:order.id,userId,creditJournalId:null,authorizationReference:null,checkoutUrl:null,status:{in:['SUBMITTING','PENDING']},providerStatus:null,verificationState:{in:['UNVERIFIED','UNAVAILABLE']},OR:[{leaseUntil:null},{leaseUntil:{lte:new Date()}}]},data:{leaseUntil:dispatchLease,nextCheckAt:after(15000),attempts:{increment:1}}});
+  const now=new Date();
+  const claim=await tx.chapaCheckout.updateMany({where:{id:order.id,userId,creditJournalId:null,authorizationReference:null,checkoutUrl:null,status:{in:['SUBMITTING','PENDING']},providerStatus:null,verificationState:{in:['UNVERIFIED','UNAVAILABLE']},...(direct?{expiresAt:{gt:now}}:{}),OR:[{leaseUntil:null},{leaseUntil:{lte:now}}]},data:{leaseUntil:dispatchLease,nextCheckAt:after(15000),attempts:{increment:1}}});
   if(!claim.count)return claim;
   // Only a won dispatch claim consumes the bounded provider retry budget.
   // Throwing rolls the claim back atomically when the budget is exhausted.
@@ -293,6 +295,9 @@ async function dispatchInlineCheckout(client:PrismaClient,order:ChapaCheckout,us
  // Delayed initialization replies must not release a successor dispatch or
  // verification lease, or replace its authoritative evidence with transport state.
  if(!order.leaseUntil)return getChapaCheckout(client,userId,order.id);
+ if(isCurrentDirectCheckout(order)&&(order.leaseUntil.getTime()<=Date.now()||order.expiresAt.getTime()<=Date.now())){
+  return verifyChapaCheckout(client,order.id,userId,undefined,transport);
+ }
  const writable={id:order.id,userId,leaseUntil:order.leaseUntil,creditJournalId:null,authorizationReference:null,checkoutUrl:null,status:{in:['SUBMITTING','PENDING']},providerStatus:null,verificationState:{in:['UNVERIFIED','UNAVAILABLE']}} satisfies Prisma.ChapaCheckoutWhereInput;
  try{
   const initialization=order.initialization as Record<string,unknown>;
@@ -324,7 +329,5 @@ async function dispatchInlineCheckout(client:PrismaClient,order:ChapaCheckout,us
 }
 export async function reconcileInlineCheckouts(client:PrismaClient,limit=10,transport:ChapaInlineTransport=chapaInlineTransport){
  const health=chapaAvailability();if(!health.recoveryEnabled)return {checked:0};
- const rows=await client.chapaCheckout.findMany({where:{flowVersion:4,mode:health.mode,credentialFingerprint:health.credentialFingerprint!,creditJournalId:null,reconcileUntil:{gt:new Date()},nextCheckAt:{lte:new Date()},attempts:{lt:500},OR:[{status:{in:['SUBMITTING','PENDING','AUTH_NEEDED','VERIFYING','NEEDS_REVIEW']}},{verificationSignalVersion:{gt:client.chapaCheckout.fields.verificationHandledSignalVersion}}]},orderBy:[{nextCheckAt:'asc'},{id:'asc'}],take:Math.max(1,Math.min(20,limit)),select:{id:true}});
- let checked=0;for(const row of rows){try{await verifyChapaCheckout(client,row.id,undefined,undefined,transport);checked++}catch{}}
- return {checked};
+ return reconcileDueChapaCheckouts(client,{flowVersion:4,mode:health.mode,credentialFingerprint:health.credentialFingerprint!},limit,transport);
 }

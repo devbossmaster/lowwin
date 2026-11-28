@@ -1,9 +1,20 @@
 import {chapaApiCharge,chapaAwaitingAuthorization,chapaVerifiedTerminal,chapaConfirmed,chapaDirectRequestRejected,chapaPollingPaused,type ChapaCheckoutView} from './chapa-client';
 import {normalizePaymentPhone} from './payment-phone';
 import {maskPhoneDisplay} from './phone-mask';
+import {etbToCents} from './money';
 import {safeChapaPaymentReason} from './chapa-payment-reason';
 
 export type BidPaymentProgressPhase='preparing'|'connecting'|'authorization'|'confirming'|'success'|'preserved'|'terminal'|'uncertain';
+export type CheckoutSelection={purpose:'BID';numbers:string[]}|{purpose:'TOP_UP';amount:string};
+/** An unresolved batch overlaps even when only one of its numbers is reused.
+ * Missing line details must be restored before allowing a second charge. */
+export function overlapsChapaCheckout(order:ChapaCheckoutView,selection:CheckoutSelection){
+ if(selection.purpose!==order.purpose)return false;
+ if(selection.purpose==='TOP_UP')return order.amountCents===etbToCents(selection.amount).toString();
+ const numbers=order.batchNumbers?.length?order.batchNumbers:order.batch?.lines.map(line=>line.number)??(order.bidNumber?[order.bidNumber]:[]);
+ const selected=new Set(selection.numbers.map(number=>etbToCents(number)));
+ return !numbers.length||numbers.some(number=>selected.has(etbToCents(number)));
+}
 type ProgressState={order:ChapaCheckoutView|null;busy:boolean;restoring:boolean;paused:boolean;error:string;errorCode?:string|null;started?:boolean;preparing?:boolean;walletRetry?:boolean;hasReceipt?:boolean;now?:number};
 
 /** A retry can return to entry only after an owned, terminal server outcome.

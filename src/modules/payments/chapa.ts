@@ -35,6 +35,7 @@ import type {PaymentSessionAuthorizer} from './creation-eligibility';
 
 type Tx=Prisma.TransactionClient;
 type Authorize=PaymentSessionAuthorizer;
+type VerificationSource='poll'|'wallet-return'|'receipt';
 const money=z.string().regex(/^(0|[1-9]\d{0,7})(?:\.\d{1,2})?$/);
 const createSchema=z.discriminatedUnion('purpose',[
  z.object({key:z.string().uuid(),purpose:z.literal('TOP_UP'),amount:money}).strict(),
@@ -265,6 +266,45 @@ export async function verifyChapaCheckout(client:PrismaClient,id:string,userId?:
  return runChapaVerification(client,id,userId,reauthorize,transport,eventCheck,providedAuthorizationFeedback,completionSignal);
 }
 
+/** Skip owned/backed-off work before limiting the batch so a slow checkout
+ * cannot repeatedly hide other customers' due confirmations. */
+export async function reconcileDueChapaCheckouts(client:PrismaClient,scope:Prisma.ChapaCheckoutWhereInput,limit:number,transport:ChapaTransport){
+ const now=new Date(),maximumAttempts=500;
+ const recoverable={reconcileUntil:{gt:now},attempts:{lt:maximumAttempts},
+  OR:[{status:{in:openStatuses}},{verificationSignalVersion:{gt:client.chapaCheckout.fields.verificationHandledSignalVersion}}]};
+ const exhausted={status:{in:pending},OR:[{reconcileUntil:{lte:now}},{attempts:{gte:maximumAttempts}}]};
+ const rows=await client.chapaCheckout.findMany({
+  where:{...scope,creditJournalId:null,nextCheckAt:{lte:now},
+   AND:[
+    {OR:[{leaseUntil:null},{leaseUntil:{lte:now}}]},
+    {OR:[{verificationRetryAfter:null},{verificationRetryAfter:{lte:now}}]},
+    {OR:[recoverable,exhausted]},
+   ]},
+  orderBy:[{nextCheckAt:'asc'},{id:'asc'}],take:Math.max(1,Math.min(20,limit)),
+ });
+ const queue=rows.values();
+ let checked=0;
+ async function consume(){
+  for(const row of queue){
+   try{
+    if(row.attempts>=maximumAttempts||row.reconcileUntil&&row.reconcileUntil<=now){
+     // An exhausted lookup budget is an operational review, never a provider
+     // decline. A late signed event can still verify and settle this reference.
+     const result=await client.chapaCheckout.updateMany({where:{id:row.id,updatedAt:row.updatedAt,
+      creditJournalId:null,leaseUntil:row.leaseUntil,verificationSignalVersion:row.verificationSignalVersion,...exhausted},
+      data:{status:'NEEDS_REVIEW',reason:'RECONCILIATION_EXHAUSTED'}});
+     if(result.count)void publishChapaCommitted(row.id).catch(()=>{});
+    }else{
+     await runChapaVerification(client,row.id,undefined,undefined,transport,false,undefined,undefined,row);
+    }
+    checked++;
+   }catch{/* The durable checkout remains eligible for a later sweep. */}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(rows.length,3)},consume));
+ return {checked};
+}
+
 /** Only the authenticated webhook worker supplies this server-read checkout. */
 export function verifyChapaWebhookCheckout(client:PrismaClient,snapshot:ChapaCheckout,transport:ChapaTransport,completion?:ChapaCompletionStatus){
  return runChapaVerification(client,snapshot.id,undefined,undefined,transport,'webhook',undefined,completion,snapshot);
@@ -279,15 +319,15 @@ async function readVerificationCheckout(client:PrismaClient,id:string,userId?:st
 
 /** The route can read the owned order alongside the request limit. Only the
  * continuation can claim a fresh verification lease or call Chapa. */
-export async function prepareOwnedChapaVerification(client:PrismaClient,id:string,userId:string,transport:ChapaTransport=chapaTransport,walletReturn=false){
+export async function prepareOwnedChapaVerification(client:PrismaClient,id:string,userId:string,transport:ChapaTransport=chapaTransport,source:VerificationSource='poll'){
  const snapshot=await readVerificationCheckout(client,id,userId);
- return (reauthorize:Authorize)=>runChapaVerification(client,id,userId,reauthorize,transport,false,undefined,undefined,snapshot,walletReturn);
+ return (reauthorize:Authorize)=>runChapaVerification(client,id,userId,reauthorize,transport,false,undefined,undefined,snapshot,source);
 }
 
-async function runChapaVerification(client:PrismaClient,id:string,userId:string|undefined,reauthorize:Authorize|undefined,transport:ChapaTransport,eventCheck:boolean|'webhook',providedAuthorizationFeedback:ChapaAuthorizationFeedback|undefined,completionSignal:ChapaCompletionStatus|undefined,snapshot?:ChapaCheckout,walletReturn=false){
+async function runChapaVerification(client:PrismaClient,id:string,userId:string|undefined,reauthorize:Authorize|undefined,transport:ChapaTransport,eventCheck:boolean|'webhook',providedAuthorizationFeedback:ChapaAuthorizationFeedback|undefined,completionSignal:ChapaCompletionStatus|undefined,snapshot?:ChapaCheckout,source:VerificationSource='poll'){
  const work={changed:false,deferred:false,deferredSuccess:false};
  try{
-  let result=await verifyChapaCheckoutOnce(client,id,userId,reauthorize,transport,eventCheck,providedAuthorizationFeedback,work,completionSignal,snapshot,walletReturn);
+  let result=await verifyChapaCheckoutOnce(client,id,userId,reauthorize,transport,eventCheck,providedAuthorizationFeedback,work,completionSignal,snapshot,source);
   if(work.changed){void publishChapaCommitted(id).catch(()=>{});work.changed=false}
   // One retained signal gets a prompt private recheck, without another public
   // validation. Any further signal remains durably due for another caller or
@@ -300,7 +340,7 @@ async function runChapaVerification(client:PrismaClient,id:string,userId:string|
   if(work.changed)void publishChapaCommitted(id).catch(()=>{});
  }
 }
-async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:string|undefined,reauthorize:Authorize|undefined,transport:ChapaTransport,eventCheck:boolean|'webhook'|'deferred',providedAuthorizationFeedback:ChapaAuthorizationFeedback|undefined,work:{changed:boolean;deferred:boolean;deferredSuccess:boolean},completionSignal?:ChapaCompletionStatus,ownedSnapshot?:ChapaCheckout,walletReturn=false){
+async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:string|undefined,reauthorize:Authorize|undefined,transport:ChapaTransport,eventCheck:boolean|'webhook'|'deferred',providedAuthorizationFeedback:ChapaAuthorizationFeedback|undefined,work:{changed:boolean;deferred:boolean;deferredSuccess:boolean},completionSignal?:ChapaCompletionStatus,ownedSnapshot?:ChapaCheckout,source:VerificationSource='poll'){
  const snapshot=ownedSnapshot??await readVerificationCheckout(client,id,userId);
  if(unsupportedLegacyChapaCheckout(snapshot))return ownChapaCheckout(snapshot);
  const legacy=isLegacyChapaCheckout(snapshot),inlineV2=isV2InlineCheckout(snapshot),currentV2=isCurrentV2Checkout(snapshot),currentDirect=isCurrentDirectCheckout(snapshot);
@@ -328,8 +368,8 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  // Returning from the native wallet can bring forward one owned USSD check.
  // The hint is scheduling only. Current leases and provider backoff win.
  const waitingForPoll=snapshot.nextCheckAt.getTime()>now;
- const openDirectAuthorization=currentDirect&&pending.includes(snapshot.status)&&snapshot.expiresAt.getTime()>now&&shouldRefreshChapaAuthorization(snapshot);
- const returnedFromWallet=!eventCheck&&walletReturn&&!!userId&&!!reauthorize&&openDirectAuthorization;
+ const openDirectAuthorization=source!=='receipt'&&currentDirect&&pending.includes(snapshot.status)&&snapshot.expiresAt.getTime()>now&&shouldRefreshChapaAuthorization(snapshot);
+ const returnedFromWallet=!eventCheck&&source==='wallet-return'&&!!userId&&!!reauthorize&&openDirectAuthorization;
  const earlyReturn=waitingForPoll&&returnedFromWallet;
  const telebirrAuthorization=openDirectAuthorization&&snapshot.paymentMethod==='telebirr';
  const earlyTelebirrCheck=!eventCheck&&telebirrAuthorization&&snapshot.attempts<lastEarlyTelebirrVerificationAttempt&&now-snapshot.createdAt.getTime()<telebirrEarlyVerificationWindowMs;
@@ -388,8 +428,9 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  // Fence every resulting write by our claimed value: an old request must not
  // clear another verifier's lease or replace evidence recorded by its owner.
  const ownedVerification={id,creditJournalId:null,leaseUntil:verificationLease};
+ let verificationReference=snapshot.merchantReference;
  const readPrivateProof=async()=>{
-  const raw=await measureChapa('verify',()=>selectedTransport.lookup(snapshot.merchantReference));
+  const raw=await measureChapa('verify',()=>selectedTransport.lookup(verificationReference));
   return {raw,checkedAt:new Date()};
  };
  let privateProof:Awaited<ReturnType<typeof readPrivateProof>>|undefined,authorizationFeedback=providedAuthorizationFeedback;
@@ -406,9 +447,12 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    // The merchant reference can briefly be unavailable before the wallet
    // authorization is visible. Let the usual refresh reconcile that case.
    if(!(error instanceof ChapaProviderError&&error.httpStatus===404&&selectedTransport.validate))throw error;
+   // Chapa accepts either reference. After the native authorization refresh,
+   // use the saved Chapa reference if its merchant reference was not indexed.
+   if(currentDirect&&snapshot.authorizationReference)verificationReference=snapshot.authorizationReference;
   }
   const firstStatus=privateProof&&parseChapaEvidence(privateProof.raw)?.status;
-  const refreshAuthorization=!privateProof||firstStatus==='PENDING'||firstStatus==='AUTH_NEEDED';
+  const refreshAuthorization=source!=='receipt'&&(!privateProof||firstStatus==='PENDING'||firstStatus==='AUTH_NEEDED');
   if(refreshAuthorization&&eventCheck!=='webhook'&&eventCheck!=='deferred'&&!retainedDirectCompletion&&authorizationFlow&&shouldRefreshChapaAuthorization(snapshot)&&selectedTransport.validate&&(!inlineV2||inlineTransportBinding(snapshot)))try{
    const validation=await measureChapa('validate',()=>selectedTransport.validate!({reference:snapshot.authorizationReference!,paymentMethod:snapshot.paymentMethod!}));
    authorizationFeedback=chapaAuthorizationFeedback(validation,snapshot);
@@ -488,6 +532,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   const nextCheckAt=deferred?new Date():(fastTelebirrFollowUp||fastCompletionFollowUp)?new Date(privateCheckedAt.getTime()+STATUS_REFRESH_MS):after(delay);
   const authorizationReason=deferred?publicChapaAuthorizationReason(order)?order.reason:null:authorizationFeedback?chapaAuthorizationFeedbackReason(authorizationFeedback):publicChapaAuthorizationReason(order)?order.reason:null;
   const providerReason=proof.reasonCode??webhookFeedback.reasonCode;
+  if(waiting&&order.reason==='RECONCILIATION_EXHAUSTED')return {deferred,deferredSuccess:false,data:{...verifiedFields(order,completionPending),status:'NEEDS_REVIEW',reason:order.reason,nextCheckAt}};
   const deferredSuccess=deferred&&currentDirect&&!hadSuccessSignal&&order.verificationCompletionStatus==='SUCCESS';
   return {deferred,deferredSuccess,data:{...verifiedFields(order,completionPending),status:completionPending&&!waiting?'NEEDS_REVIEW':proof.status,reason:providerReason?`CHAPA_${providerReason}`:waiting&&authorizationReason?authorizationReason:'PAYMENT_NOT_COMPLETED',nextCheckAt}};
  };

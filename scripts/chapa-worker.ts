@@ -33,8 +33,6 @@ async function runLoop(work:()=>Promise<void|boolean>,errorEvent:string,idleMs:n
 }
 
 async function reconcilePayments(){
- const events=await processChapaEvents(db);
- if(events.checked)console.info('chapa_events',events);
  if(running()&&configuration.v2RecoveryEnabled){
   const direct=await reconcileDirectCheckouts(db);
   if(direct.checked)console.info('chapa_direct_reconciliation',direct);
@@ -50,11 +48,15 @@ async function reconcilePayments(){
 }
 
 try{
- // Receipt delivery may wait for Telegram or its rate limiter. Keep provider
- // checks running on their own cadence with one provider reconciliation loop.
+ // A slow fallback lookup or Telegram receipt must not delay a signed event.
+ // Checkout leases coordinate the sweep, webhook and interactive checks.
  const bot=receiptBot;
  await Promise.all([
-  runLoop(reconcilePayments,'chapa_event_processing_unavailable',2000),
+  runLoop(async()=>{
+   const events=await processChapaEvents(db);
+   if(events.checked)console.info('chapa_events',events);
+  },'chapa_event_processing_unavailable',2000),
+  runLoop(reconcilePayments,'chapa_reconciliation_unavailable',2000),
   ...(bot?[runLoop(async()=>{
    const dispatched=await dispatchOne(db,bot,{kind:chapaReceiptKind});
    if(dispatched)console.info('chapa_receipt_dispatched');

@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {QueryClient} from '@tanstack/react-query';
 import {chapaOriginalRecoveryUrl,ChapaClientError,type ChapaCheckoutView} from '../src/lib/chapa-client';
-import {chapaRecoveryStorage,clearChapaRecoveryPointer,clearChapaRecoveryPointers,readChapaRecoveryPointer,retainChapaRecoveryPointer} from '../src/lib/chapa-recovery-pointer';
+import {checkoutHistoryIds,recordCheckoutHistoryId,chapaRecoveryStorage,clearChapaRecoveryPointer,clearChapaRecoveryPointers,readChapaRecoveryPointer,retainChapaRecoveryPointer} from '../src/lib/chapa-recovery-pointer';
 import {readChapaOriginalAttempt,retainChapaOriginalAttempt} from '../src/lib/chapa-original-attempt';
 import {startChapaOriginalPolling} from '../src/lib/chapa-original-polling';
 
@@ -69,4 +69,18 @@ describe('opaque account-scoped Inline reload recovery',()=>{
   const visibility=Object.assign(new EventTarget(),{visibilityState:'visible' as const});startChapaOriginalPolling(read,received,visibility,{isCurrent:()=>true,wake:null,onError:errors});
   await vi.advanceTimersByTimeAsync(30000);expect(read).toHaveBeenCalledOnce();expect(received).not.toHaveBeenCalled();expect(errors).toHaveBeenCalledOnce();expect(readChapaRecoveryPointer(saved,owner,resource)).toEqual(pointer);
  });
+});
+
+it('keeps only opaque outstanding IDs, isolates scopes and removes them on settlement and logout',()=>{
+ const saved=storage();
+ recordCheckoutHistoryId(saved,owner,resource,orderId,true);
+ recordCheckoutHistoryId(saved,owner,resource,orderId,true);
+ expect(checkoutHistoryIds(saved,owner,resource)).toEqual([orderId]);
+ expect(checkoutHistoryIds(saved,'another',resource)).toEqual([]);
+ expect(checkoutHistoryIds(saved,owner,'bid:auction')).toEqual([]);
+ recordCheckoutHistoryId(saved,owner,resource,orderId,false);
+ expect(checkoutHistoryIds(saved,owner,resource)).toEqual([]);
+ recordCheckoutHistoryId(saved,owner,resource,second,true);
+ clearChapaRecoveryPointers(saved);
+ expect(checkoutHistoryIds(saved,owner,resource)).toEqual([]);
 });

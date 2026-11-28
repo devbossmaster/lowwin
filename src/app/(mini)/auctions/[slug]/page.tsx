@@ -1,6 +1,5 @@
 import {notFound,redirect} from 'next/navigation';
 import {AuctionDetail} from '@/components/auction-detail';
-import {OfflineRetry} from '@/components/offline-retry';
 import {getAuction,serverNow} from '@/modules/auctions/catalog';
 import {catalogProductPreview} from '@/lib/catalog-preview';
 import {chapaUuid} from '@/lib/chapa-client';
@@ -21,5 +20,5 @@ export default async function AuctionPage({params,searchParams}:{params:Promise<
  // The authenticated checkout return still needs its original payment surface.
  if(publishedResult&&!query.size)redirect(`/winners/${auction.code}`);
  if(slug!==auction.code)redirect(`/auctions/${auction.code}${suffix}`);
- return <><OfflineRetry/><AuctionDetail auction={catalogProductPreview(auction)} serverNow={now.toISOString()} publishedResult={publishedResult}/></>;
+ return <AuctionDetail auction={catalogProductPreview(auction)} serverNow={now.toISOString()} publishedResult={publishedResult}/>;
 }

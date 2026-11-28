@@ -262,8 +262,6 @@ h3 { font-size:15px; font-weight:600; }
 .result-summary>span { font-size:12px; color:var(--surface-ink, #000); }
 .result-summary strong { display:block; font-size:27px; line-height:1.3; }
 .result-summary p { margin-top:12px; font-size:13px; color:var(--surface-ink, #000); }
-.offline-banner { margin:0 20px 13px; padding:10px 12px; border:1px solid #e4c581; border-radius:9px; background:#fff3d9; color:var(--surface-ink, #000); font-size:12px; --surface-ink: #000; }
-.offline-banner button { margin-left:4px; border:0; background:none; color:var(--surface-ink, #000); font-weight:700; text-decoration:underline; cursor:pointer; --surface-ink: inherit; }
 .skeleton { background:#ececec; border-radius:9px; animation:skeleton-pulse 1.3s ease-in-out infinite alternate; --surface-ink: #000; color: var(--surface-ink, #000); }
 .skeleton-title { width:58%; height:42px; margin:18px 0; }.skeleton-copy { width:85%; height:17px; }.skeleton-search { height:52px; margin:27px 0; }.skeleton-card { padding-bottom:20px; border:1px solid #e4e4e4; border-radius:16px; overflow:hidden; background:white; --surface-ink: #000; color: var(--surface-ink, #000); }.skeleton-art { aspect-ratio:1.12; border-radius:0; }.skeleton-line { height:13px; margin:14px 12px 0; }.skeleton-line.short { width:55%; }
 @keyframes skeleton-pulse { to { opacity:.5; } }

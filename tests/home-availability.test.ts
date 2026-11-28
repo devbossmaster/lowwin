@@ -4,7 +4,6 @@ import {describe,expect,it,vi} from 'vitest';
 vi.mock('next/navigation',()=>({useRouter:()=>({refresh(){}}),useSearchParams:()=>new URLSearchParams(),usePathname:()=>'/'}));
 vi.mock('next/link',()=>({default:({href,children}:{href:string;children:React.ReactNode})=>createElement('a',{href},children)}));
 vi.mock('../src/components/mini-header',()=>({MiniHeader:()=>null}));
-vi.mock('../src/components/offline-retry',()=>({OfflineRetry:()=>null}));
 vi.mock('../src/components/home-hero',()=>({HomeHero:({copy}:{copy:{headline:string}})=>createElement('section',{'data-home-hero':true},copy.headline)}));
 vi.mock('../src/components/home-how-it-works',()=>({HomeHowItWorks:()=>createElement('section',{'data-how-it-works':true},'How bidding works')}));
 vi.mock('../src/components/home-footer',()=>({HomeFooter:()=>createElement('footer',null,'Lowwin footer')}));

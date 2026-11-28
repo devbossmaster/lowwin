@@ -35,6 +35,12 @@ describe('durable Chapa event confirmation',()=>{
   const state=fixture();state.event.event=event;
   await processChapaEvent(state.client,state.event.id);expect(f.verify).toHaveBeenCalledWith(state.client,state.checkout,expect.anything(),undefined);
  });
+ it.each(['PENDING','AUTH_NEEDED'])('finishes a matching %s event after a fresh private response while leaving the checkout unpaid',async status=>{
+  const state=fixture();state.event.event=`payment.${status.toLowerCase()}`;
+  f.verify.mockImplementation(async()=>{Object.assign(state.checkout,{status,providerStatus:status,verificationState:'VERIFIED',verificationCompletionStatus:null,verificationSignalVersion:2,verificationHandledSignalVersion:2,lastPrivateCheckAt:new Date(start)})});
+  expect(await processChapaEvent(state.client,state.event.id)).toBe(true);
+  expect(state.event.status).toBe('PROCESSED');expect(state.checkout.creditJournalId).toBeNull();
+ });
  it('does not retain terminal payload metadata for an unpinned historical signature profile',async()=>{
   const state=fixture();state.checkout.initialization.webhookSignatureProfile=undefined;
   await processChapaEvent(state.client,state.event.id);expect(f.verify).toHaveBeenCalledWith(state.client,state.checkout,expect.anything(),undefined);
