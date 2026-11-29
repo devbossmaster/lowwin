@@ -21,7 +21,7 @@ function expectSteadyAuthorization(html:string){
 }
 function expectQuietPending(html:string){
  expect(html).toContain('data-payment-view="authorization"');expect(html).not.toContain('data-payment-activity');
- expect(html).toContain('href="/payments"');expect(html).not.toContain('>Try again</button>');expect(html).not.toContain('data-payment-result-actions');
+ expect(html).toMatch(/>(Close|ዝጋ)<\/button>/);expect(html).not.toContain('Check payment status');expect(html).not.toContain('>Try again</button>');expect(html).not.toContain('data-payment-result-actions');
 }
 describe('shared bid and deposit status surface',()=>{
  it('uses the updated checkout title before a stale localized auction summary',()=>{
@@ -128,12 +128,12 @@ describe('shared bid and deposit status surface',()=>{
    clock.now=started+95000;
    for(const current of [order,{...order,providerStatus:'SUCCESS',verificationState:'VERIFIED',status:'PENDING'} as ChapaCheckoutView]){
     const html=render(purpose,{...base,order:current,error:'Temporary verification error',errorCode:'UNAVAILABLE'});
-    expect(html).toContain('Total payable');expect(html).toContain('Check payment status');expect(html).not.toContain('Try again');expect(html).not.toContain('Retry original');expect(html).not.toContain('Confirm code');
+    expect(html).toContain('Total payable');expect(html).toContain('>Close</button>');expect(html).not.toContain('Try again');expect(html).not.toContain('Retry original');expect(html).not.toContain('Confirm code');
    }
   });
   it(`${purpose} keeps accepted authorization primary through transient verification errors, pauses and the old display deadline`,()=>{
    clock.now=started+95000;const html=render(purpose,{...base,paused:true,error:'Temporary verification error',errorCode:'UNAVAILABLE'});
-   expectQuietPending(html);expect(html).toContain('Confirmation pending');expect(html).toContain('data-payment-progress="authorization"');expect(html).toContain('Total payable');expect(html).not.toContain('Payment not confirmed yet');expect(html).not.toContain('Payment not completed');expect(html).not.toContain('Try again');expect(html).not.toContain('<ol');expect(html).not.toContain('Confirm code');expect(html).not.toContain('0912345678');
+   expectQuietPending(html);expect(html).toContain('Waiting for authorization…');expect(html).toContain('data-payment-progress="authorization"');expect(html).toContain('Total payable');expect(html).not.toContain('Payment not confirmed yet');expect(html).not.toContain('Payment not completed');expect(html).not.toContain('Try again');expect(html).not.toContain('<ol');expect(html).not.toContain('Confirm code');expect(html).not.toContain('0912345678');
   });
   it(`${purpose} retains an unresolved security mismatch without presenting a result or another charge action`,()=>{const html=render(purpose,{...base,order:{...order,verificationState:'MISMATCH'}});expect(html).toContain('data-payment-progress="uncertain"');expect(html).toContain('data-payment-state="pending"');expectQuietPending(html);expect(html).toContain('Payment needs review');expect(html).not.toContain('Payment not completed')});
   it(`${purpose} presents an actual safe terminal reason without claiming that nothing was charged`,()=>{const html=render(purpose,{...base,order:{...order,status:'FAILED',providerStatus:'FAILED',verificationState:'VERIFIED',verificationUnavailable:false,providerReasonCode:'INSUFFICIENT_FUNDS'}});expect(html).toContain('Payment not completed');expect(html).toContain('insufficient funds');expect(html).toContain('Try again');expect(html).toContain('Close');expect(html).toContain('Total payable');expect(html).not.toContain('Nothing was charged');expect(html).not.toContain('<ol')});
@@ -156,6 +156,29 @@ describe('shared bid and deposit status surface',()=>{
   expectQuietPending(unknown);expect(unknown).not.toContain('Payment could not start');
   const outstanding=render('TOP_UP',{...base,directAttempt:intent,error:'Interrupted',errorCode:'UNAVAILABLE',paused:true});
   expectQuietPending(outstanding);expect(outstanding).not.toContain('Payment could not start');
+ });
+ it.each(['BID','TOP_UP'] as const)('%s accepts an early pending USSD status as waiting for the phone',purpose=>{
+  for(const paymentMethod of ['telebirr','mpesa']){
+   const pending={...order,apiVersion:'v2' as const,paymentMethod,status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',authorizationReference:null,authType:null};
+   const html=render(purpose,{...base,busy:true,order:pending});
+   expect(html).toContain('Waiting for authorization…');
+   expect(html).not.toContain('Confirming your payment');
+   expect(html).not.toContain('one-time-code');
+  }
+ });
+ it('offers an original-request retry only while dispatch is unresolved',()=>{
+  const intent={key:'00000000-0000-4000-8000-000000000001',purpose:'TOP_UP' as const,amount:'35.00',paymentMethod:'telebirr',phone:'251911000000',apiVersion:'v2' as const,kind:'direct' as const,flow:'DIRECT' as const};
+  const interrupted={...base,order:null,directAttempt:intent,error:'Interrupted',errorCode:'UNAVAILABLE'};
+  expect(render('TOP_UP',interrupted)).toContain('>Try again</button>');
+  expect(render('TOP_UP',{...interrupted,order})).not.toContain('>Try again</button>');
+ });
+ it('waits for a usable OTP reference before asking for a code',()=>{
+  const pending={...order,apiVersion:'v2' as const,paymentMethod:'cbebirr',status:'PENDING',providerStatus:'PENDING',authType:'OTP' as const,authorizationReference:null};
+  const html=render('BID',{...base,order:pending});
+  expect(html).toContain('Sending payment request…');
+  expect(html).not.toContain('Confirming your payment');
+  expect(html).not.toContain('one-time-code');
+  expect(render('BID',{...base,order:{...pending,authorizationReference:'owned'}})).toContain('one-time-code');
  });
  it('only mounts the code field for an actual provider-requested OTP',()=>{const ussd=render('TOP_UP');expect(ussd).not.toContain('one-time-code');const otp=render('TOP_UP',{...base,order:{...order,authType:'OTP',verificationState:'VERIFIED'}});expect(otp).toContain('autoComplete="one-time-code"');expect(otp).toContain('Never enter your wallet PIN here');expect(otp).toContain('Confirm code');expect(otp).not.toContain('name="pin"')});
  it('retains the original provider OTP field when that code is rejected and hides stale authorization errors after verified success',()=>{

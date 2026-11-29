@@ -205,7 +205,7 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
    if(chapaRecoverable(result.order))invalidatePrivateQueries(queryIdentity,['/api/payments/chapa/checkouts','/api/my-bids','/api/transactions']);
    if(navigation&&!chapaConfirmed(result.order)&&chapaRecoverable(result.order))update({handoff:navigation.open(result.order.checkoutUrl)?'opened':'failed'});
   }catch(cause){if(current(version)&&!creation?.released){
-   const rejected=!reuseKey&&chapaDirectCreationRejected(cause);
+   const rejected=!previous.active&&!reuseKey&&!stateRef.current.order&&chapaDirectCreationRejected(cause);
    if(rejected&&retainOriginal)clearChapaOriginalAttempt(getMiniQueryClient(),queryIdentity,scope,{intentKey:next.key});
    if(rejected&&retainOriginal&&ownerId)clearChapaRecoveryPointer(chapaRecoveryStorage(),ownerId,scope,{key:next.key});
    update({...(rejected?{active:false,directAttempt:null,recoveryKey:null}:{}),errorCode:cause instanceof ChapaClientError?cause.code:'UNAVAILABLE',error:cause instanceof ChapaClientError?cause.message:language==='am'?'የመጀመሪያውን ክፍያ እየፈተሽን ነው። እንደገና አይክፈሉ።':'We are checking the original payment. Do not pay again.'});

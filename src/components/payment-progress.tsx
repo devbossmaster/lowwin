@@ -101,15 +101,25 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  // This deadline only quiets the UI. Verification continues against the same
  // order and authoritative success can arrive after the customer leaves.
  const delayed=steadyPending&&!otpNeeded&&(now>=foregroundDeadline||connectionDelayed||phase==='uncertain'&&!preparing||reviewIssue);
+ const retryDispatch=delayed&&!busy&&payment.directAttempt?.kind==='direct'&&payment.directAttempt.apiVersion==='v2'&&
+  bidPaymentCanRetryOriginal(order)&&!order?.providerStatus&&(!order||now<Date.parse(order.expiresAt))&&
+  !['UNAUTHORIZED','FORBIDDEN','CONFIGURATION_CHANGED','KEY_REUSED'].includes(payment.errorCode??'');
  const inlineIssue=reasonMessage??(editableRejection?error||payment.error:null);
  if(steadyPending&&phase==='authorization'&&!otpNeeded&&!delayed){
   messages.authorization=['Approve the request on your phone when it appears. Your result will update here.','ጥያቄው በስልክዎ ሲታይ ያጽድቁ። ውጤቱ እዚህ ይታያል።'];
  }
- if(delayed&&!reviewIssue&&!authorizationError){
+ if(retryDispatch){
+  headings[phase]=['Payment request interrupted','የክፍያ ጥያቄው ተቋርጧል'];
+  messages[phase]=['Try again to continue the same payment.','ይህንኑ ክፍያ ለመቀጠል እንደገና ይሞክሩ።'];
+ }else if(delayed&&!reviewIssue&&!authorizationError){
   headings[phase]=['Confirmation pending','ማረጋገጫ በመጠባበቅ ላይ'];
-  messages[phase]=['You can close this window. Check Transactions for the result before paying again.','ይህን መስኮት መዝጋት ይችላሉ። ድጋሚ ከመክፈልዎ በፊት ውጤቱን በግብይቶች ይመልከቱ።'];
+  if(phase==='authorization'&&order&&now<Date.parse(order.expiresAt))headings.authorization=['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…'];
+  messages[phase]=order?['You can close this window. Your result will appear in Transactions.','ይህን መስኮት መዝጋት ይችላሉ። ውጤቱ በግብይቶች ውስጥ ይታያል።']:['You can close this window and return when you’re connected.','ይህን መስኮት ይዝጉና ግንኙነትዎ ሲመለስ ይመለሱ።'];
  }
- if(simpleDirect&&editableRejection)headings[phase]=['Payment could not start','ክፍያው ሊጀመር አልቻለም'];
+ if(simpleDirect&&editableRejection){
+  headings[phase]=['Payment could not start','ክፍያው ሊጀመር አልቻለም'];
+  messages[phase]=['Review your payment details and try again.','የክፍያ ዝርዝሮችዎን ያረጋግጡና እንደገና ይሞክሩ።'];
+ }
  if(simpleDirect&&insufficientBalance)headings[phase]=['Insufficient funds','በቂ ቀሪ ሂሳብ የለም'];
  useEffect(()=>{setOtp('')},[order?.id]);
  useEffect(()=>{
@@ -154,11 +164,11 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
    <p className={styles.security}><ShieldCheck size={14}/>{text('Secure payment · LowWin','የተጠበቀ ክፍያ · LowWin')}{order?.mode==='test'&&<span>{text('Test','ሙከራ')}</span>}</p>
   </section>
   {simpleDirect?((result||otpNeeded||delayed)&&renderActions(<div className={styles.actions} data-payment-result-actions={result||undefined}>
-   {delayed&&<><button type="button" className={styles.primary} disabled={busy} onClick={()=>void payment.check()}>{text('Check payment status','የክፍያ ሁኔታ ያረጋግጡ')}</button><Link className={styles.outline} href="/payments" onClick={onClose}>{text('View transactions','ግብይቶችን ይመልከቱ')}</Link></>}
+   {retryDispatch&&<button type="button" className={styles.primary} onClick={onRetryOriginal??(()=>void payment.createDirect(payment.directAttempt!))}>{text('Try again','እንደገና ይሞክሩ')}</button>}
    {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}
    {editableRejection&&<button type="button" className={styles.primary} onClick={onEditPayment}>{text('Try again','እንደገና ይሞክሩ')}</button>}
    {otpNeeded&&<button type="submit" form={`${id}-otp-form`} className={styles.primary} disabled={busy||!/^\d{4,10}$/.test(otp)}>{payment.busy&&<LoaderCircle className={styles.spin} size={17} aria-hidden="true"/>}{text('Confirm code','ኮዱን ያረጋግጡ')}</button>}
-   {result&&(onClose?<button type="button" className={terminal||editableRejection?styles.outline:styles.primary} onClick={onClose}>{text('Close','ዝጋ')}</button>:<Link className={styles.primary} href={deposit?'/profile#wallet':'/my-bids'}>{text('Close','ዝጋ')}</Link>)}
+   {(result||delayed)&&(onClose?<button type="button" className={terminal||editableRejection||retryDispatch?styles.outline:styles.primary} onClick={onClose}>{text('Close','ዝጋ')}</button>:<Link className={styles.primary} href={delayed?'/payments':deposit?'/profile#wallet':'/my-bids'}>{text('Close','ዝጋ')}</Link>)}
   </div>)):!normalWaiting&&renderActions(<div className={styles.actions}>
    {finished&&(onClose?<button type="button" className={styles.primary} onClick={onClose}>{text('Done','ተጠናቋል')}</button>:<Link className={styles.primary} href={deposit?'/profile#wallet':'/my-bids'}>{text('Done','ተጠናቋል')}</Link>)}
    {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}

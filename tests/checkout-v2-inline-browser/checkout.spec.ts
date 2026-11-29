@@ -2,6 +2,16 @@ import {expect,test,type Locator,type Page} from '@playwright/test';
 import {continueToBidPayment,inlineFixture,openBid,selectBids,wakePayment,walletFixture} from './fixtures';
 
 const resultClose=(dialog:Locator,am=false)=>dialog.locator('[data-payment-result-actions]').getByRole('button',{name:am?'ዝጋ':'Close',exact:true});
+async function payWithTelebirr(dialog:Locator){
+ await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();
+ await dialog.locator('[data-payment-phone] input').fill('0911652904');
+ await dialog.locator('[data-payment-action]').click();
+}
+async function submitTopUp(dialog:Locator){
+ await dialog.locator('[data-wallet-top-up] input[inputmode="decimal"]').fill('35');
+ await dialog.locator('[data-payment-action]').click();
+ await payWithTelebirr(dialog);
+}
 async function expectSharedAuthorization(dialog:Locator,heading='Waiting for authorization…'){
  await expect(dialog.locator('[data-payment-view="authorization"]')).toBeVisible();
  await expect(dialog.getByRole('heading',{name:heading,exact:true})).toBeVisible();
@@ -126,7 +136,30 @@ test('wallet-app return discovers a stalled Direct top-up immediately and keeps 
 test('lost v2 initialization reply restores the original key without another initialization',async({page},info)=>{
  test.skip(info.project.name!=='360','One interrupted initialization check.');const f=await inlineFixture(page);f.interruptNextInitialization();f.delayOriginalDiscovery(1);
  try{
-  await page.goto('/telegram?next='+encodeURIComponent(f.home));let dialog=await selectBids(page,f.title);await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');const started=Date.now();await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(1);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();const recoveryMs=Date.now()-started;expect(recoveryMs).toBeLessThan(5000);expect(f.resolutions.length).toBeGreaterThanOrEqual(2);await test.info().attach('synthetic-inline-lost-reply-recovery',{body:JSON.stringify({recoveryMs,initializations:f.commands.length,originalKeyReads:f.resolutions.length,physicalUssdMeasured:false}),contentType:'application/json'});await dialog.getByRole('button',{name:'Close',exact:true}).first().click();await expect(page.getByRole('dialog')).toHaveCount(0);dialog=await openBid(page,f.title);await expect(dialog.locator('[data-bid-step=entry]')).toBeVisible();await expect(dialog.locator('[data-bid-step=entry] input[inputmode="decimal"]').first()).toHaveValue('');await expect(dialog.getByRole('radio',{checked:true})).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Remove 4.25',exact:true})).toHaveCount(0);await expect(dialog.locator('[data-bid-pending-payment]')).toBeVisible();await expect(dialog.locator('[data-payment-progress]')).toHaveCount(0);await dialog.locator('[data-bid-pending-payment] button').click();await expect.poll(()=>f.checks.length).toBeGreaterThan(0);expect(new Set(f.resolutions)).toEqual(new Set([f.commands[0].key]));expect(f.commands).toHaveLength(1);expect(f.sdkLoads).toHaveLength(0);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toHaveCount(0);f.setOrder({status:'CANCELLED',providerStatus:'CANCELLED',verificationState:'VERIFIED',providerReasonCode:'PAYMENT_CANCELLED'});await wakePayment(page);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toBeVisible();expect(f.commands).toHaveLength(1);expect(f.unexpected).toHaveLength(0);
+  await page.goto('/telegram?next='+encodeURIComponent(f.home));let dialog=await selectBids(page,f.title);await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');const started=Date.now();await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(1);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();const recoveryMs=Date.now()-started;expect(recoveryMs).toBeLessThan(5000);expect(f.resolutions.length).toBeGreaterThanOrEqual(2);await test.info().attach('synthetic-inline-lost-reply-recovery',{body:JSON.stringify({recoveryMs,initializations:f.commands.length,originalKeyReads:f.resolutions.length,physicalUssdMeasured:false}),contentType:'application/json'});await dialog.getByRole('button',{name:'Close',exact:true}).first().click();await expect(page.getByRole('dialog')).toHaveCount(0);dialog=await openBid(page,f.title);await expect(dialog.locator('[data-bid-step=entry]')).toBeVisible();await expect(dialog.locator('[data-bid-step=entry] input[inputmode="decimal"]').first()).toHaveValue('');await expect(dialog.getByRole('radio',{checked:true})).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Remove 4.25',exact:true})).toHaveCount(0);await expect(dialog.locator('[data-bid-pending-payment]')).toHaveCount(0);await expect(dialog.locator('[data-payment-progress]')).toHaveCount(0);await dialog.locator('[data-bid-step=entry] input[inputmode="decimal"]').first().fill('4.25');await continueToBidPayment(dialog);await payWithTelebirr(dialog);await expect.poll(()=>f.checks.length).toBeGreaterThan(0);expect(new Set(f.resolutions)).toEqual(new Set([f.commands[0].key]));expect(f.commands).toHaveLength(1);expect(f.sdkLoads).toHaveLength(0);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toHaveCount(0);f.setOrder({status:'CANCELLED',providerStatus:'CANCELLED',verificationState:'VERIFIED',providerReasonCode:'PAYMENT_CANCELLED'});await wakePayment(page);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toBeVisible();expect(f.commands).toHaveLength(1);expect(f.unexpected).toHaveLength(0);
+ }finally{await f.cleanup()}
+});
+
+test('interrupted Direct dispatch retries the same payment key and payload',async({page},info)=>{
+ test.skip(info.project.name!=='360','One original-request replay lifecycle.');
+ const f=await inlineFixture(page);
+ try{
+  let interrupted:unknown;
+  await page.route('**/api/payments/chapa/direct/current',route=>{
+   if(interrupted||route.request().method()!=='POST')return route.fallback();
+   interrupted=route.request().postDataJSON();
+   return route.abort('failed');
+  });
+  await page.goto('/payments');
+  await page.getByRole('button',{name:'Top up',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await submitTopUp(dialog);
+  await expect(dialog.getByRole('heading',{name:'Payment request interrupted'})).toBeVisible();
+  expect(f.commands).toHaveLength(0);
+  await dialog.getByRole('button',{name:'Try again',exact:true}).click();
+  await expectSharedAuthorization(dialog);
+  expect(f.commands).toEqual([interrupted]);
+  expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}
 });
 
@@ -218,8 +251,8 @@ test('top-up Try again reviews the preserved draft and Close reopens a blank ent
   await dialog.locator('[data-wallet-top-up] input[inputmode="decimal"]').fill('35');await dialog.locator('[data-payment-action]').click();await expect(dialog.locator('[data-top-up-step=payment]')).toBeVisible();await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');await dialog.locator('[data-payment-action]').click();await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();expect(f.commands).toHaveLength(1);
   f.setOrder({status:'CANCELLED',providerStatus:'CANCELLED',verificationState:'VERIFIED',providerReasonCode:'PAYMENT_CANCELLED'});await wakePayment(page);await dialog.getByRole('button',{name:'Try again',exact:true}).click();
   await expect(dialog.locator('[data-top-up-step=payment]')).toBeVisible();await expect(dialog).toContainText('35.00');await expect(dialog.getByRole('radio',{name:'telebirr',exact:true})).toBeChecked();await expect(dialog.getByRole('textbox',{name:'Payment phone number',exact:true})).toHaveValue('911652904');expect(f.commands).toHaveLength(1);await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(2);expect(f.commands[1].key).not.toBe(f.commands[0].key);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();
-  await dialog.locator('[data-sheet-close]').click();await expect(page.getByRole('dialog')).toHaveCount(0);dialog=await open();await expect(dialog.locator('[data-wallet-top-up] input[inputmode="decimal"]')).toHaveValue('');await expect(dialog.getByRole('radio',{checked:true})).toHaveCount(0);await expect(dialog.locator('[data-payment-progress]')).toHaveCount(0);await expect(dialog.locator('[data-top-up-pending-payment]')).toBeVisible();expect(f.commands).toHaveLength(2);
-  await dialog.locator('[data-top-up-pending-payment] button').click();await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();expect(f.commands).toHaveLength(2);expect(new Set(f.checks).has(f.order().id)).toBe(true);
+  await dialog.locator('[data-sheet-close]').click();await expect(page.getByRole('dialog')).toHaveCount(0);dialog=await open();await expect(dialog.locator('[data-wallet-top-up] input[inputmode="decimal"]')).toHaveValue('');await expect(dialog.getByRole('radio',{checked:true})).toHaveCount(0);await expect(dialog.locator('[data-payment-progress]')).toHaveCount(0);await expect(dialog.locator('[data-top-up-pending-payment]')).toHaveCount(0);expect(f.commands).toHaveLength(2);
+  await submitTopUp(dialog);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();expect(f.commands).toHaveLength(2);expect(new Set(f.checks).has(f.order().id)).toBe(true);
   f.setOrder({status:'CANCELLED',providerStatus:'CANCELLED',verificationState:'VERIFIED',providerReasonCode:'PAYMENT_CANCELLED'});await wakePayment(page);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Close',exact:true}).last().click();await expect(page.getByRole('dialog')).toHaveCount(0);dialog=await open();await expect(dialog.locator('[data-wallet-top-up] input[inputmode="decimal"]')).toHaveValue('');await expect(dialog.getByRole('radio',{checked:true})).toHaveCount(0);await expect(dialog.locator('[data-top-up-pending-payment]')).toHaveCount(0);await expect(dialog.locator('[data-payment-progress]')).toHaveCount(0);expect(f.commands).toHaveLength(2);expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}
 });
@@ -239,7 +272,7 @@ test('Direct v5 reload restores its owned protocol and never initializes another
   await expect.poll(()=>f.commands.length).toBe(1);await expect.poll(()=>f.resolutions.length).toBeGreaterThan(0);expect(f.commands[0].flow).toBe('DIRECT');expect(f.order()).toMatchObject({apiVersion:'v2',flowVersion:5,chargeType:'DIRECT'});const original=f.order().id,key=f.commands[0].key,beforeReload=f.resolutions.length;
   // Reload while the browser has only its opaque key, before any order ID or
   // authorization response can hide an incorrect persisted protocol.
-  f.delayOriginalDiscovery(0);await page.reload();await page.getByRole('button',{name:'Top up',exact:true}).click();dialog=page.getByRole('dialog');await expect(dialog.locator('[data-top-up-pending-payment]')).toBeVisible();await dialog.locator('[data-top-up-pending-payment] button').click();await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();await expect.poll(()=>f.resolutions.length).toBeGreaterThan(beforeReload);
+  f.delayOriginalDiscovery(0);await page.reload();await page.getByRole('button',{name:'Top up',exact:true}).click();dialog=page.getByRole('dialog');await expect(dialog.locator('[data-top-up-pending-payment]')).toHaveCount(0);await submitTopUp(dialog);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();await expect.poll(()=>f.resolutions.length).toBeGreaterThan(beforeReload);
   expect(f.commands).toHaveLength(1);expect(f.order().id).toBe(original);expect(new Set(f.resolutions)).toEqual(new Set([key]));expect(new Set(f.discoveryPaths)).toEqual(new Set(['/api/payments/chapa/direct/current']));
   f.setBalance('60.00');f.setOrder({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED'});await wakePayment(page);await expect(resultClose(dialog)).toBeVisible();expect(f.commands).toHaveLength(1);expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}

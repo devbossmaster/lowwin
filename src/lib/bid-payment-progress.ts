@@ -67,6 +67,14 @@ export function bidPaymentProgressPhase(state:ProgressState):BidPaymentProgressP
  if(order.providerStatus==='SUCCESS')return 'confirming';
  if(order.status==='BID_ACCEPTED'||order.status==='EXPIRED')return 'uncertain';
  if(bidPaymentAuthorizationError(order))return 'uncertain';
+ // An owned verification read can report a pending Direct wallet charge before
+ // the initiation response supplies its USSD reference. Neither proves approval.
+ if(order.apiVersion==='v2'&&order.chargeType==='DIRECT'&&!order.authorizationReference&&
+    ['SUBMITTING','PENDING','AUTH_NEEDED','VERIFYING'].includes(order.status)&&
+    ['PENDING','AUTH_NEEDED'].includes(order.providerStatus??'')){
+  const awaitsPhone=order.authType==='USSD'||!order.authType&&['telebirr','mpesa'].includes(order.paymentMethod??'');
+  return awaitsPhone?'authorization':'connecting';
+ }
  // Inline callbacks (including failure/network callbacks) are only hints.
  if(state.busy&&!order.authorizationReference&&['SUBMITTING','PENDING'].includes(order.status))return 'connecting';
  if(chapaAwaitingAuthorization(order))return 'authorization';

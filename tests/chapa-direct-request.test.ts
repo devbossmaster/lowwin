@@ -7,7 +7,7 @@ describe('direct checkout creation rejection',()=>{
   expect(chapaDirectCreationRejected(new ChapaClientError('Coupon expired.',409,'COUPON_UNAVAILABLE'))).toBe(true);
  });
  it('preserves the existing explicit creation rejection codes',()=>{
-  for(const [status,code] of [[409,'TERMS_CHANGED'],[422,'INVALID_PHONE'],[422,'METHOD_UNAVAILABLE'],[409,'PAYMENT_STARTED'],[409,'CONTACT_REQUIRED'],[503,'AUCTIONS_PAUSED']] as const){
+  for(const [status,code] of [[409,'TERMS_CHANGED'],[422,'INVALID_PHONE'],[422,'INVALID_INPUT'],[422,'INVALID_AMOUNT'],[422,'METHOD_UNAVAILABLE'],[409,'PAYMENT_STARTED'],[409,'CONTACT_REQUIRED'],[503,'AUCTIONS_PAUSED']] as const){
    expect(chapaDirectCreationRejected(new ChapaClientError('Rejected.',status,code))).toBe(true);
   }
  });

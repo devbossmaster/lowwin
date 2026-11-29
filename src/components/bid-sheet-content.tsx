@@ -8,7 +8,7 @@ import type {WalletBalance} from '@/modules/wallet/balance';
 import {isSubmissionFeeOnly} from '@/modules/auctions/rules';
 import {centsToEtb,etbToCents,formatEtb} from '@/lib/money';
 import {normalizeBidDraft,normalizePaymentPhone,previewBidFees,validateBidDraft,type BidBatchQuote,type BidBatchReceipt,type BidDraftError} from '@/lib/bid-batch-client';
-import {chapaConfirmed,ChapaClientError,requestChapaJson,type ChapaCheckoutConfig,type WalletPaymentShortfall} from '@/lib/chapa-client';
+import {ChapaClientError,requestChapaJson,type ChapaCheckoutConfig,type WalletPaymentShortfall} from '@/lib/chapa-client';
 import {bidQuoteAttemptFor,loadBidQuote,walletBidAttemptKey,type BidQuoteAttempt} from '@/lib/bid-quote-readiness';
 import {paymentPhoneProblem,paymentPhoneProblemMessage} from '@/lib/payment-phone';
 import {defaultBidRangeStep,previewBidRange,type BidRangeError} from '@/lib/bid-range';
@@ -209,9 +209,10 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
   return()=>{mounted=false};
  },[queryIdentity]);
  const viewPaymentStatus=()=>{
+  if(!walletTarget)return;
   presentPayment();
-  if(walletTarget){if(walletObservation.current){setBusy(true);return}void executeWallet(walletTarget,{readOnly:true});return}
-  if(payment.started)void payment.check();
+  if(walletObservation.current){setBusy(true);return}
+  void executeWallet(walletTarget,{readOnly:true});
  };
 
  // Final Pay is one internal command for wallet bids. Existing unresolved
@@ -376,7 +377,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
     </div>
     <div className={reference.timer} data-bid-timer><AuctionCountdown target={known.endsAt} serverNow={serverNow} label="Ends" showLabel={false} onElapsed={()=>{detail.reload();if(authenticated)own.reload()}}/></div>
    </section>
-   {(pendingOriginal||payment.started&&!(payment.order&&(chapaConfirmed(payment.order)||bidPaymentCanRetry(payment.order))))&&<p className={reference.notice} role="status" data-bid-pending-payment>{text(walletObserving?'Checking your previous payment. Your draft stays editable.':'Previous payment',walletObserving?'የቀደመውን ክፍያ በማረጋገጥ ላይ ነን። መጠኖችዎን ማስተካከል ይችላሉ።':'የቀድሞ ክፍያ')} <button type="button" onClick={viewPaymentStatus}>{text('View payment status','የክፍያ ሁኔታ ይመልከቱ')}</button></p>}
+   {pendingOriginal&&<p className={reference.notice} role="status" data-bid-pending-payment>{text(walletObserving?'Checking your previous payment. Your draft stays editable.':'Previous payment',walletObserving?'የቀደመውን ክፍያ በማረጋገጥ ላይ ነን። መጠኖችዎን ማስተካከል ይችላሉ።':'የቀድሞ ክፍያ')} <button type="button" onClick={viewPaymentStatus}>{text('View payment status','የክፍያ ሁኔታ ይመልከቱ')}</button></p>}
    {!pendingOriginal&&receipt&&<p className={reference.notice} role="status">{text('Your previous wallet payment was confirmed.','የቀደመው የዋሌት ክፍያዎ ተረጋግጧል።')} <button type="button" onClick={presentPayment}>{text('View receipt','ደረሰኝ ይመልከቱ')}</button></p>}
    {fundingNotice&&<p className={reference.notice} role="status" data-bid-funding-notice>{fundingNotice}</p>}
    {active&&current?<>
