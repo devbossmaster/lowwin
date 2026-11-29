@@ -6,7 +6,8 @@ import {isCurrentDirectCheckout} from './chapa-current-protocol';
 import type {PaymentCreationBinding} from './creation-eligibility';
 
 export type DirectTopUpPreparation={
- checkoutId:string;key:string;requestHash:string;phone:string;amountCents:string;approvedBonusCents:string|null;
+ checkoutId:string;key:string;requestHash:string;phone:string;amountCents:string;
+ approvedBonusCents:string|null;approvedBonusVersion?:number;
  mode:string;credentialFingerprint:string;initialization:Prisma.InputJsonObject;minimumCents:string;maximumCents:string;
 };
 

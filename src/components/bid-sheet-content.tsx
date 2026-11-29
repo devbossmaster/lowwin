@@ -127,6 +127,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  useEffect(()=>{if(fundingRetained.current&&queryIdentity&&!receipt&&!payment.started)retainBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug,{numbers:draft.error?numbers:draft.numbers,method:method??'wallet',phone})},[queryIdentity,auction.slug,fingerprint,numbers,method,phone,receipt,payment.started]);
  useEffect(()=>{if(queryIdentity&&payment.order?.purpose==='BID'&&payment.order.status==='BID_ACCEPTED'&&payment.order.receipt){clearBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug);fundingRetained.current=false}},[queryIdentity,auction.slug,payment.order?.purpose,payment.order?.status,payment.order?.receipt]);
  const quotePhase=step==='review'||step==='payment';
+ useEffect(()=>{if(quotePhase&&!showProgress)payment.warmRecovery()},[quotePhase,showProgress,payment.warmRecovery]);
  // Prepare the immutable quote before a method is selected. Review, method
  // changes and final Pay share one draft-owned request; only Pay can charge.
  useEffect(()=>{
@@ -254,17 +255,19 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
   if(!zero&&method==='wallet'&&walletAvailable===null){reportError(text('Your wallet balance could not be confirmed. Refresh it before paying.','ከመክፈልዎ በፊት የዋሌት ቀሪ ሂሳብዎን ያድሱ።'));wallet.reload();return}
   if(!zero&&method==='wallet'&&insufficient){reportError(text(`Your LowWin Wallet has ${walletAvailable} ETB. You need ${total} ETB; top up ${centsToEtb(totalCents-etbToCents(walletAvailable!))} ETB or choose another method.`,`በዋሌትዎ ${walletAvailable} ብር አለ። ${total} ብር ያስፈልጋል። ዋሌትዎን ይሙሉ ወይም ሌላ መንገድ ይምረጡ።`));return}
   if(!zero&&method!=='wallet'&&!normalizedPhone){reportError(paymentPhoneProblemMessage(phoneProblem??'invalid',am));return}
-  lock.current=true;
+  lock.current=true;payment.beginTiming(true);
   const guardVersion=generation.current;let reuseMissingKey=false;
+  const sendingExternal=!zero&&method!=='wallet';
+  if(sendingExternal)setBusy(true);
   try{
-   const recovery=await payment.recoverSelection({purpose:'BID',numbers:draft.numbers},!zero&&method!=='wallet');
+   const recovery=await payment.recoverSelection({purpose:'BID',numbers:draft.numbers},sendingExternal);
    reuseMissingKey=recovery==='reuse-key';
    if(guardVersion!==generation.current||recovery==='interrupted')return;
    if(recovery==='original'){presentPayment();void payment.check();return}
   }catch{reportError(text('Could not check an earlier bid payment. Reconnect and try again.','የቀድሞውን የጨረታ ክፍያ ማረጋገጥ አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።'));return}
-  finally{if(guardVersion===generation.current)lock.current=false}
+  finally{if(guardVersion===generation.current){lock.current=false;if(sendingExternal)setBusy(false)}}
   const attempt=quoteAttempt.current=bidQuoteAttemptFor(quoteAttempt.current,fingerprint);
-  setReceipt(null);payment.beginTiming(true);
+  setReceipt(null);
   if(zero||method==='wallet'){
    if(attempt.quote&&attempt.walletQuote){retainBidWalletRecovery(getMiniQueryClient(),queryIdentity,attempt.quote);setWalletCommand(null);setWalletRetry(false);await executeWallet({quote:attempt.quote});return}
    const command:WalletBidCommand={...body,key:walletBidAttemptKey(attempt),approvedTotal:total};

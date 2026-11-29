@@ -73,8 +73,13 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const transactionAuthorization=Object.assign(vi.fn(reauthorize),reauthorize);
   return {session,transactionAuthorization,verify:()=>prepared(transactionAuthorization)};
  }
- it.each(['TOP_UP','BID'] as const)('authorizes and commits a fresh Direct %s in one statement before dispatch',async purpose=>{
+ it.each([
+  {purpose:'TOP_UP',bonus:false},
+  {purpose:'BID',bonus:false},
+  {purpose:'TOP_UP',bonus:true},
+ ] as const)('authorizes and commits Direct $purpose with bonus=$bonus in one statement before dispatch',async({purpose,bonus})=>{
   const f=await fixture(purpose),{session}=await creationBinding(f.user),headers=await signedHeaders(session.token);
+  const prior=bonus?await db.depositBonusPolicy.findUnique({where:{id:'default'}}):null;
   const operations:string[]=[];
   const client=db.$extends({query:{
    $queryRaw:async({args,query})=>{operations.push('$queryRaw');return query(args)},
@@ -89,25 +94,38 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
    return f.direct(input);
   });
   try{
+   const offer={enabled:true,percent:15,minCents:500n,maxBonusCents:301n,validityDays:7,version:37,endsAt:new Date(Date.now()+3600000)};
+   if(bonus)await db.depositBonusPolicy.upsert({where:{id:'default'},create:{id:'default',updatedAt:new Date(),...offer},update:offer});
+   const command=bonus?{...f.command,approvedDepositBonusVersion:37,approvedDepositBonusAmount:'3.01'}:f.command;
    await directMethodCatalog.get();
-   await expect(tryCreateCurrentDirectCheckout(client,new Headers({cookie:'__Secure-better-auth.session_token=unsigned'}),f.command)).resolves.toBeNull();
+   await expect(tryCreateCurrentDirectCheckout(client,new Headers({cookie:'__Secure-better-auth.session_token=unsigned'}),command)).resolves.toBeNull();
+   if(bonus){
+    const outdated={...command,approvedDepositBonusVersion:36};
+    await expect(tryCreateCurrentDirectCheckout(client,headers,outdated)).resolves.toBeNull();
+    const {authorize}=await creationBinding(f.user);
+    await expect((await prepareCurrentDirectCreation(db,f.user,outdated,f.transport,false))(authorize)).rejects.toMatchObject({code:'DEPOSIT_BONUS_CHANGED'});
+   }
    expect(direct).not.toHaveBeenCalled();
    expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(0);
    operations.length=0;
 
-   const created=await tryCreateCurrentDirectCheckout(client,headers,f.command);
+   const created=await tryCreateCurrentDirectCheckout(client,headers,command);
    expect(created?.order).toMatchObject({purpose,flowVersion:5,status:'AUTH_NEEDED',amount:'40.00'});
    expect(operationsAtDispatch).toEqual(['$queryRaw']);
    expect(savedState).toBe('SUBMITTING');
+   if(bonus)expect(created?.order.depositBonus).toMatchObject({amount:'3.01',totalCredit:'43.01',policyVersion:37,credited:false});
    expect(direct).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({amountCents:'4000',idempotencyKey:`lowwin-direct-v5:${created!.order.id}`}), 'create');
    const limit=`app:mutation:${chapaHash(f.user)}`;
    expect((await db.rateLimit.findUniqueOrThrow({where:{key:limit}})).count).toBe(1);
 
-   await expect(tryCreateCurrentDirectCheckout(client,headers,f.command)).resolves.toBeNull();
+   await expect(tryCreateCurrentDirectCheckout(client,headers,command)).resolves.toBeNull();
    expect(direct).toHaveBeenCalledOnce();
    expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(1);
    expect(await balance(f.user)).toBe('0');
-  }finally{methods.mockRestore();direct.mockRestore()}
+  }finally{
+   methods.mockRestore();direct.mockRestore();
+   if(bonus)await db.depositBonusPolicy.update({where:{id:'default'},data:prior??{enabled:false,maxBonusCents:null,endsAt:null,version:1}});
+  }
  });
  it('overlaps a cold provider catalog read only for a signed, valid checkout and never blocks original recovery',async()=>{
   const f=await fixture(),{session,authorize}=await creationBinding(f.user),headers=await signedHeaders(session.token);
@@ -218,7 +236,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect((await f.start()).order).toMatchObject({id:original.id,status:'AUTH_NEEDED'});
   expect(f.direct).toHaveBeenCalledOnce();expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(1);
  });
- it('stops a stale zero-bonus approval before dispatch and records the accepted offer on the canonical path',async()=>{
+ it('stops a stale zero-bonus approval and keeps the canonical path when atomic bonus preparation is unavailable',async()=>{
   const f=await fixture(),{authorize}=await creationBinding(f.user);
   const prior=await db.depositBonusPolicy.findUnique({where:{id:'default'}});
   const policy={enabled:true,minCents:500n,percent:10,version:7};
@@ -229,6 +247,8 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
    expect(authorize.forCurrentDirectTopUp).toHaveBeenCalledOnce();
    expect(f.direct).not.toHaveBeenCalled();
    expect(await db.chapaCheckout.count({where:{userId:f.user}})).toBe(0);
+   // The earlier version of the atomic function returns no row for bonuses.
+   vi.mocked(authorize.forCurrentDirectTopUp!).mockResolvedValueOnce(null);
    const queries:string[]=[];
    captureBonusPreparation=queries;
    let result:Awaited<ReturnType<typeof start>>;

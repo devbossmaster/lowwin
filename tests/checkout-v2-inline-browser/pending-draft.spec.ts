@@ -31,7 +31,13 @@ for(const purpose of ['BID','TOP_UP'] as const){
    expect(fixture.commands).toHaveLength(2);
    expect(fixture.order().id).not.toBe(first);
    await page.reload();
+   const archivedRead=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/payments/chapa/checkouts/${first}`&&
+    response.request().method()==='GET'&&response.ok());
    dialog=await open('10.00');
+   // Checkout reads the archived attempt while the customer chooses a method.
+   // Waiting here, before Pay, fails if the read is still on the click path.
+   await archivedRead;
+   expect(fixture.commands).toHaveLength(2);
    await pay(dialog);
    await expect.poll(()=>fixture.checks.at(-1)).toEqual(first);
    expect(fixture.commands).toHaveLength(2);

@@ -60,13 +60,12 @@ export async function tryCreateCurrentDirectCheckout(client:PrismaClient,headers
   return null;
  }
  if((directPreparationUnavailableUntil.get(client)??0)>Date.now())return null;
- const approvedBonus=body.purpose==='TOP_UP'&&body.approvedDepositBonusAmount!==undefined?etbToCents(body.approvedDepositBonusAmount):null;
- if(approvedBonus!==null&&approvedBonus>0n)return null;
+ const approvedBonus=body.purpose==='TOP_UP'?body.approvedDepositBonusAmount:undefined;
  const token=await signedSessionToken(headers);
  if(!token)return null;
  const botId=contactBotId(),{id,initialization}=paymentInitialization(body,phone,'DIRECT',null);
  const hash=requestHash(body,phone);
- const command={checkoutId:id,key:body.key,requestHash:hash,mode:health.mode,credentialFingerprint:health.credentialFingerprint,initialization,minimumCents:method.minimumCents,maximumCents:method.maximumCents,payerPhoneCipher:encryptPhone(phone,botId),...(body.purpose==='BID'?{batchId:body.batchId,quoteHash:body.quoteHash}:{amountCents:String(amount),approvedBonusCents:approvedBonus?.toString()??null})};
+ const command={checkoutId:id,key:body.key,requestHash:hash,mode:health.mode,credentialFingerprint:health.credentialFingerprint,initialization,minimumCents:method.minimumCents,maximumCents:method.maximumCents,payerPhoneCipher:encryptPhone(phone,botId),...(body.purpose==='BID'?{batchId:body.batchId,quoteHash:body.quoteHash}:{amountCents:String(amount),approvedBonusCents:approvedBonus===undefined?null:etbToCents(approvedBonus).toString(),approvedBonusVersion:body.approvedDepositBonusVersion})};
  let rows:ChapaCheckout[];
  try{
   rows=await measureChapa('prepare',()=>client.$queryRaw<ChapaCheckout[]>`SELECT * FROM public.lowwin_prepare_direct_for_session(${token},${botId},${body.purpose},${JSON.stringify(command)}::jsonb)`);
@@ -162,7 +161,7 @@ export async function createInlineCheckout(client:PrismaClient,userId:string,raw
 async function createParsedCheckout(client:PrismaClient,userId:string,{body,phone}:ReturnType<typeof parsePaymentIntent>,reauthorize:Authorize|undefined,transport:ChapaInlineTransport,protocol:'INLINE'|'DIRECT',original?:ChapaCheckout|null){
  const hash=requestHash(body,phone),previousLookup=original===undefined?lookupOriginal(client,userId,body.key):Promise.resolve(original);
  const approvedBonusCents=body.purpose==='TOP_UP'&&body.approvedDepositBonusAmount!==undefined?etbToCents(body.approvedDepositBonusAmount):null;
- const atomicTopUp=protocol==='DIRECT'&&body.purpose==='TOP_UP'&&(approvedBonusCents===null||approvedBonusCents===0n)?reauthorize?.forCurrentDirectTopUp:undefined;
+ const atomicTopUp=protocol==='DIRECT'&&body.purpose==='TOP_UP'?reauthorize?.forCurrentDirectTopUp:undefined;
  // A safe new Direct top-up can overlap its read-only schema probe with owned
  // key discovery. Capture rejection immediately: an existing original must
  // recover even when rollout readiness is unavailable or creation is paused.
@@ -206,7 +205,7 @@ async function createParsedCheckout(client:PrismaClient,userId:string,{body,phon
  }
  if(atomicTopUp&&body.purpose==='TOP_UP'){
   assertCurrentConfig();const {id,initialization}=buildInitialization();
-  const order=await measureChapa('prepare',()=>atomicTopUp(client,userId,{checkoutId:id,key:body.key,requestHash:hash,phone,amountCents:String(etbToCents(body.amount)),approvedBonusCents:approvedBonusCents?.toString()??null,mode:health.mode,credentialFingerprint:health.credentialFingerprint!,initialization,minimumCents:selectedMethod.minimumCents,maximumCents:selectedMethod.maximumCents}));
+  const order=await measureChapa('prepare',()=>atomicTopUp(client,userId,{checkoutId:id,key:body.key,requestHash:hash,phone,amountCents:String(etbToCents(body.amount)),approvedBonusCents:approvedBonusCents?.toString()??null,approvedBonusVersion:body.approvedDepositBonusVersion,mode:health.mode,credentialFingerprint:health.credentialFingerprint!,initialization,minimumCents:selectedMethod.minimumCents,maximumCents:selectedMethod.maximumCents}));
   if(order){assertCurrentConfig();return {order:await dispatchInlineCheckout(client,order,userId,transport,'create')}}
   bonusReady=await measureChapa('schema',()=>depositBonusStorageReady(client));
  }

@@ -264,6 +264,21 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
   epoch.current++;controllers.current.forEach(c=>c.abort());controllers.current.clear();statusRead.current=null;originalRead.current=null;pendingWalletReturn.current=null;invalidated.current=null;uiTiming.current=null;
   const next=empty(false);stateRef.current=next;setSnapshot(next);return true;
  };
+ const readArchivedCheckout=useCallback(async(id:string)=>{
+  if(!queryIdentity)throw new ChapaClientError('Sign in through Telegram.',401,'UNAUTHORIZED');
+  const order=await loadPrivateJson<ChapaCheckoutView>(queryIdentity,`/api/payments/chapa/checkouts/${id}`,{freshnessMs:60000});
+  if(order.id!==id||(scope==='topup'?order.purpose!=='TOP_UP':order.purpose!=='BID'||order.auctionSlug!==scope.slice(4)))throw new ChapaClientError('Payment not found.',404,'NOT_FOUND');
+  return order;
+ },[queryIdentity,scope]);
+ const warmRecovery=useCallback(()=>{
+  if(!ownerId||!queryIdentity||!isPrivateQueryIdentity(queryIdentity))return;
+  // Only known IDs in this checkout are eligible. Pay still applies the
+  // same guard, using the shared read or joining it if still in flight.
+  try{
+   const ids=checkoutHistoryIds(chapaRecoveryStorage(),ownerId,scope);
+   for(const id of ids.slice(-4))void readArchivedCheckout(id).catch(()=>{});
+  }catch{/* The explicit Pay path reports invalid recovery data. */}
+ },[ownerId,queryIdentity,scope,readArchivedCheckout]);
  // A single auction can have several independent selections awaiting their
  // provider. Reopen overlapping payments, while keeping unrelated orders in
  // Transactions. A new session with no pointers does no extra network work.
@@ -286,11 +301,7 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
   const primary=latest.order;
   const settled=(order:ChapaCheckoutView)=>chapaConfirmed(order)||bidPaymentCanRetry(order);
   if(primary&&!settled(primary)&&overlapsChapaCheckout(primary,selection))return 'original';
-  const others=await Promise.all(ids.filter(id=>id!==primary?.id).map(async id=>{
-   const order=await loadPrivateJson<ChapaCheckoutView>(queryIdentity,`/api/payments/chapa/checkouts/${id}`,{freshnessMs:60000});
-   if(order.id!==id||(scope==='topup'?order.purpose!=='TOP_UP':order.purpose!=='BID'||order.auctionSlug!==scope.slice(4)))throw new Error('Payment not found.');
-   return order;
-  }));
+  const others=await Promise.all(ids.filter(id=>id!==primary?.id).map(readArchivedCheckout));
   if(!current(version))return 'interrupted';
   for(const order of others){
    if(settled(order))recordCheckoutHistoryId(storage,ownerId,scope,order.id,false);
@@ -315,7 +326,7 @@ export function useChapaPayment(scope:string,initialId?:string,{retainOriginal=f
   }
   return 'new';
  };
- return {...state,opening:state.handoff==='opening',started:state.active,create,createInline,createDirect,authorize,check,canStartAgain,startAgain,recoverSelection,beginTiming,markPresented};
+ return {...state,opening:state.handoff==='opening',started:state.active,create,createInline,createDirect,authorize,check,canStartAgain,startAgain,recoverSelection,warmRecovery,beginTiming,markPresented};
 }
 /** One-shot health hints never change the accepted provider authorization. */
 export function useChapaPaymentClock(order:ChapaCheckoutView|null,foregroundDeadline?:number){
