@@ -80,7 +80,7 @@ describe.skipIf(!database)('owner-only unified transactions on isolated PostgreS
   await db.chapaCheckout.update({where:{id},data:{reason:'RECONCILIATION_EXHAUSTED'}});
   await assertOutcome('under_review');
   await db.chapaCheckout.update({where:{id},data:{verificationSignalVersion:{increment:1},verificationCompletionStatus:'SUCCESS'}});
-  await assertOutcome('checking');
+  await assertOutcome('under_review');
  });
  it('reports late verified bid funds as incoming wallet funds without inventing an accepted bid',async()=>{
   const user=(await verifiedReferralUser(db)).id,paid=await external(user,{batch:true,late:true});expect((await paid.verify()).fundsPreserved).toBe(true);expect((await getTransactions(db,user)).items).toEqual([expect.objectContaining({source:'chapa',type:'BID',summary:'done',direction:'incoming',fundsPreserved:true})]);expect(await db.bid.count({where:{userId:user}})).toBe(0);

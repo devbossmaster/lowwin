@@ -175,11 +175,11 @@ test('retained completion hints stay checking until a fresh private terminal res
   await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');await dialog.locator('[data-payment-action]').click();
   await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();await expectSharedAuthorization(dialog);const original=f.order().id;
   f.setOrder({status:'NEEDS_REVIEW',providerStatus:'FAILED',verificationState:'VERIFIED',completionSignalPending:true,updatedAt:new Date().toISOString()});await resume();
-  await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog,'Confirming your payment');
+  await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog);
   await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toHaveCount(0);
   await expect(resultClose(dialog)).toHaveCount(0);
   f.setOrder({status:'PENDING',providerStatus:'PENDING',completionSignalPending:true,updatedAt:new Date().toISOString()});await resume();
-  await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog,'Confirming your payment');
+  await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog);
   f.setOrder({status:'FAILED',providerStatus:'FAILED',completionSignalPending:false,updatedAt:new Date().toISOString()});await resume();
   await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
   expect(new Set(f.checks)).toEqual(new Set([original]));expect(f.commands).toHaveLength(1);

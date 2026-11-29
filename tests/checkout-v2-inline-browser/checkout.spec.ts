@@ -94,8 +94,8 @@ test('v2 USSD uses one server attempt and succeeds only after accepted bids',asy
   // A failed check backs off without a redundant GET or another charge.
   f.setUnavailable(true);const unavailable=reply('POST',503);await wakePayment(page);await unavailable;expect(f.checks).toHaveLength(count+1);await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toHaveCount(0);await expect(dialog.locator('[data-payment-progress="authorization"]')).toBeVisible();
   const wakeAndCheck=async()=>{await page.clock.fastForward(1000);const checked=reply('POST');await wakePayment(page);await checked};
-  f.setUnavailable(false);f.setOrder({status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',authorizationReasonCode:'INSUFFICIENT_FUNDS'});await wakeAndCheck();await expect(dialog.locator('[data-payment-authorization-error="INSUFFICIENT_FUNDS"]')).toBeVisible();await expectSharedAuthorization(dialog,'Payment authorization stopped');await expect(dialog.locator('[data-payment-inline-error]')).toContainText('insufficient funds');await expect(dialog.locator('[data-payment-progress] .lucide-loader-circle')).toHaveCount(0);expect(f.commands).toHaveLength(1);
-  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED',authorizationReasonCode:null});await wakeAndCheck();await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog,'Confirmation pending');await expect(resultClose(dialog)).toHaveCount(0);
+  f.setUnavailable(false);f.setOrder({status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',authorizationReasonCode:'INSUFFICIENT_FUNDS'});await wakeAndCheck();await expect(dialog.locator('[data-payment-authorization-error="INSUFFICIENT_FUNDS"]')).toBeVisible();await expectSharedAuthorization(dialog);await expect(dialog.locator('[data-payment-inline-error]')).toHaveCount(0);await expect(dialog.locator('[data-payment-activity]')).toBeVisible();expect(f.commands).toHaveLength(1);
+  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED',authorizationReasonCode:null});await wakeAndCheck();await expect(dialog.locator('[data-payment-progress="confirming"]')).toBeVisible();await expectSharedAuthorization(dialog);await expect(resultClose(dialog)).toHaveCount(0);
   f.acceptBids();await page.clock.fastForward(1000);const accepted=reply('POST');await wakePayment(page);await accepted;await expect(resultClose(dialog)).toBeVisible();await expect(dialog).toContainText('2 bids accepted');expect(new Set(f.checks)).toEqual(new Set([original]));expect(f.maxActiveChecks()).toBeLessThanOrEqual(1);expect(f.commands).toHaveLength(1);expect(ownedSnapshotReads).toEqual([]);expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}
 });
@@ -108,7 +108,7 @@ test('stalled Direct initialization observes the original after five seconds and
   await dialog.locator('[data-payment-action]').click();await expect.poll(()=>f.commands.length).toBe(1);await expectSharedAuthorization(dialog,'Sending payment request…');
   await page.clock.fastForward(5000);await expect.poll(()=>f.resolutions.length).toBe(1);await expect.poll(()=>f.checks.length).toBeGreaterThan(0);
   expect(replied).toBe(false);expect(new Set(f.resolutions)).toEqual(new Set([f.commands[0].key]));
-  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'});await wakePayment(page);await expectSharedAuthorization(dialog,'Confirming your payment');await expect(resultClose(dialog)).toHaveCount(0);
+  f.setOrder({status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'});await wakePayment(page);await expectSharedAuthorization(dialog);await expect(resultClose(dialog)).toHaveCount(0);
   f.acceptBids();await page.clock.fastForward(1000);await wakePayment(page);await expect(resultClose(dialog)).toBeVisible();await expect(dialog).toContainText('2 bids accepted');expect(replied).toBe(false);
   // The eventual initialization reply contains its older AUTH_NEEDED snapshot.
   release();await expect.poll(()=>replied).toBe(true);await expect(resultClose(dialog)).toBeVisible();await expect(dialog).toContainText('2 bids accepted');
@@ -140,25 +140,32 @@ test('lost v2 initialization reply restores the original key without another ini
  }finally{await f.cleanup()}
 });
 
-test('interrupted Direct dispatch retries the same payment key and payload',async({page},info)=>{
- test.skip(info.project.name!=='360','One original-request replay lifecycle.');
+test('lost Direct response keeps waiting through a data drop and completes the original payment',async({page},info)=>{
+ test.skip(info.project.name!=='360','One lost-response and reconnect lifecycle.');
  const f=await inlineFixture(page);
  try{
-  let interrupted:unknown;
-  await page.route('**/api/payments/chapa/direct/current',route=>{
-   if(interrupted||route.request().method()!=='POST')return route.fallback();
-   interrupted=route.request().postDataJSON();
-   return route.abort('failed');
-  });
+  f.interruptNextInitialization();
+  let dataAvailable=false;
+  await page.route(/\/api\/payments\/chapa\/direct\/current\?key=/,route=>dataAvailable?route.fallback():route.abort('internetdisconnected'));
+  await page.clock.install();
   await page.goto('/payments');
   await page.getByRole('button',{name:'Top up',exact:true}).click();
   const dialog=page.getByRole('dialog');
   await submitTopUp(dialog);
-  await expect(dialog.getByRole('heading',{name:'Payment request interrupted'})).toBeVisible();
-  expect(f.commands).toHaveLength(0);
-  await dialog.getByRole('button',{name:'Try again',exact:true}).click();
+  await expect.poll(()=>f.commands.length).toBe(1);
   await expectSharedAuthorization(dialog);
-  expect(f.commands).toEqual([interrupted]);
+  const panel=dialog.locator('[data-payment-panel="persistent"]');
+  await page.clock.fastForward(35000);
+  await expectSharedAuthorization(dialog);
+  await expect(panel.locator('[data-payment-activity]')).toBeVisible();
+  expect(f.checks).toHaveLength(0);
+
+  dataAvailable=true;
+  f.setOrder({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED'});
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(dialog.getByRole('heading',{name:'Wallet credited'})).toBeVisible();
+  expect(f.resolutions).toContain(f.commands[0].key);
+  expect(f.commands).toHaveLength(1);
   expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}
 });

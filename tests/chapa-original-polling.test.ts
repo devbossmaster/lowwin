@@ -103,6 +103,19 @@ describe('read-only original Chapa key discovery',()=>{
   const stop=startChapaOriginalPolling(read,received,source,{isCurrent:()=>true,wake});source.visibilityState='visible';source.dispatchEvent(new Event('visibilitychange'));await vi.advanceTimersByTimeAsync(100);wake.dispatchEvent(new Event('focus'));await vi.advanceTimersByTimeAsync(100);wake.dispatchEvent(new Event('online'));await vi.advanceTimersByTimeAsync(0);expect(read).toHaveBeenCalledOnce();
   read.mockResolvedValue(order);await vi.advanceTimersByTimeAsync(800);expect(read).toHaveBeenCalledTimes(2);expect(received).toHaveBeenCalledExactlyOnceWith(order);stop();
  });
+ it('resumes when the online event arrives before the elapsed budget timer runs',async()=>{
+  vi.useFakeTimers();
+  const wake=new EventTarget(),received=vi.fn();
+  const read=vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(order);
+  const stop=startChapaOriginalPolling(read,received,visibility(),{isCurrent:()=>true,wake,budgetMs:1000});
+  await vi.advanceTimersByTimeAsync(0);
+  vi.setSystemTime(Date.now()+5000);
+  wake.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(received).toHaveBeenCalledExactlyOnceWith(order);
+  stop();
+ });
  it('allows a genuine second return from background inside the resume coalescing window',async()=>{
   vi.useFakeTimers();const source=visibility(),wake=new EventTarget(),read=vi.fn().mockRejectedValue(new ChapaClientError('Not found',404)),received=vi.fn();source.visibilityState='hidden';
   const stop=startChapaOriginalPolling(read,received,source,{isCurrent:()=>true,wake});source.visibilityState='visible';source.dispatchEvent(new Event('visibilitychange'));await vi.advanceTimersByTimeAsync(100);source.visibilityState='hidden';source.dispatchEvent(new Event('visibilitychange'));read.mockResolvedValue(order);source.visibilityState='visible';source.dispatchEvent(new Event('visibilitychange'));await vi.advanceTimersByTimeAsync(0);expect(read).toHaveBeenCalledTimes(2);expect(received).toHaveBeenCalledExactlyOnceWith(order);stop();

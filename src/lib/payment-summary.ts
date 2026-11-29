@@ -5,7 +5,7 @@ export type PaymentSummaryEvidence={completed:boolean;initializationRejected?:bo
 const terminalProviderStates=new Set(['FAILED','CANCELLED','INCOMPLETE','EXPIRED','BLOCKED','FAILED_OR_CANCELLED']);
 export function paymentSummaryState(evidence:PaymentSummaryEvidence):PaymentSummaryState{
  if(evidence.completed)return 'done';
- if(evidence.completionSignalPending)return 'checking';
+ if(evidence.completionSignalPending)return evidence.reviewExhausted?'under_review':'checking';
  if(evidence.initializationRejected&&!evidence.providerStatus&&evidence.verificationState!=='MISMATCH')return 'not_started';
  if(evidence.verificationState==='VERIFIED'&&terminalProviderStates.has(evidence.providerStatus??''))return 'failed';
  return evidence.reviewExhausted?'under_review':'checking';

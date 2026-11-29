@@ -4,7 +4,7 @@ import {inlineFixture,selectBids,wakePayment} from './fixtures';
 async function authorizationView(dialog:Locator,panel:Locator,am=false,otp=false){
  await expect(panel).toHaveAttribute('data-payment-view','authorization');
  const phase=await panel.getAttribute('data-payment-progress');
- const label=otp?['Enter your verification code','የማረጋገጫ ኮዱን ያስገቡ']:phase==='authorization'?['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…']:phase==='confirming'?['Confirming your payment','ክፍያዎን በማረጋገጥ ላይ']:['Sending payment request…','የክፍያ ጥያቄን በመላክ ላይ…'];
+ const label=otp?['Enter your verification code','የማረጋገጫ ኮዱን ያስገቡ']:phase==='authorization'||phase==='confirming'?['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…']:['Sending payment request…','የክፍያ ጥያቄን በመላክ ላይ…'];
  await expect(panel.getByRole('heading',{name:label[am?1:0],exact:true})).toBeVisible();
  const activity=panel.locator('[data-payment-activity]');await expect(activity).toBeVisible();
  const line=await activity.evaluate(node=>{const segment=node.firstElementChild!,track=getComputedStyle(node),color=getComputedStyle(segment).backgroundColor.match(/\d+/g)!.map(Number);return {height:node.getBoundingClientRect().height,ratio:segment.getBoundingClientRect().width/node.getBoundingClientRect().width,track:track.backgroundColor,color,loop:segment.getAnimations().some(animation=>animation.playState==='running'&&animation.effect?.getTiming().iterations===Infinity)}});
@@ -95,14 +95,14 @@ for(const scenario of [{purpose:'BID',am:false},{purpose:'TOP_UP',am:true}] as c
  }finally{await f.cleanup()}
 });
 
-test('offline and review quiet the same payment panel until verification completes',async({page})=>{
+test('offline and review keep the same payment panel active until verification completes',async({page})=>{
  const f=await inlineFixture(page);await page.addInitScript(()=>Reflect.set(window,'EventSource',undefined));await page.clock.install();
  try{
   await page.goto('/telegram?next='+encodeURIComponent(f.home));const dialog=await selectBids(page,f.title);await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');
   const firstCheck=page.waitForResponse(response=>response.request().method()==='POST'&&/\/api\/payments\/chapa\/checkouts\/[0-9a-f-]+$/.test(new URL(response.url()).pathname)&&response.status()===200);
   await dialog.locator('[data-payment-action]').click();const panel=dialog.locator('[data-payment-panel=persistent]');await expect(panel).toHaveAttribute('data-payment-progress','authorization');await firstCheck;await authorizationView(dialog,panel);
   const originalPanel=await panel.elementHandle(),originalDialog=await dialog.elementHandle(),original=f.order().id,path=`/api/payments/chapa/checkouts/${original}`;
-  const samePanel=async()=>{await expect(panel.locator('[data-payment-activity]')).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Check payment status'})).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Close',exact:true}).last()).toBeVisible();expect(await originalPanel!.evaluate(node=>node.isConnected)).toBe(true);expect(await dialog.evaluate((node,original)=>node===original,originalDialog)).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(1)};
+  const samePanel=async()=>{await expect(panel.locator('[data-payment-activity]')).toBeVisible();await expect(panel.getByRole('heading',{name:'Waiting for authorization…',exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:/^(Check payment status|Try again)$/})).toHaveCount(0);expect(await originalPanel!.evaluate(node=>node.isConnected)).toBe(true);expect(await dialog.evaluate((node,original)=>node===original,originalDialog)).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(1)};
 
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'))});const count=f.checks.length;
   f.setUnavailable(true);await page.clock.fastForward(360000);expect(f.checks).toHaveLength(count);

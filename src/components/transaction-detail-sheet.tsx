@@ -80,7 +80,7 @@ function ChapaDetails({row,trigger,onClose,initialOrder}:Props&{initialOrder?:Ch
    {reason&&<p className={styles.failure} role="status"><TriangleAlert size={16}/>{reason}</p>}
    {summary==='checking'&&<p className={styles.notice}>{t(order?.providerStatus==='SUCCESS'?'LowWin is recording your payment.':'You can close this receipt. It will update when Chapa confirms the outcome.',order?.providerStatus==='SUCCESS'?'LowWin ክፍያዎን በመመዝገብ ላይ ነው።':'ይህን ደረሰኝ መዝጋት ይችላሉ። Chapa የክፍያውን ውጤት ሲያረጋግጥ እዚህ ይታያል።')}</p>}
    {order?.fundsPreserved&&<p className={styles.notice}>{t('The bid was not accepted. The verified payment was saved to your wallet.','ጨረታው አልተቀበለም። የተረጋገጠው ክፍያ በዋሌትዎ ተቀምጧል።')}</p>}
-   {summary==='under_review'&&<p className={styles.notice}>{t('Chapa has not confirmed the outcome. You can check this payment without starting another charge.','Chapa የክፍያውን ውጤት ገና አላረጋገጠም። አዲስ ክፍያ ሳይጀምሩ ይህን ክፍያ ማረጋገጥ ይችላሉ።')}</p>}
+   {summary==='under_review'&&<p className={styles.notice}>{t('We’re waiting for a verified result from Chapa. Check this payment again here or contact support with the reference.','ከChapa የተረጋገጠ ውጤት እየጠበቅን ነው። ክፍያውን እዚህ ይፈትሹ ወይም ማጣቀሻውን ይዘው ድጋፍ ይጠይቁ።')}</p>}
    {(checkError||query.error)&&<p className={styles.failure} role="status"><TriangleAlert size={16}/>{t('Could not refresh this receipt. Showing its last known status.','ይህን ደረሰኝ ማደስ አልተቻለም። በመጨረሻ የተመዘገበው ሁኔታ ይታያል።')}</p>}
    <div className={styles.detailActions}>
     {canCheck&&<button type="button" className={styles.primary} onClick={()=>void checkReceipt()} disabled={checking}>{checking?<LoaderCircle size={17} className={styles.spin}/>:null}{t('Check payment','ክፍያውን ያረጋግጡ')}</button>}

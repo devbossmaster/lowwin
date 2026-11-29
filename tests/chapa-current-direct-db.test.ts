@@ -569,9 +569,9 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect(await reconcileDueChapaCheckouts(db,{id:{in:ids}},1,ready.transport)).toEqual({checked:1});
   expect(await balance(ready.user)).toBe('40');expect(ready.lookup).toHaveBeenCalledOnce();expect(ready.direct).toHaveBeenCalledOnce();
  });
- it('hands exhausted pending work to review while preserving settlement from a late successful webhook',async()=>{
+ it.each(['AUTH_NEEDED','NEEDS_REVIEW'])('hands exhausted %s work to review while preserving settlement from a late successful webhook',async status=>{
   const f=await fixture(),{order}=await f.start();
-  await db.chapaCheckout.update({where:{id:order.id},data:{attempts:500,nextCheckAt:new Date(0)}});
+  await db.chapaCheckout.update({where:{id:order.id},data:{status,attempts:500,nextCheckAt:new Date(0)}});
   expect(await reconcileDueChapaCheckouts(db,{id:order.id},1,f.transport)).toEqual({checked:1});
   const unresolved=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
   expect(unresolved).toMatchObject({status:'NEEDS_REVIEW',reason:'RECONCILIATION_EXHAUSTED',providerStatus:null,creditJournalId:null});

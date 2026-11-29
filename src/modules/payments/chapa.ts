@@ -272,7 +272,15 @@ export async function reconcileDueChapaCheckouts(client:PrismaClient,scope:Prism
  const now=new Date(),maximumAttempts=500;
  const recoverable={reconcileUntil:{gt:now},attempts:{lt:maximumAttempts},
   OR:[{status:{in:openStatuses}},{verificationSignalVersion:{gt:client.chapaCheckout.fields.verificationHandledSignalVersion}}]};
- const exhausted={status:{in:pending},OR:[{reconcileUntil:{lte:now}},{attempts:{gte:maximumAttempts}}]};
+ const exhausted={
+  AND:[
+   {OR:[
+    {status:{in:pending}},
+    {status:'NEEDS_REVIEW',OR:[{reason:null},{reason:{notIn:['INITIALIZATION_REJECTED','RECONCILIATION_EXHAUSTED']}}]},
+   ]},
+   {OR:[{reconcileUntil:{lte:now}},{attempts:{gte:maximumAttempts}}]},
+  ],
+ } satisfies Prisma.ChapaCheckoutWhereInput;
  const rows=await client.chapaCheckout.findMany({
   where:{...scope,creditJournalId:null,nextCheckAt:{lte:now},
    AND:[

@@ -58,9 +58,12 @@ export function startChapaOriginalPolling(read:(signal:AbortSignal)=>Promise<Cha
    // even when the reconnect already started the fresh read.
    if(now-lastWalletReturnAt>=750){lastWalletReturnAt=now;options.onWalletReturn?.(now)}
   }
-  if(hiddenAt===null&&now-lastWakeAt<750&&!wasAway)return;
+  // A suspended browser may deliver the online event before the timer that
+  // would mark this read budget paused. Renew it on that same wake.
+  const restart=paused||hiddenAt===null&&(reads>=maximum||now>=deadline);
+  if(!restart&&hiddenAt===null&&now-lastWakeAt<750&&!wasAway)return;
   lastWakeAt=now;clearTimeout(timer);
-  if(paused){paused=false;reads=0;deadline=now+budget;hiddenAt=null;options.onResume?.()}
+  if(restart){paused=false;reads=0;deadline=now+budget;hiddenAt=null;options.onResume?.()}
   else if(hiddenAt!==null){deadline+=Math.max(0,now-hiddenAt);hiddenAt=null;options.onResume?.()}
   // Only creation-time discovery can discard its private read. It is a GET for
   // the original key and uses the same read budget as the ordinary timer.

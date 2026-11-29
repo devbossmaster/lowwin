@@ -166,15 +166,26 @@ describe('shared bid and deposit status surface',()=>{
    expect(html).not.toContain('one-time-code');
   }
  });
- it('offers an original-request retry only while dispatch is unresolved',()=>{
+ it('keeps the Direct waiting screen active through a lost reply and reconnect',()=>{
   const intent={key:'00000000-0000-4000-8000-000000000001',purpose:'TOP_UP' as const,amount:'35.00',paymentMethod:'telebirr',phone:'251911000000',apiVersion:'v2' as const,kind:'direct' as const,flow:'DIRECT' as const};
   const interrupted={...base,order:null,directAttempt:intent,error:'Interrupted',errorCode:'UNAVAILABLE'};
-  expect(render('TOP_UP',interrupted)).toContain('>Try again</button>');
-  expect(render('TOP_UP',{...interrupted,order})).not.toContain('>Try again</button>');
+  const directOrder={...order,apiVersion:'v2' as const,flowVersion:5};
+  clock.now=started+400000;
+  for(const payment of [
+   interrupted,
+   {...interrupted,order:directOrder,paused:true},
+   {...interrupted,order:{...directOrder,status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'}},
+  ]){
+   const html=render('TOP_UP',payment);
+   expect(html).toContain('Waiting for authorization…');
+   expect(html).not.toContain('Payment request interrupted');
+   expect(html).not.toContain('Confirming your payment');
+   expectSteadyAuthorization(html);
+  }
  });
  it('waits for a usable OTP reference before asking for a code',()=>{
   const pending={...order,apiVersion:'v2' as const,paymentMethod:'cbebirr',status:'PENDING',providerStatus:'PENDING',authType:'OTP' as const,authorizationReference:null};
-  const html=render('BID',{...base,order:pending});
+  const html=render('BID',{...base,order:pending,busy:true});
   expect(html).toContain('Sending payment request…');
   expect(html).not.toContain('Confirming your payment');
   expect(html).not.toContain('one-time-code');

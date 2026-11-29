@@ -12,6 +12,9 @@ describe('ordinary payment summaries',()=>{
  it('keeps committed money done despite stale or conflicting delivery evidence',()=>{
   expect(paymentSummaryState({completed:true,providerStatus:'FAILED',verificationState:'MISMATCH'})).toBe('done');
  });
+ it('keeps an exhausted verification under review even with an unresolved completion hint',()=>{
+  expect(paymentSummaryState({completed:false,reviewExhausted:true,completionSignalPending:true})).toBe('under_review');
+ });
  it('uses concise localized copy without suggesting an accepted bid',()=>{
   expect(paymentSummaryLabel('done')).toBe('Done');
   expect(paymentSummaryLabel('checking')).toBe('Checking payment…');
