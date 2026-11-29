@@ -114,14 +114,24 @@ describe('one owned SSE and verification observer',()=>{
   f.wake.dispatchEvent(new Event('online'));f.wake.dispatchEvent(new Event('online'));await vi.advanceTimersByTimeAsync(0);
   expect(f.verify.mock.calls).toEqual([[],['wallet-return']]);expect(f.readSnapshot).not.toHaveBeenCalled();expect(f.createSource).toHaveBeenCalledTimes(2);stop();
  });
- it('verifies normally on reconnect when the wallet return hint expired while offline',async()=>{
+ it('replaces a stale wallet-return hint with one fresh check when data actually returns',async()=>{
   vi.useFakeTimers();const f=fixture(),wallet={...currentDirect,status:'AUTH_NEEDED',authType:'USSD' as const,authorizationReference:'owned-reference'};
   f.verify.mockResolvedValue(wallet);
   const stop=startChapaObserver(id,{...f.options,initialOrder:wallet});await vi.advanceTimersByTimeAsync(0);
   f.wake.dispatchEvent(new Event('offline'));f.wake.dispatchEvent(new Event('blur'));f.wake.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(11000);expect(f.verify).toHaveBeenCalledOnce();
   f.wake.dispatchEvent(new Event('online'));await vi.advanceTimersByTimeAsync(0);
-  expect(f.verify.mock.calls).toEqual([[],[]]);expect(f.readSnapshot).not.toHaveBeenCalled();stop();
+  expect(f.verify.mock.calls).toEqual([[],['wallet-return']]);expect(f.readSnapshot).not.toHaveBeenCalled();stop();
+ });
+ it.each(['TOP_UP','BID'] as const)('verifies the owned %s on data reconnect without a focus event or streaming',async(purpose)=>{
+  vi.useFakeTimers();const f=fixture(),wallet={...currentDirect,purpose,status:'AUTH_NEEDED',authType:'USSD' as const,authorizationReference:'owned-reference'};
+  f.verify.mockResolvedValue(wallet);
+  const stop=startChapaObserver(id,{...f.options,initialOrder:wallet,createSource:null});await vi.advanceTimersByTimeAsync(0);
+  f.wake.dispatchEvent(new Event('offline'));await vi.advanceTimersByTimeAsync(12000);
+  expect(f.verify.mock.calls).toEqual([[]]);
+  f.wake.dispatchEvent(new Event('online'));f.wake.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.verify.mock.calls).toEqual([[],['wallet-return']]);expect(f.readSnapshot).not.toHaveBeenCalled();stop();
  });
  it('keeps one reconnect check queued behind a failed in-flight Direct check',async()=>{
   vi.useFakeTimers();const f=fixture();let rejectFirst!:(error:Error)=>void;

@@ -1,4 +1,4 @@
-import {Prisma,type Outbox} from '@prisma/client';
+import {Prisma,type ChapaCheckout,type Outbox} from '@prisma/client';
 import {centsToEtb,etbToCents} from '@/lib/money';
 import {ownDepositBonus} from '../wallet/deposit-bonus';
 import {demoBidAllowed} from '../auctions/bids';
@@ -26,6 +26,21 @@ function receiptContent(userId:string,kind:string,href:string,copy:AmharicNotifi
  return {userId,kind,href,...copy,...(image?{imagePath:image.imagePath,imageId:image.imageId}:{})};
 }
 
+type CreditedChapaOrder=Pick<ChapaCheckout,'userId'|'purpose'|'status'|'providerStatus'|'verificationState'|'creditJournalId'|'bidId'|'currency'|'amountCents'|'mode'|'phoneBotId'|'initialization'>;
+/** Use only a server-read checkout or the just-written row in settlement. */
+export function creditedChapaNotification(order:CreditedChapaOrder,userId:string):Content|null{
+ if(order.userId!==userId||order.currency!=='ETB'||order.amountCents<=0n||order.providerStatus!=='SUCCESS'||order.verificationState!=='VERIFIED'||!order.creditJournalId)return null;
+ const botId=process.env.TELEGRAM_BOT_TOKEN?.split(':')[0];
+ if(!botId||order.phoneBotId!==botId||order.mode!==(process.env.CHAPA_MODE??'test'))return null;
+ if(!(order.purpose==='TOP_UP'&&order.status==='CREDITED')&&!(order.purpose==='BID'&&order.status==='NEEDS_REVIEW'&&!order.bidId))return null;
+ try{
+  const bonus=ownDepositBonus(order),principal=centsToEtb(order.amountCents);
+  const copy=depositNotificationCopy({depositAmount:principal,creditedAmount:bonus?.credited?bonus.totalCredit:principal,bonusAmount:bonus?.credited?bonus.amount:undefined});
+  if(copy&&order.purpose==='BID')copy.body+='\n\nይህ ጨረታ አልተቀበለም። ክፍያው በዋሌትዎ ተቀምጧል።';
+  return receiptContent(userId,'DEPOSIT_CREDITED','/wallet',copy);
+ }catch{return null}
+}
+
 /** Re-read committed financial proof and ownership. Payloads are locators only. */
 export async function privateNotificationContent(tx:Tx,row:Pick<Outbox,'kind'|'payload'>&Partial<Pick<Outbox,'key'>>):Promise<Content|null>{
  if(!['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS','AUCTION_FEE_REFUNDED'].includes(row.kind))return null;
@@ -40,15 +55,7 @@ export async function privateNotificationContent(tx:Tx,row:Pick<Outbox,'kind'|'p
   const checkoutId=text(payload.checkoutId),intentId=text(payload.intentId);
   if(checkoutId){
    const order=await tx.chapaCheckout.findUnique({where:{id:checkoutId},select:{id:true,userId:true,purpose:true,status:true,providerStatus:true,verificationState:true,creditJournalId:true,bidId:true,currency:true,amountCents:true,mode:true,phoneBotId:true,initialization:true}});
-   if(!order||order.userId!==userId||order.currency!=='ETB'||order.amountCents<=0n||order.providerStatus!=='SUCCESS'||order.verificationState!=='VERIFIED'||!order.creditJournalId)return null;
-   const botId=process.env.TELEGRAM_BOT_TOKEN?.split(':')[0];
-   if(!botId||order.phoneBotId!==botId||order.mode!==(process.env.CHAPA_MODE??'test'))return null;
-   if(!(order.purpose==='TOP_UP'&&order.status==='CREDITED')&&!(order.purpose==='BID'&&order.status==='NEEDS_REVIEW'&&!order.bidId))return null;
-   try{
-    const bonus=ownDepositBonus(order),principal=centsToEtb(order.amountCents),copy=depositNotificationCopy({depositAmount:principal,creditedAmount:bonus?.credited?bonus.totalCredit:principal,bonusAmount:bonus?.credited?bonus.amount:undefined});
-    if(copy&&order.purpose==='BID')copy.body+='\n\nይህ ጨረታ አልተቀበለም። ክፍያው በዋሌትዎ ተቀምጧል።';
-    return receiptContent(userId,row.kind,'/wallet',copy);
-   }catch{return null}
+   return order?creditedChapaNotification(order,userId):null;
   }
   if(!intentId)return null;
   const intent=await tx.topUpIntent.findUnique({where:{id:intentId},select:{userId:true,status:true,points:true,expectedCents:true,journalId:true}});

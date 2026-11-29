@@ -1,4 +1,5 @@
 import {materializeAlert} from '../notifications/service';
+import {creditedChapaNotification} from '../notifications/private-content';
 import {walletBidsEnabled} from '../wallet/policy';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {Prisma,type ChapaCheckout,type PrismaClient} from '@prisma/client';
@@ -383,10 +384,10 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  const earlyTelebirrCheck=!eventCheck&&telebirrAuthorization&&snapshot.attempts<lastEarlyTelebirrVerificationAttempt&&now-snapshot.createdAt.getTime()<telebirrEarlyVerificationWindowMs;
  // Only a matched private pending response writes this due time relative
  // to its private check. A normal retry must actually read private status.
- const shortTelebirrFollowUp=!eventCheck&&telebirrAuthorization&&snapshot.verificationState==='VERIFIED'&&
+ const shortAuthorizationFollowUp=!eventCheck&&openDirectAuthorization&&snapshot.verificationState==='VERIFIED'&&
   ['PENDING','AUTH_NEEDED'].includes(snapshot.providerStatus??'')&&!!snapshot.lastPrivateCheckAt&&
   snapshot.nextCheckAt.getTime()===snapshot.lastPrivateCheckAt.getTime()+STATUS_REFRESH_MS;
- const privateFirst=returnedFromWallet||earlyTelebirrCheck||shortTelebirrFollowUp;
+ const privateFirst=returnedFromWallet||earlyTelebirrCheck||shortAuthorizationFollowUp;
  if(snapshot.leaseUntil&&snapshot.leaseUntil.getTime()>now||snapshot.verificationRetryAfter&&snapshot.verificationRetryAfter.getTime()>now||!eventCheck&&waitingForPoll&&!earlyReturn)return ownChapaCheckout(snapshot);
  let verificationLease=after(CHAPA_VERIFICATION_LEASE_MS);const handledSignal=snapshot.verificationSignalVersion??0;
  const claimWhere=():Prisma.ChapaCheckoutWhereInput=>{
@@ -529,7 +530,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   const waiting=proof.status==='PENDING'||proof.status==='AUTH_NEEDED';
   const completionPending=!!order.verificationCompletionStatus&&(deferred||waiting);
   const stillOpen=waiting&&order.expiresAt.getTime()>Date.now();
-  const fastTelebirrFollowUp=stillOpen&&telebirrAuthorization&&
+  const fastAuthorizationFollowUp=stillOpen&&
    (returnedFromWallet||earlyTelebirrCheck&&order.attempts<lastEarlyTelebirrVerificationAttempt);
   // A signed SUCCESS can precede the private replica. Give its first pending
   // lookup one short follow-up; the outstanding signal keeps it private-only
@@ -537,7 +538,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   const fastCompletionFollowUp=stillOpen&&newSuccessWebhook&&order.verificationCompletionStatus==='SUCCESS';
   const authorizationFlow=order.chargeType==='DIRECT'||isV2InlineCheckout(order)&&order.chargeType==='INLINE';
   const delay=waiting||completionPending?chapaPendingVerificationDelay(order,authorizationFlow):300000;
-  const nextCheckAt=deferred?new Date():(fastTelebirrFollowUp||fastCompletionFollowUp)?new Date(privateCheckedAt.getTime()+STATUS_REFRESH_MS):after(delay);
+  const nextCheckAt=deferred?new Date():(fastAuthorizationFollowUp||fastCompletionFollowUp)?new Date(privateCheckedAt.getTime()+STATUS_REFRESH_MS):after(delay);
   const authorizationReason=deferred?publicChapaAuthorizationReason(order)?order.reason:null:authorizationFeedback?chapaAuthorizationFeedbackReason(authorizationFeedback):publicChapaAuthorizationReason(order)?order.reason:null;
   const providerReason=proof.reasonCode??webhookFeedback.reasonCode;
   if(waiting&&order.reason==='RECONCILIATION_EXHAUSTED')return {deferred,deferredSuccess:false,data:{...verifiedFields(order,completionPending),status:'NEEDS_REVIEW',reason:order.reason,nextCheckAt}};
@@ -610,7 +611,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   const updated=await tx.chapaCheckout.update({where:{id},data:{...verifiedFields(order),creditJournalId,status:receipt?'BID_ACCEPTED':order.purpose==='TOP_UP'?'CREDITED':'NEEDS_REVIEW',reason,...(receipt?{bidId:receipt.bid.id,receipt:json(receipt)}:{})}});
   if(!receipt){
    const alert=await tx.outbox.create({data:{key:`chapa:${id}:credited`,kind:'DEPOSIT_CREDITED',payload:{checkoutId:id,recipientUserId:order.userId}}});
-   await materializeAlert(tx,alert);
+   await materializeAlert(tx,alert,creditedChapaNotification(updated,order.userId));
   }
   return ownChapaCheckout(updated);
  },PAYMENT_TRANSACTION_OPTIONS)));

@@ -72,7 +72,7 @@ test('missing EventSource keeps automatic owned polling recovery without another
  }finally{await f.cleanup()}
 });
 
-test('wallet return prioritizes one owned verification after the current request',async({page})=>{
+for(const wake of ['wallet return','data reconnect'] as const)test(`${wake} prioritizes one owned verification after the current request`,async({page})=>{
  const f=await inlineFixture(page);
  const checks:Array<{id:string;hint:string|null}>=[];
  let releaseOld!:()=>void,releaseReturn!:()=>void;
@@ -99,11 +99,19 @@ test('wallet return prioritizes one owned verification after the current request
   await expectSharedAuthorization(dialog);
   const id=f.order().id;
   await expect.poll(()=>checks).toEqual([{id,hint:null}]);
-  await page.evaluate(()=>{
-   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
-   document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await wakePayment(page);
+  if(wake==='data reconnect'){
+   await page.evaluate(()=>{
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+   });
+  }else{
+   await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+   });
+   await wakePayment(page);
+  }
   expect(checks).toEqual([{id,hint:null}]);
   await expect(resultClose(dialog)).toHaveCount(0);
   releaseOld();

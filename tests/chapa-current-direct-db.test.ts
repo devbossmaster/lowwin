@@ -37,14 +37,14 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  },60000);
  afterAll(async()=>{await db?.$disconnect();const shared=await import('../src/lib/db');await shared.db.$disconnect()});
  const balance=async(userId:string)=>(await db.ledgerAccount.findUnique({where:{name:`user:${userId}:available`}}))?.balance.toString()??'0';
- async function fixture(purpose:'TOP_UP'|'BID'='TOP_UP',endDelayMs=3600000){
+ async function fixture(purpose:'TOP_UP'|'BID'='TOP_UP',endDelayMs=3600000,paymentMethod:'telebirr'|'mpesa'='telebirr'){
   const user=(await verifiedReferralUser(db)).id,auction=purpose==='BID'?await realReferralAuction(db,20,endDelayMs):null,quote=auction?await quoteBidBatch(db,user,{key:randomUUID(),auctionSlug:auction.slug!,numbers:['2','4'],feeVersion:1}):null;
-  const command={key:randomUUID(),purpose,flow:'DIRECT',paymentMethod:'telebirr',phone:'0911652904',...(quote?{batchId:quote.id,quoteHash:quote.quoteHash}:{amount:'40.00'})};
+  const command={key:randomUUID(),purpose,flow:'DIRECT',paymentMethod,phone:paymentMethod==='mpesa'?'0711335596':'0911652904',...(quote?{batchId:quote.id,quoteHash:quote.quoteHash}:{amount:'40.00'})};
   let id='',merchant='',status='PENDING',validationStatus='PENDING',authType='USSD',initializationStatus='PENDING',capable=true,patch:Record<string,unknown>={},initializationDates:Record<string,string>={};const reference='CH'+randomUUID();
-  const proof=()=>({status:'success',data:{merchant_reference:merchant,chapa_reference:reference,amount:4000,currency:'ETB',status,mode:'test',payment_method:'telebirr',meta:{checkout_id:id},...patch}});
+  const proof=()=>({status:'success',data:{merchant_reference:merchant,chapa_reference:reference,amount:4000,currency:'ETB',status,mode:'test',payment_method:paymentMethod,meta:{checkout_id:id},...patch}});
   const direct=vi.fn(async(request:ChapaDirectCreate)=>{merchant=request.merchantReference;const row=await db.chapaCheckout.findUniqueOrThrow({where:{merchantReference:merchant}});id=row.id;expect(request.metadata).toEqual({checkout_id:id});expect(row.flowVersion).toBe(5);return {status:'success',data:{auth_type:authType,chapa_reference:reference,payment_status:initializationStatus,request_id:'req_'+randomUUID(),expires_at:new Date(Date.now()+300000).toISOString(),...initializationDates}}});
   const lookup=vi.fn(async()=>proof()),validate=vi.fn(async(_input:{reference:string;paymentMethod:string;otp?:string})=>({...proof(),data:{...proof().data,status:validationStatus}}));
-  const transport:ChapaTransport={direct,lookup,validate,create:vi.fn(async()=>{throw Error('Hosted creation is forbidden')}),methods:vi.fn(async()=>({status:'success',data:[{name:'Telebirr',slug:'telebirr',can_process_payments:true,can_process_direct_charge:capable,supported_currencies:{ETB:{default_min:100,default_max:4320000,countries:{ET:{is_enabled:true}}}}}]}))};
+  const transport:ChapaTransport={direct,lookup,validate,create:vi.fn(async()=>{throw Error('Hosted creation is forbidden')}),methods:vi.fn(async()=>({status:'success',data:[{name:paymentMethod,slug:paymentMethod,can_process_payments:true,can_process_direct_charge:capable,supported_currencies:{ETB:{default_min:100,default_max:4320000,countries:{ET:{is_enabled:true}}}}}]}))};
   const due=()=>db.chapaCheckout.update({where:{id},data:{nextCheckAt:new Date(0),verificationRetryAfter:null}});
   return {user,auction,quote,command,transport,direct,lookup,validate,id:()=>id,proof,start:(change:Record<string,unknown>={})=>createCurrentDirectCheckout(db,user,{...command,...change},undefined,transport),due,verify:async()=>{await due();return verifyChapaCheckout(db,id,user,undefined,transport)},setStatus:(value:string)=>{status=value},setValidation:(value:string)=>{validationStatus=value},setAuth:(value:string)=>{authType=value},setInitializationStatus:(value:string)=>{initializationStatus=value},setInitializationDates:(value:Record<string,string>)=>{initializationDates=value},setCapable:(value:boolean)=>{capable=value},alter:(value:Record<string,unknown>)=>{patch=value}};
  }
@@ -482,8 +482,8 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   await expect(f.verify()).resolves.toMatchObject({status:'PENDING'});
   expect(f.validate).toHaveBeenCalledTimes(4);expect(f.lookup).toHaveBeenCalledTimes(3);
  });
- it.each(['PENDING','SUCCESS'] as const)('checks private %s on one short ordinary retry after a later owned Telebirr wallet return',async(status)=>{
-  const f=await fixture(),{order}=await f.start();
+ it.each([['telebirr','PENDING'],['telebirr','SUCCESS'],['mpesa','PENDING'],['mpesa','SUCCESS']] as const)('uses a single short retry on %s when private verification reports %s',async(paymentMethod,status)=>{
+  const f=await fixture('TOP_UP',undefined,paymentMethod),{order}=await f.start();
   await db.chapaCheckout.update({where:{id:order.id},data:{attempts:10,nextCheckAt:new Date(Date.now()+30000)}});
   const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({status:'PENDING',verificationState:'VERIFIED',pollAfterMs:2000});
@@ -499,6 +499,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const next=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
   if(status==='PENDING')expect(next.nextCheckAt.getTime()-next.updatedAt.getTime()).toBeGreaterThanOrEqual(4750);
   expect(await balance(f.user)).toBe(status==='SUCCESS'?'40':'0');
+  expect(await db.notificationInbox.count({where:{key:`chapa:${order.id}:credited`,userId:f.user}})).toBe(status==='SUCCESS'?1:0);
  });
  it.each(['PENDING','CANCELLED'] as const)('commits private Direct5 %s while a separate writer holds the auction and wallet locks',async(status)=>{
   const f=await fixture('BID'),{order}=await f.start();f.setStatus(status);

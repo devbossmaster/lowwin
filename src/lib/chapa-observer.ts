@@ -249,7 +249,12 @@ export function startChapaObserver(id:string,options:Options){
   offline=false;
   if(restored){
    reconnectWanted=true;
-   if(Date.now()-lastWalletReturnAt>=walletReturnLifetimeMs)walletReturnWanted=false;
+   const now=Date.now();
+   if(now-lastWalletReturnAt>=walletReturnLifetimeMs)walletReturnWanted=false;
+   // USSD can suspend data without Telegram reporting blur or activation.
+   // An offline-to-online transition can request one owned check in that case.
+   // The server still enforces the authorization window, lease and quota.
+   if(!walletReturnWanted)rememberWalletReturn(now);
   }
   onWake(false,false,restored);
  };
