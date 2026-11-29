@@ -9,17 +9,13 @@
 .intro{margin:0 0 20px;color:var(--brand-muted);font-size:14px}.walletNote{display:flex;align-items:flex-start;gap:7px;margin:16px 0 0;color:var(--brand-muted);font-size:12px;line-height:1.6}.walletNote>svg{flex:none;margin-top:2px}
 .amountLabel{display:block;margin:0 0 8px;color:var(--brand-muted);font-size:12px}
 .amountField{display:flex;align-items:center;gap:8px;min-height:60px;padding:0 16px;border:1px solid var(--brand-line);border-radius:16px;background:#fff}
-.amountField:focus-within,.phoneField:focus-within{border-color:var(--brand-primary);box-shadow:0 0 0 3px var(--brand-soft)}
+.amountField:focus-within{border-color:var(--brand-primary);box-shadow:0 0 0 3px var(--brand-soft)}
 .amountField>input{min-width:0;width:100%;height:58px;padding:0;border:0;background:none;color:var(--brand-ink);outline:0;font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;caret-color:var(--brand-primary)}
 .amountField>input::placeholder{color:var(--brand-muted);opacity:1}.amountField>input:focus-visible{outline:0}.amountField>span{flex:none;color:var(--brand-muted);font-size:13px;font-weight:600}
 .presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0 20px}
 .presets button{min-width:0;min-height:44px;padding:9px 7px;border:1px solid var(--brand-line);border-radius:12px;background:#fff;color:var(--brand-ink);font-size:12px;font-weight:650;line-height:1.4;cursor:pointer;font-variant-numeric:tabular-nums}
 .presets button span{font-size:10px;font-weight:500}.presets button[aria-pressed=true]{border-color:var(--brand-primary);background:var(--brand-soft);color:var(--brand-primary)}.presets button:disabled{cursor:not-allowed;opacity:.6}
-.phone{margin:0}.phone>label{display:block;margin:0 0 7px;color:var(--brand-muted);font-size:12px}
-.phoneField{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 13px;border:1px solid var(--brand-line);border-radius:14px;background:#fff}
-.phoneField>span{flex:none;color:var(--brand-muted);padding-right:10px;border-right:1px solid var(--brand-line);font-size:13px}
-.phoneField input{width:100%;min-width:0;min-height:50px;padding:0;border:0;background:none;color:var(--brand-ink);font-size:16px;font-weight:500;outline:0;caret-color:var(--brand-primary);font-variant-numeric:tabular-nums}
-.form .amountField input:focus-visible,.form .phoneField input:focus-visible{outline:0;box-shadow:none}
+.form .amountField input:focus-visible{outline:0;box-shadow:none}
 .hint,.error{margin:8px 0 0;color:var(--brand-muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}.error{color:var(--mini-error,#a03928)}
 .hint button,.error button{min-height:36px;border:0;padding:2px;background:none;color:var(--brand-primary);font:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .actions{display:grid;gap:9px}.secondary{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:52px;padding:13px 16px;border:0;border-radius:16px;font-size:14px;font-weight:700;line-height:1.5;cursor:pointer}.pay{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;padding:12px 24px;border:0;border-radius:24px;font-size:15px;font-weight:600;line-height:1.5;cursor:pointer;background:var(--action-primary, #2563eb);color:var(--action-ink, #fff);--surface-ink:var(--action-ink, #fff)}

@@ -8,7 +8,7 @@ import {usePrivateQuery} from './private-query';
 import {useTelegram} from './telegram-provider';
 import {useChapaPayment} from './chapa-payment';
 import {WalletTopUpProgress} from './wallet-top-up-progress';
-import {ReferencePaymentMethods} from './reference-payment-methods';
+import {ReferencePaymentMethods,ReferencePaymentPhone} from './reference-payment-methods';
 import {centsToEtb,etbToCents,formatEtb} from '@/lib/money';
 import {normalizePaymentPhone} from '@/lib/bid-batch-client';
 import {paymentPhoneProblem,paymentPhoneProblemMessage} from '@/lib/payment-phone';
@@ -141,7 +141,7 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
    <dl className={reference.summary}><div><dt>{text('Deposit','የሚገባ ገንዘብ')}</dt><dd>{formatEtb(total)}</dd></div>{bonus.active&&<><div data-deposit-bonus-preview><dt>{text('Bidding bonus','የጨረታ ጉርሻ')}</dt><dd>+{formatEtb(bonus.bonusAmount)}</dd></div><div className={reference.total}><dt>{text('Total after credit','ከገባ በኋላ ጠቅላላ')}</dt><dd>{formatEtb(bonus.totalCredit)}</dd></div></>}</dl>
    {bonus.active&&etbToCents(bonus.bonusAmount)>0n&&<p className={reference.bonusNote}>{text(`Bonus is valid for ${policy!.validityDays} days after verified credit.`,`ጉርሻው ክፍያው ከተረጋገጠ በኋላ ለ ${policy!.validityDays} ቀናት ይቆያል።`)}</p>}
    <ReferencePaymentMethods name={`${id}-method`} method={method||null} onChange={value=>{setMethod(value);reportError('')}} available={methodsFor(settings).map(item=>item.slug)} allowed={allowed} disabled={busy}>
-    <div className={reference.phone} data-payment-phone><label htmlFor={`${id}-phone`}>{text('Payment phone number','የክፍያ ስልክ ቁጥር')}</label><div className={reference.phoneField}><span aria-hidden="true">+251</span><input id={`${id}-phone`} type="tel" inputMode="tel" autoComplete="off" maxLength={18} value={phone} disabled={busy} onChange={event=>{setPhone(normalizePaymentPhone(event.target.value)?.slice(3)??event.target.value);reportError('')}} aria-invalid={!!phone&&!!phoneProblem||undefined} aria-describedby={`${id}-phone-help`}/></div><p className={reference.hint} id={`${id}-phone-help`}>{text('Use the number registered with your provider.','በክፍያ አቅራቢዎ የተመዘገበውን ቁጥር ይጠቀሙ።')}</p></div>
+    <ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onChange={value=>{setPhone(value);reportError('')}}/>
    </ReferencePaymentMethods>
   </>}
   {stage==='payment'&&!methods.fetching&&(methods.error&&!methodsFor(settings).length||settings&&!methodsFor(settings).length)&&<p className={reference.error} role="status">{text('Top-up methods could not be loaded.','የመሙያ መንገዶችን መጫን አልተቻለም።')} <button type="button" onClick={()=>{reportError('');methods.reload()}}>{text('Retry','እንደገና')}</button></p>}

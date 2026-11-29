@@ -11,6 +11,25 @@ export const referencePaymentProviders=[
 ] as const;
 type Props={name:string;method:string|null;onChange:(method:string)=>void;allowed:(method:string)=>boolean;available?:readonly string[];disabled?:boolean;wallet?:{enabled:boolean;balance?:string|null};children?:ReactNode};
 
+type PhoneProps={
+ id:string;method:string|null;value:string;onChange:(value:string)=>void;
+ disabled?:boolean;invalid?:boolean;
+};
+
+export function ReferencePaymentPhone({id,method,value,onChange,disabled,invalid}:PhoneProps){
+ const {language}=useMiniLocale(),am=language==='am';
+ const placeholder=method==='mpesa'?'07XX XXX XXX':method==='telebirr'?'09XX XXX XXX':am?'09XX ወይም 07XX':'09XX or 07XX';
+ return <div className={styles.phone} data-payment-phone>
+  <label htmlFor={id}>{am?'የክፍያ ስልክ ቁጥር':'Payment phone number'}</label>
+  <div className={styles.phoneField}>
+   <input id={id} type="tel" inputMode="tel" autoComplete="off" maxLength={18}
+    value={value} placeholder={placeholder} disabled={disabled} onChange={event=>onChange(event.target.value)}
+    aria-invalid={invalid||undefined} aria-describedby={`${id}-help`}/>
+  </div>
+  <p id={`${id}-help`}>{am?'በክፍያ አቅራቢዎ የተመዘገበውን ቁጥር ይጠቀሙ።':'Use the number registered with your provider.'}</p>
+ </div>;
+}
+
 /** Shared presentation only. A selection never initializes a payment. */
 export function ReferencePaymentMethods({name,method,onChange,allowed,available,disabled=false,wallet,children}:Props){
  const {language}=useMiniLocale(),am=language==='am';

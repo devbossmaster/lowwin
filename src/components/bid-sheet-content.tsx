@@ -36,7 +36,7 @@ import {publishWalletBidReceipt} from './wallet-bid-cache';
 import {auctionDetailUrl,isNewerAuction} from './auction-query';
 import styles from './bid-payment-sheet.module.css';
 import reference from './reference-bid-checkout.module.css';
-import {ReferencePaymentMethods,referencePaymentProviders as providers} from './reference-payment-methods';
+import {ReferencePaymentMethods,ReferencePaymentPhone,referencePaymentProviders as providers} from './reference-payment-methods';
 import {CatalogImage} from './catalog-image';
 const WalletTopUp=dynamic(()=>import('./wallet-top-up'),{ssr:false});
 type Method='wallet'|typeof providers[number]['slug'];
@@ -67,7 +67,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  useEffect(()=>{if(!restoredReview.current&&initialDraft?.numbers.length){restoredReview.current=true;flow.openPayment()}},[initialDraft,flow.openPayment]);
  const [input,setInput]=useState(''),[numbers,setNumbers]=useState<string[]>(initialDraft?.numbers??fundingDraft?.numbers??[]),[editing,setEditing]=useState<number|null>(null);
  const [numberMode,setNumberMode]=useState<'individual'|'range'>('individual'),[rangeFrom,setRangeFrom]=useState(''),[rangeTo,setRangeTo]=useState(''),[rangeStep,setRangeStep]=useState<string|null>(null);
- const [method,setMethod]=useState<Method|null>(restoredMethod&&['wallet','telebirr','mpesa','cbebirr'].includes(restoredMethod)?restoredMethod as Method:null),[phone,setPhone]=useState(normalizePaymentPhone(restoredPhone)?.slice(3)??'');
+ const [method,setMethod]=useState<Method|null>(restoredMethod&&['wallet','telebirr','mpesa','cbebirr'].includes(restoredMethod)?restoredMethod as Method:null),[phone,setPhone]=useState(restoredPhone);
  const [quote,setQuote]=useState<BidBatchQuote|null>(initialChapaId?walletRecovery??originalQuote:null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [receipt,setReceipt]=useState<BidBatchReceipt|null>(null),[walletRetry,setWalletRetry]=useState(!!walletRecovery||!!savedWalletCommand),[quoteRetry,setQuoteRetry]=useState(0);
  const [walletCommand,setWalletCommand]=useState<WalletBidCommand|null>(savedWalletCommand),[walletObserving,setWalletObserving]=useState(false),[showProgress,setShowProgress]=useState(!!initialChapaId),showProgressRef=useRef(showProgress);showProgressRef.current=showProgress;
@@ -353,7 +353,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    </section>
    {fundingNotice&&<p className={reference.notice} role="status" data-bid-funding-notice>{fundingNotice}</p>}
    <ReferencePaymentMethods name={`${id}-method`} method={method} onChange={value=>{setMethod(value as Method);reportError('')}} available={enabledMethods.map(item=>item.slug)} allowed={methodAvailable} disabled={frozen} wallet={{enabled:walletEnabled&&(walletAvailable!==null||zero),balance:walletAvailable}}>
-    {method!=='wallet'&&!zero&&<div className={reference.phone} data-payment-phone><label htmlFor={`${id}-phone`}>{text('Payment phone number','የክፍያ ስልክ ቁጥር')}</label><div className={reference.phoneField}><span aria-hidden="true">+251</span><input id={`${id}-phone`} type="tel" inputMode="tel" autoComplete="off" maxLength={18} value={phone} disabled={busy} onChange={event=>{setPhone(normalizePaymentPhone(event.target.value)?.slice(3)??event.target.value);reportError('')}} aria-invalid={!!phone&&!!phoneProblem||undefined} aria-describedby={`${id}-phone-note`}/></div><p id={`${id}-phone-note`} className={reference.inputHint}>{text('Use the number registered with your provider.','በክፍያ አቅራቢዎ የተመዘገበውን ቁጥር ይጠቀሙ።')}</p></div>}
+    {method!=='wallet'&&!zero&&<ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onChange={value=>{setPhone(value);reportError('')}}/>}
    </ReferencePaymentMethods>
    {method==='wallet'&&<div className={reference.balanceNote}><Wallet size={15} aria-hidden="true"/><p>{text('Pay from your LowWin balance.','ከLowWin ቀሪ ሂሳብዎ ይክፈሉ።')}</p><button type="button" onClick={openTopUp}>{text('Add funds','ገንዘብ ያስገቡ')}</button></div>}
    {method==='wallet'&&insufficient&&!zero&&<p className={reference.error} role="status" data-wallet-insufficient>{text(`${formatEtb(total)} is required. Add funds or choose another method.`,`${formatEtb(total)} ያስፈልጋል። ገንዘብ ያስገቡ ወይም ሌላ መንገድ ይምረጡ።`)}</p>}
