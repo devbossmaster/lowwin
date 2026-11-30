@@ -61,17 +61,27 @@ export async function readChapaTable(client:PrismaClient,actor:Actor,f:Filters){
   const group=view==='completed'?Prisma.sql`AND c."creditJournalId" IS NOT NULL`:view==='unfinished'?Prisma.sql`AND c.status IN ('SUBMITTING','PENDING','VERIFYING','AUTH_NEEDED')`:view==='review'?Prisma.sql`AND c.status='NEEDS_REVIEW'`:view==='failed'?Prisma.sql`AND c."creditJournalId" IS NULL AND c."verificationState"='VERIFIED' AND c."providerStatus" IN ('FAILED','CANCELLED','EXPIRED','INCOMPLETE','BLOCKED','FAILED_OR_CANCELLED') AND NOT (c."verificationCompletionStatus" IS NOT NULL AND c."verificationSignalVersion">c."verificationHandledSignalVersion")`:Prisma.empty;
   // Match the reference shown to the customer without reading provider evidence.
   const chapaSearch=f.q?Prisma.sql`AND (c."merchantReference"=${f.q} OR c.id ILIKE ${'%'+f.q+'%'} OR u.id ILIKE ${'%'+f.q+'%'} OR u.name ILIKE ${'%'+f.q+'%'} OR u."telegramId" ILIKE ${'%'+f.q+'%'} OR u."telegramUsername" ILIKE ${'%'+f.q.replace(/^@/,'')+'%'} ${lookup?Prisma.sql`OR EXISTS(SELECT 1 FROM "TelegramOwnContact" t WHERE t."userId"=u.id AND t."phoneHash"=${lookup} AND t."revokedAt" IS NULL)`:Prisma.empty})`:Prisma.empty;
-  selected.push(Prisma.sql`SELECT c.id,'chapa'::text AS source,c."createdAt",c."amountCents"::numeric/100 AS amount FROM "ChapaCheckout" c JOIN "user" u ON u.id=c."userId" WHERE true ${group} ${f.status?Prisma.sql`AND c.status=${f.status}`:Prisma.empty} ${f.purpose?Prisma.sql`AND c.purpose=${f.purpose}`:Prisma.empty} ${chapaSearch}`);
+  selected.push(Prisma.sql`SELECT c.id,'chapa'::text AS source,c."auctionId",c."createdAt",c."amountCents"::numeric/100 AS amount FROM "ChapaCheckout" c JOIN "user" u ON u.id=c."userId" WHERE true ${group} ${f.status?Prisma.sql`AND c.status=${f.status}`:Prisma.empty} ${f.purpose?Prisma.sql`AND c.purpose=${f.purpose}`:Prisma.empty} ${chapaSearch}`);
  }
  if(walletVisible){
   const walletSearch=f.q?Prisma.sql`AND (b.id ILIKE ${'%'+f.q+'%'} OR u.id ILIKE ${'%'+f.q+'%'} OR u.name ILIKE ${'%'+f.q+'%'} OR u."telegramId" ILIKE ${'%'+f.q+'%'} OR u."telegramUsername" ILIKE ${'%'+f.q.replace(/^@/,'')+'%'} ${lookup?Prisma.sql`OR EXISTS(SELECT 1 FROM "TelegramOwnContact" t WHERE t."userId"=u.id AND t."phoneHash"=${lookup} AND t."revokedAt" IS NULL)`:Prisma.empty})`:Prisma.empty;
   const netFee=Prisma.sql`CASE WHEN o.result#>>'{charge,netFeePoints}' ~ '^(0|[1-9][0-9]*)([.][0-9]{1,2})?$' THEN LEAST((o.result#>>'{charge,netFeePoints}')::numeric,b."feePoints") ELSE b."feePoints" END`;
-  selected.push(Prisma.sql`SELECT b.id,'wallet'::text AS source,b."acceptedAt" AS "createdAt",${netFee} AS amount FROM "Bid" b JOIN "Auction" a ON a.id=b."auctionId" JOIN "Operation" o ON o.id=b."operationId" AND o.scope='BID' JOIN "Journal" j ON j."operationId"=o.id AND j.kind='BID_FEE' JOIN "user" u ON u.id=b."userId" WHERE NOT a."isDemo" AND a."testRunId" IS NULL ${chapaConfigured?Prisma.sql`AND NOT EXISTS(SELECT 1 FROM "ChapaCheckout" c WHERE c."userId"=b."userId" AND (c."bidId"=b.id OR c.receipt->'bids' @> jsonb_build_array(jsonb_build_object('id',b.id))))`:Prisma.empty} ${walletSearch}`);
+  selected.push(Prisma.sql`SELECT b.id,'wallet'::text AS source,b."auctionId",b."acceptedAt" AS "createdAt",${netFee} AS amount FROM "Bid" b JOIN "Auction" a ON a.id=b."auctionId" JOIN "Operation" o ON o.id=b."operationId" AND o.scope='BID' JOIN "Journal" j ON j."operationId"=o.id AND j.kind='BID_FEE' JOIN "user" u ON u.id=b."userId" WHERE NOT a."isDemo" AND a."testRunId" IS NULL ${chapaConfigured?Prisma.sql`AND NOT EXISTS(SELECT 1 FROM "ChapaCheckout" c WHERE c."userId"=b."userId" AND (c."bidId"=b.id OR c.receipt->'bids' @> jsonb_build_array(jsonb_build_object('id',b.id))))`:Prisma.empty} ${walletSearch}`);
  }
  if(!selected.length)return {...pageResult([],0,f.page,actor.now),configured:true,chapaConfigured,summary:[]};
  const combined=Prisma.join(selected,' UNION ALL '),order=f.sort==='amount'?Prisma.sql`amount DESC,"createdAt" DESC,id ASC,source ASC`:f.sort==='oldest'?Prisma.sql`"createdAt" ASC,id ASC,source ASC`:Prisma.sql`"createdAt" DESC,id ASC,source ASC`;
  const [pageRows,counts]=await Promise.all([
-  client.$queryRaw<{id:string;source:'wallet'|'chapa'}[]>(Prisma.sql`WITH payments AS (${combined}) SELECT id,source FROM payments ORDER BY ${order} LIMIT 25 OFFSET ${(f.page-1)*take}`),
+  client.$queryRaw<{id:string;source:'wallet'|'chapa';auctionTitle:string|null}[]>(Prisma.sql`
+   WITH payments AS (${combined}), page AS (
+    SELECT * FROM payments ORDER BY ${order} LIMIT ${take} OFFSET ${(f.page-1)*take}
+   )
+   SELECT page.id,page.source,(
+    SELECT COALESCE(NULLIF(BTRIM(a.presentation->>'title'),''),p.title)
+    FROM "Auction" a LEFT JOIN "Product" p ON p.id=a."productId"
+    WHERE a.id=page."auctionId"
+   ) AS "auctionTitle"
+   FROM page ORDER BY ${order}
+  `),
   client.$queryRaw<{count:number}[]>(Prisma.sql`WITH payments AS (${combined}) SELECT COUNT(*)::int AS count FROM payments`),
  ]);
  const chapaIds=pageRows.filter(row=>row.source==='chapa').map(row=>row.id),walletIds=pageRows.filter(row=>row.source==='wallet').map(row=>row.id);
@@ -87,7 +97,7 @@ export async function readChapaTable(client:PrismaClient,actor:Actor,f:Filters){
  });
  const walletItems=walletRows.map(row=>({id:row.id,source:'wallet' as const,userId:row.userId,provider:'Wallet',channel:'Wallet',status:'BID_ACCEPTED',providerStatus:null,creditApplied:true,typeLabel:'Bid payment',amount:walletBidNetFee(row.feePoints,row.operation.result),currency:'ETB',createdAt:row.acceptedAt,journalId:actor.role==='SUPPORT'?null:row.operation.journal!.id,reason:null,review:'NONE',reference:'',bidId:row.id,auctionId:row.auctionId,purpose:'BID',mode:'live',user:contact(row.user)}));
  const byId=new Map([...chapaItems,...walletItems].map(row=>[`${row.source}:${row.id}`,row]));
- const items=pageRows.flatMap(row=>{const item=byId.get(`${row.source}:${row.id}`);return item?[item]:[]});
+ const items=pageRows.flatMap(row=>{const item=byId.get(`${row.source}:${row.id}`);return item?[{...item,auctionTitle:item.purpose==='BID'?row.auctionTitle:null}]:[]});
  await audit(client,actor,'MASTER_CHAPA_TABLE_READ',items.length);
  return {...pageResult(items,counts[0].count,f.page,actor.now),configured:true,chapaConfigured,summary:[]};
 }

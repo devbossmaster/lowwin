@@ -15,7 +15,7 @@ export function AdminPaymentStatus({evidence}:{evidence:PaymentSummaryEvidence&{
 
 export function AdminPaymentSkeleton({table=false}:{table?:boolean}){
  return <div className={table?'admin-table-wrap master-table':styles.details} role="status" aria-label={table?'Loading payments':'Loading payment details'} data-admin-payment-skeleton>
-  {table?<table aria-hidden="true"><tbody>{Array.from({length:5},(_,row)=><tr key={row}>{Array.from({length:8},(_,cell)=><td key={cell}><div className={`skeleton ${styles.line}`}/></td>)}</tr>)}</tbody></table>
+  {table?<table aria-hidden="true"><tbody>{Array.from({length:5},(_,row)=><tr key={row}>{Array.from({length:9},(_,cell)=><td key={cell}><div className={`skeleton ${styles.line}`}/></td>)}</tr>)}</tbody></table>
    :<div aria-hidden="true">{Array.from({length:5},(_,index)=><div className={`skeleton ${styles.line}`} key={index}/>)}</div>}
  </div>;
 }

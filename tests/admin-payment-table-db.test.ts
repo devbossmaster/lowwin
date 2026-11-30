@@ -33,14 +33,14 @@ describe.skipIf(!database)('combined admin payments on isolated PostgreSQL',()=>
   async function chapa(purpose:'BID'|'TOP_UP',status='SUCCESS'){
    let initialized:ChapaCreate|undefined;const reference='CH'+randomUUID().replaceAll('-','');
    const transport:ChapaTransport={create:vi.fn(async input=>{initialized=input;return {status:'success',data:{checkout_url:'https://checkout.chapa.global/'+reference}}}),lookup:vi.fn(async()=>({status:'success',data:{status,merchant_reference:initialized!.merchantReference,chapa_reference:reference,amount:Number(initialized!.amountCents),currency:'ETB',mode:'test',payment_method:'telebirr',processor_reference:'SYNTHETIC-'+reference}})),methods:vi.fn()};
-   const input=purpose==='BID'?{key:randomUUID(),purpose,auctionSlug:auction.slug!,amount:'30.01',feeVersion:1}:{key:randomUUID(),purpose,amount:'100'};
+   const input=purpose==='BID'?{key:randomUUID(),purpose,auctionSlug:auction.slug!,amount:status==='FAILED'?'30.02':'30.01',feeVersion:1}:{key:randomUUID(),purpose,amount:'100'};
    const order=await createChapaCheckout(db,userId,input,undefined,transport);
    if(status==='PENDING')return order;
    await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:new Date(0)}});
    return verifyChapaCheckout(db,order.id,userId,undefined,transport);
   }
   const paidBid=await chapa('BID');chapaBidId=(await db.chapaCheckout.findUniqueOrThrow({where:{id:paidBid.id},select:{bidId:true}})).bidId!;
-  await chapa('TOP_UP');await chapa('TOP_UP','PENDING');failedPaymentId=(await chapa('TOP_UP','FAILED')).id;
+  await chapa('TOP_UP');await chapa('TOP_UP','PENDING');failedPaymentId=(await chapa('BID','FAILED')).id;
  },60000);
  afterAll(async()=>{await db?.$disconnect();const shared=await import('../src/lib/db');await shared.db.$disconnect()});
  it('globally paginates wallet fees and Chapa payments without duplicating a Chapa-funded bid',async()=>{
@@ -50,12 +50,22 @@ describe.skipIf(!database)('combined admin payments on isolated PostgreSQL',()=>
   expect(rows.filter(row=>row.source==='wallet')).toHaveLength(27);expect(rows.filter(row=>row.source==='chapa')).toHaveLength(2);
   expect(rows.filter(row=>row.bidId===chapaBidId)).toHaveLength(1);expect(rows.find(row=>row.id===walletBidId)?.amount).toBe('50');
   expect(rows.find(row=>row.id===couponBidId)?.amount).toBe('45');
+  expect(rows.find(row=>row.id===walletBidId)?.auctionTitle).toBe('DEMO referral fee fixture');
+  expect(rows.find(row=>row.bidId===chapaBidId)?.auctionTitle).toBe('DEMO referral fee fixture');
+  expect(rows.find(row=>row.purpose==='TOP_UP')?.auctionTitle).toBeNull();
   expect(rows.every((row,index)=>index===0||rows[index-1].createdAt>=row.createdAt)).toBe(true);
  });
  it('applies purpose and outcome filters across the combined source before counting',async()=>{
   expect((await readChapaTable(db,actor,{...base,purpose:'BID'})).total).toBe(28);
   expect((await readChapaTable(db,actor,{...base,purpose:'TOP_UP'})).total).toBe(1);
-  for(const view of ['unfinished','failed'] as const){const result=await readChapaTable(db,actor,{...base,view});expect(result.total).toBe(1);expect(result.items[0].source).toBe('chapa')}
+  const [unfinished,failed]=await Promise.all([
+   readChapaTable(db,actor,{...base,view:'unfinished'}),
+   readChapaTable(db,actor,{...base,view:'failed'}),
+  ]);
+  expect(unfinished.total).toBe(1);
+  expect(unfinished.items[0]).toMatchObject({source:'chapa',auctionTitle:null});
+  expect(failed.total).toBe(1);
+  expect(failed.items[0]).toMatchObject({id:failedPaymentId,source:'chapa',auctionTitle:'DEMO referral fee fixture'});
   expect((await readChapaTable(db,actor,{...base,view:'all'})).total).toBe(31);
  });
  it('sorts gross-independent net amounts correctly and keeps Support journal references private',async()=>{
