@@ -51,6 +51,28 @@ describe('direct method capability cache',()=>{
   renewal.resolve(response(method('mpesa',500)));
   expect((await payment).map(value=>value.slug)).toEqual(['mpesa']);
  });
+ it('renews a used catalog before Pay crosses its expiry, then stops refreshing while idle',async()=>{
+  setup();const methods=vi.fn().mockResolvedValueOnce(response(method('telebirr'))).mockResolvedValue(response(method('mpesa',500)));
+  const catalog=createDirectMethodCatalog({create:vi.fn(),lookup:vi.fn(),methods},{keepWarm:true});
+  await catalog.get();
+  await vi.advanceTimersByTimeAsync(239999);expect(methods).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(60002);
+  expect(methods).toHaveBeenCalledTimes(2);
+  expect(catalog.peek('mpesa')?.minimumCents).toBe('500');
+  expect(catalog.peek('telebirr')).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(599999);
+  expect(methods).toHaveBeenCalledTimes(3);
+ });
+ it('expires the catalog at the original deadline if background renewals fail',async()=>{
+  setup();const methods=vi.fn().mockResolvedValueOnce(response(method('telebirr'))).mockRejectedValue(Error('provider unavailable'));
+  const catalog=createDirectMethodCatalog({create:vi.fn(),lookup:vi.fn(),methods},{keepWarm:true});
+  await catalog.get();
+  await vi.advanceTimersByTimeAsync(299999);
+  expect(catalog.peek('telebirr')).toBeDefined();
+  await vi.advanceTimersByTimeAsync(2);
+  expect(catalog.peek('telebirr')).toBeUndefined();
+  await expect(catalog.get()).rejects.toThrow('provider unavailable');
+ });
  it('retries a failed background refresh after a cooldown and shares the recovered read',async()=>{
   setup();
   const renewal=deferred();

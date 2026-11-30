@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import {markChapaDispatch,measureChapa,timedChapaResponse} from '../src/modules/payments/chapa-timing';
 
 describe('private checkout Server-Timing',()=>{
@@ -25,5 +25,18 @@ describe('private checkout Server-Timing',()=>{
   const timing=response.headers.get('Server-Timing')!;
   expect(timing).toMatch(/^prepare;dur=\d+\.\d, dispatch;dur=\d+\.\d, initialize;dur=\d+\.\d, persist;dur=\d+\.\d, total;dur=\d+\.\d$/);
   expect(timing.match(/dispatch;/g)).toHaveLength(1);
+ });
+ it('reports slow production dispatch with durations only',async()=>{
+  vi.stubEnv('APP_ENV','production');vi.useFakeTimers({toFake:['performance']});
+  const log=vi.spyOn(console,'info').mockImplementation(()=>{});
+  try{
+   await timedChapaResponse(async()=>{
+    await measureChapa('prepare',async()=>{vi.advanceTimersByTime(700)});
+    markChapaDispatch();
+    await measureChapa('initialize',async()=>{vi.advanceTimersByTime(2600)});
+    return Response.json({reference:'private-reference'},{status:202});
+   },'initialize');
+   expect(log).toHaveBeenCalledExactlyOnceWith('chapa_slow_request',{operation:'initialize',httpStatus:202,totalMs:3300,stagesMs:{prepare:700,dispatch:700,initialize:2600}});
+  }finally{log.mockRestore();vi.useRealTimers();vi.unstubAllEnvs()}
  });
 });

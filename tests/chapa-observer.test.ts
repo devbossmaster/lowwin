@@ -142,6 +142,22 @@ describe('one owned SSE and verification observer',()=>{
   await vi.advanceTimersByTimeAsync(0);
   expect(f.verify.mock.calls).toEqual([[],[]]);expect(f.readSnapshot).not.toHaveBeenCalled();stop();
  });
+ it('shows a committed USSD result after reconnect while an old verification response is still stalled',async()=>{
+  vi.useFakeTimers();const f=fixture(),wallet={...currentDirect,status:'AUTH_NEEDED',authType:'USSD' as const,authorizationReference:'owned-reference'};
+  const confirmed={...wallet,status:'CREDITED'};
+  let finish!:(order:ChapaCheckoutView)=>void;
+  f.verify.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}));
+  f.readSnapshot.mockResolvedValue(confirmed);
+  const stop=startChapaObserver(id,{...f.options,initialOrder:wallet,createSource:null});
+  f.wake.dispatchEvent(new Event('offline'));await vi.advanceTimersByTimeAsync(8000);
+  f.wake.dispatchEvent(new Event('online'));f.wake.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.readSnapshot.mock.calls).toEqual([['data-reconnect']]);
+  expect(f.onSnapshot).toHaveBeenLastCalledWith(confirmed);
+  expect(f.verify).toHaveBeenCalledOnce();
+  finish(wallet);await vi.advanceTimersByTimeAsync(10000);
+  expect(f.verify).toHaveBeenCalledOnce();expect(f.onSnapshot).toHaveBeenCalledOnce();stop();
+ });
  it('keeps historical verification scheduling independent of Direct reconnect recovery',async()=>{
   vi.useFakeTimers();const f=fixture(),historical={...currentDirect,flowVersion:4,chargeType:'INLINE'} as ChapaCheckoutView;
   f.readSnapshot.mockResolvedValue(historical);f.verify.mockResolvedValue(historical);

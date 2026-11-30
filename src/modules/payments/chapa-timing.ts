@@ -24,12 +24,18 @@ export function markChapaTransactionStarted(queuedAt:number){
  if(timing)timing.phases.set('transaction_wait',(timing.phases.get('transaction_wait')??0)+Math.max(0,performance.now()-queuedAt));
 }
 
-export async function timedChapaResponse(operation:()=>Promise<Response>){
+export async function timedChapaResponse(operation:()=>Promise<Response>,slowOperation?:'initialize'|'verify'){
  const timing:Timing={started:performance.now(),phases:new Map()};
  return requestTiming.run(timing,async()=>{
   const response=await operation();
   const values=[...timing.phases].map(([phase,duration])=>`${phase};dur=${duration.toFixed(1)}`);
-  values.push(`total;dur=${(performance.now()-timing.started).toFixed(1)}`);
+  const total=performance.now()-timing.started;
+  values.push(`total;dur=${total.toFixed(1)}`);
+  if(slowOperation&&process.env.APP_ENV==='production'&&total>=2500&&
+     (timing.phases.has('auth')||timing.phases.has('dispatch'))){
+   console.info('chapa_slow_request',{operation:slowOperation,httpStatus:response.status,totalMs:Math.round(total),
+    stagesMs:Object.fromEntries([...timing.phases].map(([phase,duration])=>[phase,Math.round(duration)]))});
+  }
   response.headers.set('Server-Timing',values.join(', '));return response;
  });
 }

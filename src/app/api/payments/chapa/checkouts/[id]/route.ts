@@ -11,4 +11,4 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
  const source=request.headers.get('X-Lowwin-Receipt-Check')==='1'?'receipt':request.headers.get('X-Lowwin-Wallet-Return')==='1'?'wallet-return':'poll';
  const {reauthorize,prepared}=await measureChapa('auth',()=>requirePaymentSessionWithRead(request,async userId=>prepareOwnedChapaVerification(db,(await params).id,userId,undefined,source)));
  return Response.json(await measureChapa('checkout',()=>prepared(reauthorize)),{headers:privateHeaders});
-}catch(error){return chapaHttpError(error)}})}
+}catch(error){return chapaHttpError(error)}},'verify')}

@@ -20,4 +20,4 @@ export async function POST(request:Request){return timedChapaResponse(async()=>{
  if(!body.ok)throw body.error;
  const prepare=await prepareCurrentDirectCreation(db,auth.userId,body.value,undefined,key.success?auth.directOriginal:undefined);
  return Response.json(await prepare(auth.reauthorize),{status:202,headers:privateHeaders});
-}catch(error){return chapaHttpError(error)}})}
+}catch(error){return chapaHttpError(error)}},'initialize')}

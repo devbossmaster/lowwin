@@ -124,6 +124,31 @@ for(const wake of ['wallet return','data reconnect'] as const)test(`${wake} prio
  }finally{releaseOld();releaseReturn();await f.cleanup()}
 });
 
+test('data reconnect displays the committed bid with a stalled POST and no stream',async({page})=>{
+ const f=await inlineFixture(page);let release!:()=>void,posts=0,reads=0;
+ const gate=new Promise<void>(resolve=>{release=resolve});
+ await page.addInitScript(()=>Reflect.set(window,'EventSource',undefined));
+ await page.route(/\/api\/payments\/chapa\/checkouts\/[^/]+$/,async route=>{
+  const snapshot=f.order();
+  if(route.request().method()==='POST'){posts++;await gate}else reads++;
+  await route.fulfill({json:snapshot}).catch(()=>{});
+ });
+ try{
+  await page.clock.install();
+  await page.goto('/telegram?next='+encodeURIComponent(f.home));const dialog=await selectBids(page,f.title);
+  await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();await dialog.locator('[data-payment-phone] input').fill('0911652904');await dialog.locator('[data-payment-action]').click();
+  await expectSharedAuthorization(dialog);await expect.poll(()=>posts).toBe(1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await page.clock.fastForward(8000);
+  f.acceptBids();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(dialog.getByRole('heading',{name:'Bid accepted',exact:true})).toBeVisible();
+  expect(reads).toBe(1);expect(posts).toBe(1);expect(f.commands).toHaveLength(1);
+  release();
+  await expect(resultClose(dialog)).toBeVisible();expect(f.unexpected).toHaveLength(0);
+ }finally{release();await f.cleanup()}
+});
+
 test('Telegram activation discovers the owned Telebirr payment before a stalled initialization reply',async({page})=>{
  const f=await inlineFixture(page),releaseInitialization=f.holdNextInitializationReply();
  let releaseVerification!:()=>void,initializationReplied=false;
