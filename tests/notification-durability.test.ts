@@ -15,7 +15,7 @@ import {installTelegramRateLimit} from '../src/modules/notifications/telegram-ra
 import {notificationDatabaseSnapshot,notificationTimingSnapshot} from '../src/modules/notifications/diagnostics';
 import {beforeNotificationSend} from '../src/modules/notifications/send-gate';
 import {retireAuctionEndingAlerts,retireAuctionPromotions} from '../src/modules/notifications/service';
-import {endingReminders} from '../src/modules/notifications/policy';
+import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds} from '../src/modules/notifications/policy';
 import {bidAuction} from './bid-fixtures';
 
 const url=process.env.NOTIFICATION_DURABILITY_TEST_DATABASE_URL??process.env.TEST_DATABASE_URL;
@@ -94,14 +94,14 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
   expect((await broadcastHistory(db,{page:1,q:marker,source:'automatic'})).items.find(item=>item.id===root.id))
    .toMatchObject({sent:2,pending:1,canDelete:false,deletion:{deleted:1,expired:1}});
  });
- it('queues closing and one 24-hour start reminder across overlapping scans with UTC audience cutoffs',async()=>{
+ it('queues only the four closing windows across overlapping scans with UTC audience cutoffs',async()=>{
   const ending=await Promise.all(endingReminders.map(async reminder=>{
    const auction=await bidAuction(db,{isDemo:false,endDelayMs:(reminder.minMs+reminder.maxMs)/2});
    await db.auction.update({where:{id:auction.id},data:{controlVersion:7}});
    return {id:auction.id,productId:auction.productId,categoryId:auction.categoryId,kind:reminder.kind,key:`global:${reminder.key}:${auction.id}:v7`};
   }));
   const day=86_400_000,minute=60_000,fixtureNow=Date.now();
-  const [due,...notDue]=await Promise.all([
+  const upcoming=await Promise.all([
    {minutes:-2,publishedLate:false},
    {minutes:2,publishedLate:false},
    {minutes:-6,publishedLate:false},
@@ -117,6 +117,7 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
    }});
   }));
   const hidden=await bidAuction(db,{isDemo:false});
+  const later=await bidAuction(db,{isDemo:false,endDelayMs:36*3_600_000});
   await db.product.update({where:{id:hidden.productId!},data:{visible:false}});
   const tag=randomUUID(),startsAt=new Date(Date.now()-60_000);
   const demo=await db.auction.create({data:{
@@ -131,27 +132,24 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
   await Promise.all([scheduleGlobalAlerts(db),scheduleGlobalAlerts(db)]);
   const rows=await db.outbox.findMany({where:{kind:'GLOBAL_CAMPAIGN'}});
   const registered=new Map(rows.map(row=>[row.key,row]));
-  const startsKey=`global:starts-24-hours:${due.id}`;
-  const expected=[...ending,{id:due.id,key:startsKey,kind:'AUCTION_UPCOMING'}];
-  for(const entry of expected){
+  for(const entry of ending){
    const row=registered.get(entry.key)!;
    expect(row?.payload).toMatchObject({auctionId:entry.id,deliveryKind:entry.kind,rootKey:entry.key});
    expect((row.payload as {audienceBefore:string}).audienceBefore).toBe(row.createdAt.toISOString());
    expect(row.createdAt.getTime()).toBeGreaterThanOrEqual(before);
    expect(row.nextAttemptAt).toEqual(row.createdAt);
   }
-  expect(rows.filter(row=>expected.some(entry=>(row.payload as {auctionId:string}).auctionId===entry.id))).toHaveLength(expected.length);
-  const excludedIds=new Set([hidden.id,demo.id,...notDue.map(auction=>auction.id)]);
+  expect(rows.filter(row=>ending.some(entry=>(row.payload as {auctionId:string}).auctionId===entry.id))).toHaveLength(4);
+  const excludedIds=new Set([hidden.id,demo.id,later.id,...upcoming.map(auction=>auction.id)]);
   expect(rows.some(row=>excludedIds.has((row.payload as {auctionId:string}).auctionId))).toBe(false);
   expect(await scheduleGlobalAlerts(db)).toBe(0);
-  const startsRoot=registered.get(startsKey)!;
-  expect(startsRoot.payload).toMatchObject({scheduledStartAt:due.startsAt!.toISOString()});
-  const deliveries=await db.$transaction(tx=>expandCampaign(tx,startsRoot));
+  const reminder=ending.at(-1)!,closingRoot=registered.get(reminder.key)!;
+  const deliveries=await db.$transaction(tx=>expandCampaign(tx,closingRoot));
   expect(deliveries).toBeGreaterThan(0);
-  const audience={kind:'AUCTION_UPCOMING',key:{startsWith:`${startsKey}:user:`}};
+  const audience={kind:reminder.kind,key:{startsWith:`${reminder.key}:user:`}};
   expect(await db.outbox.count({where:audience})).toBe(deliveries);
   const send=vi.fn(async()=>({message_id:411}));
-  expect(await dispatchBatch(db,fake(send),{kind:'AUCTION_UPCOMING',limit:1})).toBe(1);
+  expect(await dispatchBatch(db,fake(send),{kind:reminder.kind,limit:1})).toBe(1);
   expect(send).toHaveBeenCalledOnce();
   expect(await db.outbox.count({where:{...audience,state:'SENT'}})).toBe(1);
  });
@@ -183,7 +181,7 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
   expect(send).toHaveBeenCalledOnce();
   expect(await db.outbox.count({where:{kind:'AUCTION_PUBLISHED',key:{startsWith:`${opening.key}:user:`},state:'SENT'}})).toBe(1);
  });
- it.each(['AUCTION_UPCOMING_ADDED','AUCTION_UPCOMING_1_HOUR'])('retires a pending %s campaign without sending',async(kind)=>{
+ it.each([...retiredPreStartReminderKinds,...retiredEndingReminderKinds])('retires a pending %s campaign without sending',async(kind)=>{
   const auction=await bidAuction(db,{isDemo:false,startOffsetMs:36*3_600_000,endDelayMs:3*86_400_000});
   const key=`global:legacy-upcoming:${auction.id}`;
   const root=await db.$transaction(tx=>queueGlobal(tx,key,kind,{auctionId:auction.id}));

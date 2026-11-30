@@ -3,7 +3,7 @@ import {CAMPAIGN_STOPPED,campaignRootKey} from './campaign-control';
 import {recordNotificationTiming} from './diagnostics';
 import type {ClaimedNotification} from './leases';
 import {notificationDatabasePathReady,notificationSendCapacityReady} from './notification-db-path';
-import {endingReminder,notificationRetired,upcomingReminder} from './policy';
+import {endingReminder,notificationRetired} from './policy';
 import type {TelegramSendGrant,TelegramSendReservation} from './telegram-rate';
 
 export type RecipientGate={telegramId:string;chatId:string;userId?:string;excludeStaff?:boolean};
@@ -24,7 +24,7 @@ function assertWorkerSending(row:ClaimedNotification,shouldContinue:()=>boolean)
 }
 
 function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:RecipientGate){
- const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string;scheduledStartAt?:string};
+ const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string};
  const reminder=endingReminder(row.kind);
  const bidId=p.bidId??/^bid:([0-9a-f-]{36}):accepted$/i.exec(row.key)?.[1];
  const botId=process.env.TELEGRAM_BOT_TOKEN?.split(':')[0]??'';
@@ -32,8 +32,7 @@ function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:Re
  const command={
   outboxId:row.id,leaseToken:row.leaseToken,kind:row.kind,logicalKey,rootKey,recipient,
   payloadUserId:p.recipientUserId,auctionId:p.auctionId,bidId,batchId:p.batchId,checkoutId:p.checkoutId,
-  intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,scheduledStartAt:p.scheduledStartAt,
-  botId,chapaMode,upcomingLeadMs:upcomingReminder.leadMs,upcomingGraceMs:upcomingReminder.deliveryGraceMs,
+  intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,botId,chapaMode,
   reminderMinMs:reminder?.minMs,reminderMaxMs:reminder?.maxMs,
  };
  return {p,reminder,bidId,botId,chapaMode,rootKey,command};
@@ -111,11 +110,6 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
      WHERE a.id=${p.auctionId??null} AND a.status IN ('LIVE','SCHEDULED') AND a."startsAt"<=stamp.now AND a."endsAt">stamp.now AND a."publishedAt"<=stamp.now AND a."publicCode">0 AND a.slug IS NOT NULL AND product.visible AND pc.visible AND (ac.id IS NULL OR ac.visible) AND (${row.kind==='AUCTION_PUBLISHED'} OR NOT a."isDemo") AND a."testRunId" IS NULL
       AND NOT EXISTS(SELECT 1 FROM "AuctionSettlement" s WHERE s."auctionId"=a.id) AND NOT EXISTS(SELECT 1 FROM "PublicAuctionResult" r WHERE r."auctionId"=a.id)
     ) THEN 'AUCTION_RETIRED'
-    WHEN ${row.kind===upcomingReminder.kind} AND NOT EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null}
-     AND to_char(a."startsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')=${p.scheduledStartAt??null}
-     AND a."publishedAt"<=a."startsAt"-${upcomingReminder.leadMs}*interval '1 millisecond'
-     AND a."startsAt"<=stamp.now+${upcomingReminder.leadMs}*interval '1 millisecond'
-     AND a."startsAt">stamp.now+${upcomingReminder.leadMs-upcomingReminder.deliveryGraceMs}*interval '1 millisecond') THEN 'AUCTION_RETIRED'
     WHEN ${!!reminder&&!!p.auctionId} AND NOT EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null}
      AND a.status IN ('LIVE','SCHEDULED') AND a."startsAt"<=stamp.now AND a."endsAt">stamp.now+${reminder?.minMs??0}*interval '1 millisecond' AND a."endsAt"<=stamp.now+${reminder?.maxMs??0}*interval '1 millisecond') THEN 'AUCTION_RETIRED'
     ELSE NULL END AS reason

@@ -59,7 +59,7 @@ describe('minimal published auction-ended notice',()=>{
  });
  it('keeps upcoming/live images separate from result announcement media',async()=>{
   const f=fixture({status:'LIVE',startsAt:new Date(now.getTime()-60000),endsAt:new Date(now.getTime()+7200000),settlement:null});
-  expect(await campaignContent(f.db,{...row,kind:'AUCTION_ENDING_12_HOURS'})).toMatchObject({imagePath:'/api/media/'+productId});
+  expect(await campaignContent(f.db,{...row,kind:'AUCTION_ENDING_6_HOURS'})).toMatchObject({imagePath:'/api/media/'+productId});
  });
  it('retires the former public winner campaign instead of re-enabling it',async()=>{
   expect(await campaignContent(fixture().db,{...row,kind:'AUCTION_RESULT'})).toBeNull();
