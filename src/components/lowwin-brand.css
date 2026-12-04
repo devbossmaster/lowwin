@@ -50,6 +50,11 @@ body { background: var(--brand-canvas); color: var(--brand-ink); font-size: 15px
   color: var(--brand-ink);
   background: var(--brand-canvas);
 }
+@media (min-width: 500px) {
+  .app-frame {
+    box-shadow: -10px 0 24px -12px rgb(22 32 44 / 12%), 10px 0 24px -12px rgb(22 32 44 / 12%);
+  }
+}
 .app-frame button[data-payment-action], body dialog button[data-payment-action] {
   background: var(--action-primary);
   color: var(--action-ink);
