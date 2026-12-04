@@ -48,7 +48,7 @@ test('focused first/repeat sheet and navigation request measurements',async({bro
    }
    const browseRuns=[];let loadedBrowseRows=10;
    for(let attempt=0;attempt<2;attempt++){
-    const index=requests.length,began=performance.now();await page.getByRole('banner',{name:'Mini App header',exact:true}).getByRole('button',{name:/^Browse auctions/}).click();const browserSheet=page.getByRole('dialog',{name:'Auctions',exact:true});await expect(browserSheet).toBeVisible();const visibleMs=Math.round(performance.now()-began);await expect(browserSheet.locator('[data-auction-code]')).toHaveCount(loadedBrowseRows);const completeDataMs=Math.round(performance.now()-began);
+    const index=requests.length,began=performance.now();await page.getByRole('navigation',{name:'Your navigation'}).getByRole('button',{name:/^Browse auctions/}).click();const browserSheet=page.getByRole('dialog',{name:'Auctions',exact:true});await expect(browserSheet).toBeVisible();const visibleMs=Math.round(performance.now()-began);await expect(browserSheet.locator('[data-auction-code]')).toHaveCount(loadedBrowseRows);const completeDataMs=Math.round(performance.now()-began);
     if(!attempt){await browserSheet.getByRole('button',{name:'Load more',exact:true}).click();await expect.poll(()=>browserSheet.locator('[data-auction-code]').count()).toBeGreaterThan(10);loadedBrowseRows=await browserSheet.locator('[data-auction-code]').count();expect(loadedBrowseRows).toBeLessThanOrEqual(20)}
     await page.waitForTimeout(150);browseRuns.push({attempt:attempt+1,visibleMs,completeDataMs,rows:loadedBrowseRows,...counts(requests.slice(index))});await page.keyboard.press('Escape');await expect(browserSheet).toHaveCount(0);
    }

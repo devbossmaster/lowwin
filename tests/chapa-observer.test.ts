@@ -142,17 +142,18 @@ describe('one owned SSE and verification observer',()=>{
   await vi.advanceTimersByTimeAsync(0);
   expect(f.verify.mock.calls).toEqual([[],[]]);expect(f.readSnapshot).not.toHaveBeenCalled();stop();
  });
- it('shows a committed USSD result after reconnect while an old verification response is still stalled',async()=>{
+ it.each(['reconnect','focus'])('shows a committed USSD result on %s while an old check is still stalled',async wake=>{
   vi.useFakeTimers();const f=fixture(),wallet={...currentDirect,status:'AUTH_NEEDED',authType:'USSD' as const,authorizationReference:'owned-reference'};
   const confirmed={...wallet,status:'CREDITED'};
   let finish!:(order:ChapaCheckoutView)=>void;
   f.verify.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}));
   f.readSnapshot.mockResolvedValue(confirmed);
   const stop=startChapaObserver(id,{...f.options,initialOrder:wallet,createSource:null});
-  f.wake.dispatchEvent(new Event('offline'));await vi.advanceTimersByTimeAsync(8000);
-  f.wake.dispatchEvent(new Event('online'));f.wake.dispatchEvent(new Event('online'));
+  const away=wake==='reconnect'?'offline':'blur',back=wake==='reconnect'?'online':'focus';
+  f.wake.dispatchEvent(new Event(away));await vi.advanceTimersByTimeAsync(8000);
+  f.wake.dispatchEvent(new Event(back));f.wake.dispatchEvent(new Event(back));
   await vi.advanceTimersByTimeAsync(0);
-  expect(f.readSnapshot.mock.calls).toEqual([['data-reconnect']]);
+  expect(f.readSnapshot.mock.calls).toEqual([['wallet-resume']]);
   expect(f.onSnapshot).toHaveBeenLastCalledWith(confirmed);
   expect(f.verify).toHaveBeenCalledOnce();
   finish(wallet);await vi.advanceTimersByTimeAsync(10000);
@@ -206,7 +207,7 @@ describe('one owned SSE and verification observer',()=>{
   f.wake.dispatchEvent(new Event('focus'));f.wake.dispatchEvent(new Event('online'));handlers.get('activated')!();
   expect(f.verify.mock.calls).toEqual([[]]);
   finish(wallet);await vi.advanceTimersByTimeAsync(0);
-  expect(f.verify.mock.calls).toEqual([[],['wallet-return']]);expect(f.readSnapshot).not.toHaveBeenCalled();expect(f.sources[1].close).not.toHaveBeenCalled();
+  expect(f.verify.mock.calls).toEqual([[],['wallet-return']]);expect(f.readSnapshot.mock.calls).toEqual([['wallet-resume']]);expect(f.sources[1].close).not.toHaveBeenCalled();
   stop();expect(handlers.size).toBe(0);
  });
  it('detects a blur/focus wallet return while the document stays visible',async()=>{

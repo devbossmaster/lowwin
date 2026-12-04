@@ -1,8 +1,8 @@
 import {Prisma} from '@prisma/client';
-import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds} from './policy';
+import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind,upcomingReminder} from './policy';
 
 export const historyDeliveryKinds = [
-  'BROADCAST','AUCTION_PUBLISHED','AUCTION_ENDED',
+  'BROADCAST','AUCTION_PUBLISHED','AUCTION_ENDED',upcomingPublicationKind,upcomingReminder.kind,
   ...retiredPreStartReminderKinds,
   ...retiredEndingReminderKinds,
   ...endingReminders.map(reminder=>reminder.kind),

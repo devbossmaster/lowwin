@@ -69,6 +69,18 @@ describe.skipIf(!url)('Master Guide Admin auction operations',()=>{
   const withPhoto=await okay(await cmd('auctionBroadcast',{...input,key:randomUUID(),imageId:media.id},owner.cookie));
   expect(await client.outbox.findUnique({where:{id:withPhoto.id}})).toMatchObject({payload:{imageId:media.id,body:input.text}});
  });
+ it.each([2,36])('only queues a publication announcement at 24 hours or more (%i hours)',async hours=>{
+  const item=await bidAuction(client,{isDemo:false});
+  await client.product.update({where:{id:item.productId!},data:{isDemo:false}});
+  const product=await client.product.findUniqueOrThrow({where:{id:productId},include:{images:true}});
+  await client.productImage.createMany({data:product.images.map(({id:_id,productId:_productId,...image})=>({...image,productId:item.productId!}))});
+  const start=Date.now()+hours*3_600_000;
+  const draft=await okay(await cmd('draft',{key:randomUUID(),version:0,body:{productId:item.productId,startsAt:new Date(start).toISOString(),endsAt:new Date(start+86_400_000).toISOString(),minPoints:'1',stepPoints:'0.01',entryFeePoints:'2',fulfillmentSummary:'Collect at the store',fulfillmentRegion:'Local'}}));
+  await okay(await cmd('publish',{key:randomUUID(),auctionId:draft.auctionId,version:1}));
+  const queued=await client.outbox.findUnique({where:{key:`global:upcoming-published:${draft.auctionId}`}});
+  if(hours<24)expect(queued).toBeNull();
+  else expect(queued).toMatchObject({payload:{deliveryKind:'AUCTION_UPCOMING_PUBLISHED',auctionId:draft.auctionId}});
+ });
  it('preserves frozen published terms, inventory and DEMO identity',async()=>{
   await expect(client.auction.update({where:{id:draftId},data:{endsAt:new Date(Date.now()+200000)}})).rejects.toThrow();await expect(client.auctionTerms.update({where:{auctionId:draftId},data:{entryFeePoints:new MoneyPrisma.Decimal("99")}})).rejects.toThrow();await expect(client.auctionDraft.update({where:{auctionId:draftId},data:{version:99}})).rejects.toThrow();
   const p=await client.product.findUniqueOrThrow({where:{id:productId}});expect((await cmd('product',{key:randomUUID(),id:p.id,version:p.version,title:p.title,slug:p.slug,description:p.description,condition:p.condition,categoryId:p.categoryId,isDemo:false,visible:true,imageIds:[]})).status).toBe(409);

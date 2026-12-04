@@ -3,7 +3,7 @@ import {CAMPAIGN_STOPPED,campaignRootKey} from './campaign-control';
 import {recordNotificationTiming} from './diagnostics';
 import type {ClaimedNotification} from './leases';
 import {notificationDatabasePathReady,notificationSendCapacityReady} from './notification-db-path';
-import {endingReminder,notificationRetired} from './policy';
+import {endingReminder,notificationRetired,upcomingPublicationKind,upcomingReminder} from './policy';
 import type {TelegramSendGrant,TelegramSendReservation} from './telegram-rate';
 
 export type RecipientGate={telegramId:string;chatId:string;userId?:string;excludeStaff?:boolean};
@@ -24,7 +24,7 @@ function assertWorkerSending(row:ClaimedNotification,shouldContinue:()=>boolean)
 }
 
 function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:RecipientGate){
- const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string};
+ const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string;scheduledStartAt?:string};
  const reminder=endingReminder(row.kind);
  const bidId=p.bidId??/^bid:([0-9a-f-]{36}):accepted$/i.exec(row.key)?.[1];
  const botId=process.env.TELEGRAM_BOT_TOKEN?.split(':')[0]??'';
@@ -33,9 +33,32 @@ function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:Re
   outboxId:row.id,leaseToken:row.leaseToken,kind:row.kind,logicalKey,rootKey,recipient,
   payloadUserId:p.recipientUserId,auctionId:p.auctionId,bidId,batchId:p.batchId,checkoutId:p.checkoutId,
   intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,botId,chapaMode,
+  scheduledStartAt:p.scheduledStartAt,upcomingLeadMs:upcomingReminder.leadMs,upcomingGraceMs:upcomingReminder.deliveryGraceMs,
   reminderMinMs:reminder?.minMs,reminderMaxMs:reminder?.maxMs,
  };
  return {p,reminder,bidId,botId,chapaMode,rootKey,command};
+}
+
+const eligibleUpcomingPublication=Prisma.sql`
+ a.status IN ('LIVE','SCHEDULED') AND NOT a."isDemo" AND a."testRunId" IS NULL
+ AND a."publishedAt"<=stamp.now AND a."startsAt">stamp.now AND a."endsAt">a."startsAt"
+ AND a."startsAt">=a."publishedAt"+${upcomingReminder.leadMs}*interval '1 millisecond'
+ AND a."publicCode">0 AND a.slug IS NOT NULL AND pc.visible AND COALESCE(ac.visible,true)
+ AND NOT EXISTS(SELECT 1 FROM "PublicAuctionResult" r WHERE r."auctionId"=a.id)`;
+
+function deliveryGateQuery(command:ReturnType<typeof gateParameters>['command'],call:(input:Prisma.Sql)=>Prisma.Sql){
+ const input=Prisma.sql`${JSON.stringify(command)}::jsonb`;
+ if(command.kind!==upcomingPublicationKind)return Prisma.sql`SELECT * FROM ${call(input)}`;
+ // Keep the publication check and shared rate reservation in one round trip.
+ // The lateral call only runs for an auction that is still eligible.
+ return Prisma.sql`
+  WITH eligible AS MATERIALIZED (
+   SELECT a.id FROM "Auction" a JOIN "Product" product ON product.id=a."productId" AND product.visible
+   JOIN "Category" pc ON pc.id=product."categoryId" LEFT JOIN "Category" ac ON ac.id=a."categoryId"
+   CROSS JOIN (SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now) stamp
+   WHERE a.id=${command.auctionId??null} AND ${eligibleUpcomingPublication}
+  )
+  SELECT gate.* FROM eligible CROSS JOIN LATERAL ${call(Prisma.sql`${input}||jsonb_build_object('auctionId',eligible.id)`)} gate`;
 }
 
 /** One rate decision, and a fresh eligibility check only if a slot is granted. */
@@ -45,8 +68,9 @@ export async function reserveNotificationSend(client:PrismaClient,row:ClaimedNot
  const {command}=gateParameters(row,logicalKey,recipient);
  const started=performance.now();
  try{
-  const [gate]=await client.$queryRaw<(TelegramSendGrant&GateDecision)[]>`SELECT * FROM public.lowwin_reserve_notification_send(
-   ${JSON.stringify(command)}::jsonb,${rate.botId},${rate.chatId},${rate.priority},${rate.globalMs}::integer,${rate.bulkMs}::integer,${rate.chatMs}::integer)`;
+  const [gate]=await client.$queryRaw<(TelegramSendGrant&GateDecision)[]>(deliveryGateQuery(command,input=>Prisma.sql`public.lowwin_reserve_notification_send(
+   ${input},${rate.botId},${rate.chatId},${rate.priority},${rate.globalMs}::integer,${rate.bulkMs}::integer,${rate.chatMs}::integer)`));
+  if(!gate&&row.kind===upcomingPublicationKind)rejectGate('AUCTION_RETIRED');
   if(gate?.granted||gate?.reason)recordNotificationTiming('gate',performance.now()-started);
   applyGate(row,gate);
   return gate;
@@ -63,7 +87,8 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
  const {p,reminder,bidId,botId,chapaMode,rootKey,command}=gateParameters(row,logicalKey,recipient);
  if(await notificationDatabasePathReady(client)){
   try{
-   const [gate]=await client.$queryRaw<GateDecision[]>`SELECT * FROM public.lowwin_gate_notification(${JSON.stringify(command)}::jsonb)`;
+   const [gate]=await client.$queryRaw<GateDecision[]>(deliveryGateQuery(command,input=>Prisma.sql`public.lowwin_gate_notification(${input})`));
+   if(!gate&&row.kind===upcomingPublicationKind)rejectGate('AUCTION_RETIRED');
    applyGate(row,gate);
    return;
   }catch(error){
@@ -109,6 +134,17 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
      SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" JOIN "Category" pc ON pc.id=product."categoryId" LEFT JOIN "Category" ac ON ac.id=a."categoryId"
      WHERE a.id=${p.auctionId??null} AND a.status IN ('LIVE','SCHEDULED') AND a."startsAt"<=stamp.now AND a."endsAt">stamp.now AND a."publishedAt"<=stamp.now AND a."publicCode">0 AND a.slug IS NOT NULL AND product.visible AND pc.visible AND (ac.id IS NULL OR ac.visible) AND (${row.kind==='AUCTION_PUBLISHED'} OR NOT a."isDemo") AND a."testRunId" IS NULL
       AND NOT EXISTS(SELECT 1 FROM "AuctionSettlement" s WHERE s."auctionId"=a.id) AND NOT EXISTS(SELECT 1 FROM "PublicAuctionResult" r WHERE r."auctionId"=a.id)
+    ) THEN 'AUCTION_RETIRED'
+    WHEN ${row.kind===upcomingPublicationKind} AND NOT EXISTS(
+     SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" AND product.visible
+     JOIN "Category" pc ON pc.id=product."categoryId" LEFT JOIN "Category" ac ON ac.id=a."categoryId"
+     WHERE a.id=${p.auctionId??null} AND ${eligibleUpcomingPublication}
+    ) THEN 'AUCTION_RETIRED'
+    WHEN ${row.kind===upcomingReminder.kind} AND NOT EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null}
+     AND to_char(a."startsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')=${p.scheduledStartAt??null}
+     AND a."publishedAt"<=a."startsAt"-${upcomingReminder.leadMs}*interval '1 millisecond'
+     AND a."startsAt"<=stamp.now+${upcomingReminder.leadMs}*interval '1 millisecond'
+     AND a."startsAt">stamp.now+${upcomingReminder.leadMs-upcomingReminder.deliveryGraceMs}*interval '1 millisecond'
     ) THEN 'AUCTION_RETIRED'
     WHEN ${!!reminder&&!!p.auctionId} AND NOT EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null}
      AND a.status IN ('LIVE','SCHEDULED') AND a."startsAt"<=stamp.now AND a."endsAt">stamp.now+${reminder?.minMs??0}*interval '1 millisecond' AND a."endsAt"<=stamp.now+${reminder?.maxMs??0}*interval '1 millisecond') THEN 'AUCTION_RETIRED'

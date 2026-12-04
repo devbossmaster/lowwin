@@ -25,7 +25,7 @@ export function createBot(_options:{contactVerified?:(telegramId:string)=>Promis
     // attribution remain independent of Telegram's interface language.
     const caption='እንኳን ወደ LowWin በደህና መጡ!\n\nሚኒ አፑን ይክፈቱ። አዲስ ከሆኑ ጨረታዎችን ከመመልከትዎ በፊት በTelegram የራስዎን ስልክ ቁጥር በማጋራት ምዝገባዎን ያጠናቅቁ።';
     const keyboard=withTelegramChannelButton([[{text:'LowWinን ይክፈቱ',web_app:{url:destination}}]]);
-    await sendWelcomeBanner(ctx.api,ctx.chat.id,caption,keyboard,'am');
+    await sendWelcomeBanner(bot.api,ctx.chat.id,caption,keyboard,'am');
   });
   bot.command('help', async ctx => { await ctx.reply(botHelp.am); });
   return bot;

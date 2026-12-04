@@ -1,7 +1,7 @@
 import {describe,it,expect,vi} from 'vitest';
 import type {Prisma,Outbox} from '@prisma/client';
 import {auctionNotificationImageId,campaignContent,expandCampaign,telegramKinds} from '../src/modules/notifications/campaigns';
-import {endingReminders,endingReminderCurrent,retiredNotificationKinds} from '../src/modules/notifications/policy';
+import {endingReminders,endingReminderCurrent,retiredNotificationKinds,upcomingPublicationKind,upcomingReminder} from '../src/modules/notifications/policy';
 import {notificationContent} from '../src/modules/notifications/service';
 import {notificationCopy} from '../src/components/notification-copy';
 
@@ -14,6 +14,14 @@ const rootKey='global:published:auction-1';
 const root=(kind:string):Outbox=>({id:'root-1',key:rootKey,kind:'GLOBAL_CAMPAIGN',createdAt:now,payload:{auctionId:'auction-1',deliveryKind:kind,audienceBefore:now.toISOString()},testRunId:null,state:'PENDING',attempts:0,nextAttemptAt:now,sentAt:null,lastError:null,leaseToken:null,leaseUntil:null,claimedAt:null,settlementId:null});
 
 describe('live announcements and the four closing windows',()=>{
+ it('prepares the publication announcement and the 24-hour reminder for a visible upcoming auction',async()=>{
+  const published={...row,kind:upcomingPublicationKind};
+  expect(await campaignContent(transaction(),published)).toMatchObject({title:'አዲስ መጪ ጨረታ',href:'/auctions/fixture-phone'});
+  expect(await campaignContent(transaction(auction({startsAt:new Date(now.getTime()+hour)})),published)).toBeNull();
+  const reminder={...row,kind:upcomingReminder.kind,payload:{...row.payload,scheduledStartAt:startsAt.toISOString()}};
+  expect(await campaignContent(transaction(),reminder)).toMatchObject({title:expect.stringContaining('1 ቀን'),href:'/auctions/fixture-phone'});
+  expect(await campaignContent(transaction(auction({startsAt:new Date(startsAt.getTime()+hour)})),reminder)).toBeNull();
+ });
  it('only announces an auction after bidding opens',async()=>{
   const future=transaction();
   expect(await campaignContent(future,row)).toBeNull();

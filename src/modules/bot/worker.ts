@@ -1,17 +1,18 @@
 import {BotError,type Bot} from 'grammy';
 import type {Update} from 'grammy/types';
-import type {PrismaClient} from '@prisma/client';
+import {Prisma,type PrismaClient} from '@prisma/client';
 import {acceptOwnContact} from '../auth/own-contact';
 import {TelegramRateDeferredError} from '../notifications/telegram-rate';
 
 /** Contact proof is committed before any optional bot delivery. Ordinary bot
  * commands run after the inbox claim commits, avoiding nested DB queries and
  * Telegram HTTP while the contact transaction owns locks/connections. */
-export async function processOneUpdate(client:PrismaClient,bot:Bot,_contactVerification?:Map<string,boolean>){
+export async function processOneUpdate(client:PrismaClient,bot:Bot,updateId?:bigint){
  const claim=await client.$transaction(async tx=>{
   const rows=await tx.$queryRaw<Array<{updateId:bigint;payload:unknown;attempts:number;botId:string|null}>>`
    SELECT "updateId",payload,attempts,"botId" FROM "BotUpdate"
    WHERE "processedAt" IS NULL AND "nextAttemptAt"<=(clock_timestamp() AT TIME ZONE 'UTC') AND attempts<8
+   ${updateId===undefined?Prisma.empty:Prisma.sql`AND "updateId"=${updateId}`}
    ORDER BY "updateId" FOR UPDATE SKIP LOCKED LIMIT 1`;
   const row=rows[0];if(!row)return null;
   const update=row.payload as Update,m='message' in update?update.message:undefined;

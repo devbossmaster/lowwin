@@ -8,7 +8,7 @@ test('quick auction browsing commits client navigation without a cache-observer 
  await page.addInitScript(()=>{localStorage.setItem('lowwin:introduction:v1','dismissed');localStorage.setItem('lowwin-language','en')});
  await page.goto('/');await expect(page.locator('#home-headline')).toBeVisible();
  for(const mode of ['live','upcoming'] as const){
-  await page.getByRole('banner',{name:'Mini App header'}).getByRole('button',{name:/^Browse auctions/}).click();
+  await page.getByRole('navigation',{name:'Your navigation'}).getByRole('button',{name:/^Browse auctions/}).click();
   const sheet=page.getByRole('dialog',{name:'Auctions',exact:true});await expect(sheet).toBeVisible();
   await sheet.getByRole('tab',{name:mode==='live'?/^Live/:/^Upcoming/}).click();
   await sheet.getByRole('link',{name:'Browse all auctions',exact:true}).click();

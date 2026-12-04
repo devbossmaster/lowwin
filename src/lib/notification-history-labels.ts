@@ -1,6 +1,7 @@
 export const notificationHistoryLabels: Record<string, string> = {
   BROADCAST: 'Manual broadcast',
   AUCTION_UPCOMING_ADDED: 'New upcoming auction',
+  AUCTION_UPCOMING_PUBLISHED: 'Upcoming auction published',
   AUCTION_UPCOMING: 'Starts soon · 1 day',
   AUCTION_UPCOMING_1_HOUR: 'Starts soon · 1 hour',
   AUCTION_PUBLISHED: 'Auction started',

@@ -1,5 +1,6 @@
 import {readOverview,readOverviewSummary,readOverviewAuctions,auctionList,displayAuctionStatus} from './workspace-read';
 import {queueGlobal} from '../notifications/campaigns';
+import {upcomingPublicationKind,upcomingReminder} from '../notifications/policy';
 import {RULE_V5,V5_NUMBER_TERMS,V2_MIN_PARTICIPANTS,V5_WINNER_TERMS,V5_CANCELLATION_TERMS,isSubmissionFeeOnly} from '../auctions/rules';
 import { randomUUID } from 'node:crypto';
 import { Prisma,type PrismaClient } from '@prisma/client';
@@ -329,6 +330,9 @@ export async function adminMutation(client:PrismaClient,headers:Headers,action:A
       const presentation={title:p.title,titleAm:p.titleAm,description:p.description,descriptionAm:p.descriptionAm,condition:p.condition,conditionAm:p.conditionAm,images:p.images.map(image=>({path:image.path,alt:image.alt,sourceType:image.sourceType,sourceCredit:image.sourceCredit}))};
       const auction=await tx.auction.update({where:{id:data.auctionId},data:{productId:p.id,categoryId:p.categoryId,isDemo:p.isDemo,isSettlementFixture:p.isDemo&&demoBidAllowed(process.env),startsAt,endsAt,publishedAt:checked.now,status:'SCHEDULED',featured:body.featured,homeOrder:body.homeOrder??null,fulfillmentSummary:body.fulfillmentSummary,fulfillmentSummaryAm:body.fulfillmentSummaryAm||null,fulfillmentRegion:body.fulfillmentRegion,fulfillmentRegionAm:body.fulfillmentRegionAm||null,presentation:asJson(presentation)}});target=auction.id;
       if(startsAt<=checked.now)await queueGlobal(tx,`global:published:${data.auctionId}`,'AUCTION_PUBLISHED',{auctionId:data.auctionId});
+      else if(!auction.isDemo&&!auction.testRunId&&startsAt.getTime()-checked.now.getTime()>=upcomingReminder.leadMs){
+        await queueGlobal(tx,`global:upcoming-published:${auction.id}`,upcomingPublicationKind,{auctionId:auction.id});
+      }
       receipt={auctionId:target,code:auction.code,status:auction.status,isDemo:auction.isDemo,movedAuctions};
     }else if(action==='fee'){
       const data=schemas.fee.parse(input),auction=await tx.auction.findUniqueOrThrow({where:{id:data.auctionId},include:{terms:true,feeRevisions:{orderBy:[{effectiveAt:'desc'},{version:'desc'}],take:1},settlement:{select:{id:true}},result:{select:{id:true}}}});

@@ -1,9 +1,17 @@
-export const retiredPreStartReminderKinds=['AUCTION_UPCOMING_ADDED','AUCTION_UPCOMING','AUCTION_UPCOMING_1_HOUR'] as const;
+export const retiredPreStartReminderKinds=['AUCTION_UPCOMING_ADDED','AUCTION_UPCOMING_1_HOUR'] as const;
 export const retiredEndingReminderKinds=['AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS'] as const;
 
 const minute=60_000;
 const hour=60*minute;
 export const auctionOpeningScanGraceMs=5*minute;
+export const upcomingPublicationKind='AUCTION_UPCOMING_PUBLISHED';
+export const upcomingReminder={kind:'AUCTION_UPCOMING',keyPrefix:'global:starts-24-hours:',leadMs:24*hour,scanGraceMs:5*minute,deliveryGraceMs:hour} as const;
+
+export function upcomingReminderCurrent(startsAt:Date,publishedAt:Date,scheduledStartAt:string|undefined,now:Date){
+ if(startsAt.toISOString()!==scheduledStartAt)return false;
+ const dueAt=startsAt.getTime()-upcomingReminder.leadMs;
+ return publishedAt.getTime()<=dueAt&&now.getTime()>=dueAt&&now.getTime()<dueAt+upcomingReminder.deliveryGraceMs;
+}
 
 /** The current window determines the one closing reminder eligible to send. */
 export const endingReminders=[
@@ -16,7 +24,7 @@ export const endingReminders=[
 const activeAutomaticNotificationKinds=[
  'DEPOSIT_CREDITED',
  ...endingReminders.map(reminder=>reminder.kind),
- 'AUCTION_ENDED','AUCTION_PUBLISHED',
+ 'AUCTION_ENDED','AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,
  'BID_ACCEPTED','WINNER_CONGRATULATIONS','AUCTION_FEE_REFUNDED',
 ] as const;
 /** Automatic kinds visible in the inbox, including previously sent reminders. */

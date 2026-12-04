@@ -7,7 +7,7 @@ type Telegram={onEvent?:(event:string,listener:()=>void)=>void;offEvent?:(event:
 export type ChapaVerificationTrigger='wallet-return';
 type Options={
  initialOrder?:ChapaCheckoutView|null;
- readSnapshot:(reason?:'data-reconnect')=>Promise<ChapaCheckoutView|null>;
+ readSnapshot:(reason?:'wallet-resume')=>Promise<ChapaCheckoutView|null>;
  verify:(trigger?:ChapaVerificationTrigger)=>Promise<ChapaCheckoutView|null>;
  onSnapshot:(order:ChapaCheckoutView)=>void;
  onPause:()=>void;
@@ -57,7 +57,7 @@ export function retainChapaObserver(identity:string,id:string,options:Options){
   const initialWalletReturnAt=primary.initialWalletReturnAt;
   owned.stop=startChapaObserver(id,{
    ...primary,initialOrder:owned.latest??primary.initialOrder,
-   readSnapshot:reason=>reason==='data-reconnect'
+   readSnapshot:reason=>reason==='wallet-resume'
     ?current()&&valid(primary)?primary.readSnapshot():Promise.resolve(null)
     :request('readSnapshot'),
    verify:trigger=>request('verify',trigger),onSnapshot:receive,
@@ -98,7 +98,7 @@ export function startChapaObserver(id:string,options:Options){
  let deadline=options.observeDirect?fixedDeadline??Infinity:Math.min(Date.now()+300000,fixedDeadline??Infinity);
  let active=true,paused=false,inFlight=false,snapshotWanted=false,verifyWanted=false,walletReturnWanted=false,healthy=false,delay=5000,failures=0;
  let offline=false,reconnectWanted=false;
- let verificationStartedAt:number|null=null,reconnectReadInFlight=false;
+ let verificationStartedAt:number|null=null,resumeReadInFlight=false,resumeReadFor:number|null=null;
  let latest=options.initialOrder?.id===id?options.initialOrder:null;
  const currentDirect=(order:ChapaCheckoutView|null)=>!!order&&order.apiVersion==='v2'&&order.flowVersion===5&&order.chargeType==='DIRECT'&&!order.unsupportedLegacy;
  let verificationFirst=currentDirect(latest);
@@ -232,12 +232,25 @@ export function startChapaObserver(id:string,options:Options){
    if(foreground()&&failures<6)reconnect=setTimeout(connect,Math.min(30000,1000*2**(failures-1)));
   }
  };
+ const readOnWalletResume=(now:number)=>{
+  const startedAt=verificationStartedAt;
+  // Some USSD prompts suspend the response without firing an offline event.
+  // Read committed state once per stalled check without issuing another POST.
+  if(!foreground()||!currentDirect(latest)||latest?.authType!=='USSD'||startedAt===null||
+     now-startedAt<stalledVerificationMs||resumeReadInFlight||resumeReadFor===startedAt)return;
+  resumeReadInFlight=true;resumeReadFor=startedAt;
+  void options.readSnapshot('wallet-resume').then(order=>{
+   if(foreground())accept(order,true);
+  }).catch(()=>{/* The stream and serialized verification still provide recovery. */})
+   .finally(()=>{resumeReadInFlight=false});
+ };
  const onWake=(resuming:boolean,telegramActivated=false,reconnected=false)=>{
   if(!live()){stop();return}
   if(visibility.visibilityState!=='visible'){wasHidden=true;away=true;clearTimeout(timer);disconnect();return}
   const now=Date.now();
   const returned=resuming&&(away||telegramActivated);
   const walletReturn=returned&&rememberWalletReturn(now);
+  if(returned||reconnected)readOnWalletResume(now);
   if(resuming)away=false;
   if(!wasHidden&&!walletReturn&&!reconnected&&now-lastWakeAt<750)return;
   wasHidden=false;lastWakeAt=now;
@@ -263,17 +276,6 @@ export function startChapaObserver(id:string,options:Options){
    // An offline-to-online transition can request one owned check in that case.
    // The server still enforces the authorization window, lease and quota.
    if(!walletReturnWanted)rememberWalletReturn(now);
-   // A POST sent before the data interruption can keep waiting on a lost
-   // response even after the webhook settled. Read committed state without
-   // waiting for that POST or starting another provider verification.
-   if(foreground()&&currentDirect(latest)&&latest?.authType==='USSD'&&verificationStartedAt!==null&&
-      now-verificationStartedAt>=stalledVerificationMs&&!reconnectReadInFlight){
-    reconnectReadInFlight=true;
-    void options.readSnapshot('data-reconnect').then(order=>{
-     if(foreground())accept(order,true);
-    }).catch(()=>{/* The stream and serialized verification still provide recovery. */})
-     .finally(()=>{reconnectReadInFlight=false});
-   }
   }
   onWake(false,false,restored);
  };

@@ -51,7 +51,7 @@ for(const width of [320,360,430]){
   await expect(header(page).getByRole('button',{name:/^Notifications/})).toHaveCount(0);expect(f.alertRequests).toHaveLength(0);
   await expect(header(page).getByRole('link',{name:/Wallet|Deposit|Profile|Play|Notifications/})).toHaveCount(0);
   await expect(header(page).locator('[data-lowwin-logo]')).toBeVisible();await expect(header(page).getByText('LowWin',{exact:true})).toBeVisible();await compactGeometry(page);
-  await header(page).getByRole('button',{name:/Browse auctions/}).click();await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toBeVisible();
+  await page.getByRole('navigation',{name:'Your navigation'}).getByRole('button',{name:/Browse auctions/}).click();await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toBeVisible();
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toHaveCount(0);
   await header(page).getByRole('button',{name:'Log in',exact:true}).click();await expect(page.getByRole('dialog',{name:'Log in to Lowwin',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Share contact',exact:true})).toBeVisible();expect(f.walletRequests).toHaveLength(0);

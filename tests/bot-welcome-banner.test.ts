@@ -7,10 +7,10 @@ import {CONTACT_ALREADY_VERIFIED_MESSAGE,CONTACT_VERIFIED_MESSAGE,CONTACT_KEYBOA
 
 const f=vi.hoisted(()=>({read:vi.fn(),contact:vi.fn()}));
 vi.mock('node:fs/promises',()=>({readFile:f.read}));
-vi.mock('../src/modules/auth/own-contact',()=>({acceptOwnContact:f.contact,contactBotId:()=> 'fixture-bot',isRegisteredTelegramUser:vi.fn()}));
+vi.mock('../src/modules/auth/own-contact',()=>({acceptOwnContact:f.contact,contactBotId:()=> 'fixture-bot',isRegisteredTelegramUser:vi.fn(),protectContactPayload:(payload:unknown)=>payload}));
 vi.mock('../src/lib/env',()=>({getEnv:()=>({MINI_APP_URL:'https://lowwin.test/telegram'})}));
 const keyboard={keyboard:[[{text:'Share contact',request_contact:true}]],resize_keyboard:true};
-function api(){return {sendMessage:vi.fn(async(..._args:unknown[])=>({message_id:1})),sendPhoto:vi.fn(async(..._args:unknown[])=>({message_id:2}))}}
+function api(){return {sendMessage:vi.fn(async(..._args:unknown[])=>({message_id:1})),sendPhoto:vi.fn(async(..._args:unknown[])=>({message_id:2,photo:[{file_id:'telegram-photo-id'}]}))}}
 beforeEach(async()=>{vi.resetModules();vi.clearAllMocks();f.read.mockResolvedValue(await sharp({create:{width:140,height:76,channels:3,background:'#c5a52b'}}).webp().toBuffer())});
 
 describe('public welcome banner delivery without real Telegram requests',()=>{
@@ -22,6 +22,7 @@ describe('public welcome banner delivery without real Telegram requests',()=>{
   expect(send.sendMessage).not.toHaveBeenCalled();expect(send.sendPhoto).toHaveBeenCalledTimes(2);
   expect(send.sendPhoto.mock.calls[0][2]).toEqual({caption:'Caption one',reply_markup:keyboard});expect(send.sendPhoto.mock.calls[1][2]).toEqual({caption:'Caption two',reply_markup:keyboard});
   const photo=send.sendPhoto.mock.calls[0][1] as InputFile;expect(photo.filename).toBe('lowwin-welcome.jpg');
+  expect(send.sendPhoto.mock.calls[1][1]).toBe('telegram-photo-id');
  });
  it('uses the homepage artwork for each language and reads shared paths once',async()=>{
   const {sendWelcomeBanner}=await import('../src/modules/bot/welcome-banner'),send=api();
@@ -59,4 +60,21 @@ describe('post-contact durable delivery',()=>{
   if(result==='VERIFIED')expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({create:expect.objectContaining({kind:'CONTACT_CONFIRMED',payload:{telegramId:'7',botId:'fixture-bot'}})}));
   expect(update).toHaveBeenCalledWith(expect.objectContaining({data:{processedAt:expect.any(Date),payload:{},lastError:null}}));
  });
+});
+
+it('wakes the welcome handler only after saving a new authenticated private start',async()=>{
+ const {receiveUpdate}=await import('../src/modules/bot/webhook');
+ const createMany=vi.fn().mockResolvedValueOnce({count:1}).mockResolvedValueOnce({count:0}).mockResolvedValueOnce({count:1});
+ const client={botUpdate:{createMany}} as unknown as PrismaClient,onStart=vi.fn();
+ const message={chat:{id:7,type:'private'},from:{id:7,is_bot:false},text:'/start',entities:[{type:'bot_command',offset:0,length:6}]};
+ const request=(update_id:number,secret:string,body=message)=>new Request('http://localhost/api/bot/webhook',{
+  method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':secret},body:JSON.stringify({update_id,message:body}),
+ });
+ expect((await receiveUpdate(request(1,'wrong'),client,'fixture',onStart)).status).toBe(403);
+ expect((await receiveUpdate(request(1,'fixture'),client,'fixture',onStart)).ok).toBe(true);
+ await receiveUpdate(request(1,'fixture'),client,'fixture',onStart);
+ await receiveUpdate(request(2,'fixture',{...message,chat:{id:9,type:'group'}}),client,'fixture',onStart);
+ expect(createMany).toHaveBeenCalledTimes(3);
+ expect(onStart).toHaveBeenCalledExactlyOnceWith(1n);
+ expect(createMany.mock.invocationCallOrder[0]).toBeLessThan(onStart.mock.invocationCallOrder[0]);
 });

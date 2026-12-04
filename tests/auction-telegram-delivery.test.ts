@@ -36,7 +36,7 @@ describe('concise auction Telegram messages',()=>{
    reply_markup:{inline_keyboard:[[{text:'ጨረታውን ይመልከቱ',web_app:{url:'https://lowwin.test/auctions/rugass-power-bank'}}],[TELEGRAM_CHANNEL_BUTTON]]},
   });
  });
- it.each(['AUCTION_UPCOMING','AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS'])('skips queued %s delivery',async kind=>{
+ it.each(['AUCTION_UPCOMING_1_HOUR','AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS'])('skips queued %s delivery',async kind=>{
   const f=fixture();f.row.kind=kind;await dispatchOne(f.client,f.bot);
   expect(f.row).toMatchObject({state:'SKIPPED',lastError:'NOTIFICATION_RETIRED'});expect(f.sendPhoto).not.toHaveBeenCalled();expect(f.sendMessage).not.toHaveBeenCalled();
   expect(f.tx.notificationInbox.upsert).not.toHaveBeenCalled();

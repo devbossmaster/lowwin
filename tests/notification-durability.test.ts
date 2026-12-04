@@ -15,7 +15,7 @@ import {installTelegramRateLimit} from '../src/modules/notifications/telegram-ra
 import {notificationDatabaseSnapshot,notificationTimingSnapshot} from '../src/modules/notifications/diagnostics';
 import {beforeNotificationSend} from '../src/modules/notifications/send-gate';
 import {retireAuctionEndingAlerts,retireAuctionPromotions} from '../src/modules/notifications/service';
-import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds} from '../src/modules/notifications/policy';
+import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind,upcomingReminder} from '../src/modules/notifications/policy';
 import {bidAuction} from './bid-fixtures';
 
 const url=process.env.NOTIFICATION_DURABILITY_TEST_DATABASE_URL??process.env.TEST_DATABASE_URL;
@@ -94,7 +94,7 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
   expect((await broadcastHistory(db,{page:1,q:marker,source:'automatic'})).items.find(item=>item.id===root.id))
    .toMatchObject({sent:2,pending:1,canDelete:false,deletion:{deleted:1,expired:1}});
  });
- it('queues only the four closing windows across overlapping scans with UTC audience cutoffs',async()=>{
+ it('queues four closing windows and one 24-hour reminder across overlapping UTC scans',async()=>{
   const ending=await Promise.all(endingReminders.map(async reminder=>{
    const auction=await bidAuction(db,{isDemo:false,endDelayMs:(reminder.minMs+reminder.maxMs)/2});
    await db.auction.update({where:{id:auction.id},data:{controlVersion:7}});
@@ -140,7 +140,8 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
    expect(row.nextAttemptAt).toEqual(row.createdAt);
   }
   expect(rows.filter(row=>ending.some(entry=>(row.payload as {auctionId:string}).auctionId===entry.id))).toHaveLength(4);
-  const excludedIds=new Set([hidden.id,demo.id,later.id,...upcoming.map(auction=>auction.id)]);
+  expect(registered.get(upcomingReminder.keyPrefix+upcoming[0].id)?.payload).toMatchObject({auctionId:upcoming[0].id,deliveryKind:upcomingReminder.kind});
+  const excludedIds=new Set([hidden.id,demo.id,later.id,...upcoming.slice(1).map(auction=>auction.id)]);
   expect(rows.some(row=>excludedIds.has((row.payload as {auctionId:string}).auctionId))).toBe(false);
   expect(await scheduleGlobalAlerts(db)).toBe(0);
   const reminder=ending.at(-1)!,closingRoot=registered.get(reminder.key)!;
@@ -188,6 +189,25 @@ describe.skipIf(!url)('durable Telegram delivery: isolated database, simulated t
   expect(await db.$transaction(tx=>expandCampaign(tx,root))).toBe(0);
   expect(await db.outbox.findUnique({where:{id:root.id}})).toMatchObject({state:'SKIPPED',lastError:'NOTIFICATION_RETIRED'});
   expect(await db.outbox.count({where:{key:{startsWith:`${key}:user:`}}})).toBe(0);
+ });
+ it('queues a 24-hour reminder once and skips a second message right after publication',async()=>{
+  const item=await bidAuction(db,{isDemo:false}),now=Date.now();
+  const startsAt=new Date(now+upcomingReminder.leadMs-60_000);
+  const create=(lead:number)=>db.auction.create({data:{
+   code:`UP-${randomUUID()}`,slug:`up-${randomUUID()}`,status:'SCHEDULED',startsAt,
+   endsAt:new Date(now+2*upcomingReminder.leadMs),publishedAt:new Date(startsAt.getTime()-lead),
+   productId:item.productId,categoryId:item.categoryId,fulfillmentSummary:'Fixture',fulfillmentRegion:'Fixture',
+  }});
+  const [established,justPublished]=await Promise.all([create(2*upcomingReminder.leadMs),create(upcomingReminder.leadMs+500)]);
+  const publication=await db.$transaction(tx=>queueGlobal(tx,`global:upcoming-published:${justPublished.id}`,upcomingPublicationKind,{auctionId:justPublished.id}));
+  await Promise.all([scheduleGlobalAlerts(db),scheduleGlobalAlerts(db)]);
+  const reminderKey=upcomingReminder.keyPrefix+established.id;
+  expect(await db.outbox.findUnique({where:{key:reminderKey}})).toMatchObject({payload:{deliveryKind:upcomingReminder.kind,scheduledStartAt:startsAt.toISOString()}});
+  expect(await db.outbox.findUnique({where:{key:upcomingReminder.keyPrefix+justPublished.id}})).toBeNull();
+  expect(await db.$transaction(tx=>expandCampaign(tx,publication))).toBeGreaterThan(0);
+  const send=vi.fn(async()=>({message_id:413}));
+  expect(await dispatchBatch(db,fake(send),{kind:upcomingPublicationKind,limit:1})).toBe(1);
+  expect(send).toHaveBeenCalledOnce();
  });
  it('retires deadline reminders in two database statements without stopping an active send lease',async()=>{
   const now=new Date(),auctionId=randomUUID(),ending=endingReminders[0].kind;

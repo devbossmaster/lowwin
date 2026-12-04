@@ -5,6 +5,7 @@ import {mkdirSync} from 'node:fs';
 import {signedLaunch} from '../helpers';
 import {verifyFixtureContact} from '../contact-fixtures';
 import {creditDevelopmentPoints,reconcile} from '../../src/modules/wallet/ledger';
+import {bidAuction} from '../bid-fixtures';
 
 test('account header: real balance, wallet sheet, profile avatar, language and unread updates',async({page},info)=>{
  page.setDefaultTimeout(30000);
@@ -13,10 +14,15 @@ test('account header: real balance, wallet sheet, profile avatar, language and u
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));let failAvatar=false;
  try{
   const id=randomInt(9800000000,9900000000);await verifyFixtureContact(db,id);
+  const finalHour=await bidAuction(db,{isDemo:false,endDelayMs:30*60_000});
   await page.route('https://telegram.org/**',route=>route.fulfill({body:''}));
   await page.route('https://header-avatar.example.test/**',route=>route.fulfill(failAvatar?{status:404,body:''}:{contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGM4uUj9PwAGXAKS+wdFZgAAAABJRU5ErkJggg==','base64')}));
   await page.addInitScript(({data})=>{window.Telegram={WebApp:{initData:data,ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){}}};},{data:signedLaunch({user:JSON.stringify({id,first_name:name,photo_url:'https://header-avatar.example.test/avatar.png'})},process.env.TELEGRAM_BOT_TOKEN)});
   await page.goto('/');await expect(page.locator('#home-headline')).toBeVisible();const header=page.getByRole('banner',{name:'Mini App header'}),balance=header.getByRole('link',{name:'Wallet, 0.00 ETB',exact:true});
+  await expect(header.getByRole('button',{name:/^Browse auctions/})).toHaveCount(0);
+  const urgentTimer=page.locator('.auction-card').filter({has:page.locator(`a[href="/auctions/${finalHour.publicCode}"]`)}).locator('[data-countdown-final-hour]');
+  await expect(urgentTimer).toHaveAccessibleName(/^Final hour\./);
+  await expect(urgentTimer.locator('[data-countdown-tile]').first()).toHaveCSS('color','rgb(143, 30, 34)');
   await expect(header.locator('[data-header-balance]')).toHaveText('0.00ETB');await expect(balance).toHaveAttribute('href','/profile#wallet');await expect(balance).toHaveCSS('color','rgb(255, 255, 255)');
   const capsule=await balance.locator('..').evaluate(node=>{const shape=getComputedStyle(node,'::before'),box=node.getBoundingClientRect();return {height:box.height-parseFloat(shape.top)-parseFloat(shape.bottom),color:shape.backgroundColor}});expect(capsule.height).toBe(28);expect(capsule.color).toBe('rgb(37, 99, 235)');
   await header.screenshot({path:root+'/header-'+info.project.name+'-zero.png'});
@@ -34,7 +40,7 @@ test('account header: real balance, wallet sheet, profile avatar, language and u
   const deposit=header.getByRole('link',{name:'Deposit',exact:true});await deposit.click();const topUp=page.getByRole('dialog',{name:'Add funds',exact:true});await expect(topUp).toBeVisible();await expect(topUp.locator('[data-payment-action]')).toHaveText('Continue to payment');await expect(topUp.locator('[data-wallet-top-up] input[inputmode="decimal"]')).toHaveValue('');await page.keyboard.press('Escape');await expect(topUp).toHaveCount(0);await expect(deposit).toBeFocused();
   const navigation=page.getByRole('navigation',{name:'Your navigation',exact:true});await navigation.getByRole('link',{name:'Me',exact:true}).click();await expect(page).toHaveURL(/\/profile$/);await expect(header).toHaveCount(0);const account=page.getByRole('region',{name:'Your account',exact:true});await expect(account.getByRole('heading',{name,exact:true})).toBeVisible();const avatar=account.locator('img');await expect.poll(()=>avatar.evaluate((image:HTMLImageElement)=>image.complete&&image.naturalWidth>0)).toBe(true);
   failAvatar=true;await page.reload();await expect(account.locator('img')).toHaveCount(0);await expect(account).toContainText('AW');await page.screenshot({path:root+'/profile-'+info.project.name+'-fallback.png'});
-  await navigation.getByRole('link',{name:'Home',exact:true}).click();await expect(header).toBeVisible();await header.getByRole('button',{name:/^Browse auctions/}).click();await page.getByRole('dialog',{name:'Auctions',exact:true}).getByRole('link',{name:'Browse all auctions',exact:true}).click();await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toHaveCount(0);await expect(header).toBeVisible();expect(new URL(page.url()).pathname).toBe('/');
+  await navigation.getByRole('link',{name:'Home',exact:true}).click();await expect(header).toBeVisible();await page.getByRole('navigation',{name:'Your navigation'}).getByRole('button',{name:/^Browse auctions/}).click();await page.getByRole('dialog',{name:'Auctions',exact:true}).getByRole('link',{name:'Browse all auctions',exact:true}).click();await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toHaveCount(0);await expect(header).toBeVisible();expect(new URL(page.url()).pathname).toBe('/');
   const language=header.getByRole('button',{name:'Language: English',exact:true});await language.focus();await page.keyboard.press('ArrowDown');await expect(page.getByRole('menuitemradio',{name:'English',exact:true})).toBeFocused();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await expect(page.locator('html')).toHaveAttribute('lang','am');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await header.screenshot({path:root+'/header-'+info.project.name+'-am.png'});await header.getByRole('button',{name:'ቋንቋ: አማርኛ',exact:true}).click();await page.getByRole('menuitemradio',{name:'English',exact:true}).click();
   await page.route('**/api/wallet',route=>route.fulfill({status:503,json:{error:'Unavailable'}}));await page.evaluate(()=>window.dispatchEvent(new Event('lowin-wallet-updated')));await expect(header.locator('[data-header-balance]')).toHaveText('1234.50ETB');await page.unroute('**/api/wallet');await page.evaluate(()=>window.dispatchEvent(new Event('lowin-wallet-updated')));await expect(header.locator('[data-header-balance]')).toHaveText('1234.50ETB');expect(await reconcile(db)).toEqual([]);expect(errors).toEqual([]);
  }finally{await db.$disconnect()}

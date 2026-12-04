@@ -51,6 +51,17 @@
  font-size:min(1rem,calc(3.125rem / var(--flap-digits,2)));font-weight:800;
 }
 .homeClock [data-countdown-ended]{font-size:.8125rem}
+.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>.homeClock:global(.card-clock):has([data-countdown-final-hour]){
+ background:#fff1ef;
+ box-shadow:inset 0 0 0 1px #dc8a83;
+}
+.homeCard:global(.auction-card) .homeFacts .homeClock [data-countdown-final-hour] [data-countdown-tile]{
+ --flap-face-top:#fff6f5;
+ --flap-face-bottom:#f9dcd8;
+ border-color:#e4aaa4;
+ color:#8f1e22;
+}
+.homeClock [data-countdown-final-hour] [data-countdown-unit]>small{color:#8f1e22}
 .homeCard .utilities{align-items:center;margin-top:0}
 .homeCard .terms{min-height:32px;padding:6px 10px;border-radius:10px}
 .homeCard .utilities .share{position:relative;isolation:isolate;padding-inline:12px;border-radius:12px;background:transparent;font-size:.75rem}

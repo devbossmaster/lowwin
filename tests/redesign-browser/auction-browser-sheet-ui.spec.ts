@@ -10,7 +10,7 @@ type QuickItem={slug:string;code:string;status:string;startsAt:string;endsAt:str
 type Quick={items:QuickItem[];total:number;page:number;pageSize:number;totalPages:number;serverNow:string};
 const quick=(url:string)=>{const parsed=new URL(url);return parsed.pathname==='/api/catalog/auctions'&&parsed.searchParams.get('view')==='quick'};
 const summary=(url:string)=>{const parsed=new URL(url);return parsed.pathname==='/api/catalog/auctions'&&parsed.searchParams.get('view')==='summary'};
-const hammer=(page:Page)=>page.getByRole('banner',{name:'Mini App header',exact:true}).getByRole('button',{name:/Browse auctions|ጨረታዎች/});
+const hammer=(page:Page)=>page.getByRole('navigation',{name:'Your navigation'}).getByRole('button',{name:/Browse auctions|ጨረታዎች/});
 const sheet=(page:Page)=>page.getByRole('dialog',{name:/^(Auctions|ጨረታዎች)$/});
 const rows=(dialog:Locator)=>dialog.locator('[data-auction-code]');
 const root=()=>process.env.AUCTION_BROWSER_REPORT_DIR??'test-results/auction-browser-sheet';

@@ -9,6 +9,8 @@ import {defaultHomeCopy} from '@/components/home-copy';
 type Language='en'|'am';
 const artwork=new Map<string,Promise<Buffer>>();
 const banners=new Map<Language,Promise<Buffer>>();
+type WelcomeApi=Pick<Api,'sendPhoto'|'sendMessage'>;
+const telegramPhotos=new WeakMap<WelcomeApi,Map<Language,string>>();
 const fontfile=resolve('public/fonts/NotoSansEthiopic-Bold.ttf');
 
 async function renderWelcomeBanner(bytes:Buffer,language:Language){
@@ -48,10 +50,24 @@ function welcomeBanner(language:Language){
  }
  return banner;
 }
-export async function sendWelcomeBanner(api:Pick<Api,'sendPhoto'|'sendMessage'>,chatId:string|number,caption:string,reply_markup:InlineKeyboardMarkup|ReplyKeyboardMarkup,language:Language='am'){
+export async function sendWelcomeBanner(api:WelcomeApi,chatId:string|number,caption:string,reply_markup:InlineKeyboardMarkup|ReplyKeyboardMarkup,language:Language='am'){
+ let photos=telegramPhotos.get(api);
+ if(!photos){photos=new Map();telegramPhotos.set(api,photos)}
+ const cachedPhoto=photos.get(language);
+ if(cachedPhoto){
+  try{await api.sendPhoto(chatId,cachedPhoto,{caption,reply_markup});return}
+  catch(error){
+   if(!(error instanceof GrammyError&&error.error_code===400))throw error;
+   if(photos.get(language)===cachedPhoto)photos.delete(language);
+  }
+ }
  let photo:Buffer;
  try{photo=await welcomeBanner(language)}catch{await api.sendMessage(chatId,caption,{reply_markup});return}
- try{await api.sendPhoto(chatId,new InputFile(photo,'lowwin-welcome.jpg'),{caption,reply_markup})}
+ try{
+  const message=await api.sendPhoto(chatId,new InputFile(photo,'lowwin-welcome.jpg'),{caption,reply_markup});
+  const fileId=message.photo?.at(-1)?.file_id;
+  if(fileId)photos.set(language,fileId);
+ }
  catch(error){
   // A rejected photo has not delivered a message. Transport/permission errors
   // remain retryable through the existing durable bot-update handling.
