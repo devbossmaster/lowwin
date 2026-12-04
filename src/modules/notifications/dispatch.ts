@@ -132,8 +132,10 @@ async function dispatchClaim(client:PrismaClient,bot:BotApi,row:ClaimedNotificat
   const imageId='imageId' in content&&typeof content.imageId==='string'?content.imageId:undefined;
   const wantsPhoto=!paymentReceipt&&row.kind!=='DEPOSIT_CREDITED'&&(row.kind!=='BROADCAST'||!!(auctionImage||imageId));
   const local=auctionImage&&!auctionImage.startsWith('/api/')?resolve('public','.'+auctionImage):notificationImage;
-  const version=existsSync(local)?`${statSync(local).mtimeMs}:${statSync(local).size}`:'immutable-media';
-  const photoKey=auctionImage?`auction:${auctionImage}:${version}`:`notification:${imageId??'default'}:${version}`;
+  // Cached Telegram file IDs for the previous rendering include the overlay.
+  const customImageId=auctionImage?undefined:imageId;
+  const version=!customImageId&&existsSync(local)?`${statSync(local).mtimeMs}:${statSync(local).size}`:'immutable-media';
+  const photoKey=auctionImage?`auction:${auctionImage}:${version}`:customImageId?`notification:original:${customImageId}`:`notification:default:${version}`;
   const preparePhoto=async()=>{
    if(paymentReceipt||row.kind==='DEPOSIT_CREDITED')return null;
    let photo=(row.kind.startsWith('AUCTION_')||auctionImage)?(auctionImage?await auctionPhoto(client,auctionImage):null):await notificationPhoto(client,imageId);

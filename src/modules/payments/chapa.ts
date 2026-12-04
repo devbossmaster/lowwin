@@ -437,9 +437,10 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  // Fence every resulting write by our claimed value: an old request must not
  // clear another verifier's lease or replace evidence recorded by its owner.
  const ownedVerification={id,creditJournalId:null,leaseUntil:verificationLease};
- // An open Direct charge already has Chapa's reference. Use that for
- // immediate private checks instead of waiting for the merchant lookup index.
- const directReference=privateFirst&&currentDirect?snapshot.authorizationReference:null;
+ const retainedDirectCompletion=currentDirect&&chapaCompletionStatus(snapshot.verificationCompletionStatus)!==null&&handledSignal>snapshot.verificationHandledSignalVersion;
+ // Give completion events with the original configuration the same fast
+ // provider-reference lookup as an active checkout.
+ const directReference=currentDirect&&(privateFirst||!recoveryBinding&&(retainedDirectCompletion||completionSignal==='SUCCESS'))?snapshot.authorizationReference:null;
  let verificationReference=directReference??snapshot.merchantReference;
  const readPrivateProof=async()=>{
   const raw=await measureChapa('verify',()=>selectedTransport.lookup(verificationReference));
@@ -452,7 +453,6 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   // verification. Ask for private evidence first after an owned wallet return
   // and during the initial Telebirr checks, even when no resume event arrives.
   const authorizationFlow=snapshot.chargeType==='DIRECT'||inlineV2&&snapshot.chargeType==='INLINE';
-  const retainedDirectCompletion=currentDirect&&chapaCompletionStatus(snapshot.verificationCompletionStatus)!==null&&handledSignal>snapshot.verificationHandledSignalVersion;
   if(privateFirst&&!retainedDirectCompletion)try{
    privateProof=await readPrivateProof();
   }catch(error){
@@ -479,7 +479,13 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
     if(waiting)return waiting.auctionId?getChapaCheckout(client,snapshot.userId,id):ownChapaCheckout(waiting);
    }
   }catch(error){if(error instanceof ChapaProviderError&&error.httpStatus===429)throw error;authorizationFeedback=chapaAuthorizationErrorFeedback(error)}
-  privateProof??=await readPrivateProof();
+  if(!privateProof)try{
+   privateProof=await readPrivateProof();
+  }catch(error){
+   if(!directReference||directReference===snapshot.merchantReference||verificationReference!==directReference||!(error instanceof ChapaProviderError&&error.httpStatus===404))throw error;
+   verificationReference=snapshot.merchantReference;
+   privateProof=await readPrivateProof();
+  }
  }catch(error){
   const category=error instanceof ChapaProviderError?error.category:'temporary';
   const policy={configuration:{reason:'PROVIDER_CONFIGURATION_REQUIRED',delay:300000},reference:{reason:'PROVIDER_REFERENCE_UNAVAILABLE',delay:60000},state:{reason:'PROVIDER_STATE_UNAVAILABLE',delay:60000},request:{reason:'PROVIDER_REQUEST_REJECTED',delay:60000},temporary:{reason:'PROVIDER_CONFIRMATION_REQUIRED',delay:error instanceof ChapaProviderError&&error.httpStatus===429?60000:30000}}[category];

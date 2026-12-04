@@ -8,7 +8,7 @@ import {notificationPhoto} from '../src/modules/notifications/service';
 
 const dir=mkdtempSync(join(tmpdir(),'lowwin-notification-'));
 const path=join(dir,'notification.png');
-const missingPath=join(dir,'missing-badge.png');
+const missingPath=join(dir,'missing.png');
 beforeAll(async()=>writeFileSync(path,await sharp({create:{width:160,height:160,channels:4,background:'#0BDA51'}}).png().toBuffer()));
 afterAll(()=>rmSync(dir,{recursive:true,force:true}));
 
@@ -17,19 +17,21 @@ describe('Telegram notification photo',()=>{
   const tx={managedMedia:{findUnique:vi.fn()}} as never;
   expect(await notificationPhoto(tx,undefined,missingPath)).toBeNull();
  });
- it('uploads an authorized cover directly even without the optional badge',async()=>{
+ it('uploads an authorized cover even without the default image',async()=>{
   const bytes=await sharp({create:{width:500,height:400,channels:3,background:'#ffffff'}}).png().toBuffer();
   const tx={managedMedia:{findUnique:vi.fn(async()=>({bytes}))}} as never;
   expect(await notificationPhoto(tx,'media-1',missingPath)).toBeInstanceOf(InputFile);
  });
- it('attaches the provided PNG to notices and includes it on custom broadcasts',async()=>{
+ it('uses the default image alone and does not stamp it onto custom broadcasts',async()=>{
   const bytes=await sharp({create:{width:500,height:400,channels:3,background:'#ffffff'}}).png().toBuffer();
   const findUnique=vi.fn(async()=>({bytes}));
   const tx={managedMedia:{findUnique}} as never;
   expect(await notificationPhoto(tx,undefined,path)).toBeInstanceOf(InputFile);
   const custom=await notificationPhoto(tx,'media-2',path);
   expect(custom).toBeInstanceOf(InputFile);
-  expect((custom as InputFile).filename).toBe('notification.png');
+  const raw=await custom!.toRaw();
+  if(!(raw instanceof Uint8Array))throw Error('Expected an uploaded image buffer.');
+  expect((await sharp(raw).stats()).channels.slice(0,3)).toEqual(Array.from({length:3},()=>expect.objectContaining({min:255,max:255})));
   expect(findUnique).toHaveBeenCalledTimes(1);
  });
  it.each([[540,900],[900,55],[900,12],[12,900],[40,40]])('keeps %s × %s covers within Telegram photo dimensions',async(width,height)=>{

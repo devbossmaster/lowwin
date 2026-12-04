@@ -1,11 +1,32 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import type {Outbox} from '@prisma/client';
+import {createHash} from 'node:crypto';
+import {statSync} from 'node:fs';
+import {InputFile} from 'grammy';
+import sharp from 'sharp';
 import {dispatchBatch} from '../src/modules/notifications/dispatch';
 import {notificationDispatchFixture} from './notification-dispatch-fixture';
 import {TELEGRAM_CHANNEL_BUTTON} from '../src/lib/telegram-community';
 
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs()});
 describe('immutable broadcast preparation across worker batches',()=>{
+ it('uploads the clean photo when a previous broadcast cached the same upload with an overlay',async()=>{
+  vi.stubEnv('MINI_APP_URL','https://lowwin.test');vi.stubEnv('TELEGRAM_BOT_TOKEN','123456789:fixture-only');
+  const now=new Date(),imageId='broadcast-overlay-regression';
+  const row:Outbox={id:'broadcast-photo',key:'broadcast:photo:player',kind:'BROADCAST',payload:{recipientUserId:'player',body:'Reviewed announcement',href:'/',imageId},createdAt:now,nextAttemptAt:new Date(0),state:'PENDING',attempts:0,sentAt:null,lastError:null,leaseToken:null,leaseUntil:null,claimedAt:null,settlementId:null,testRunId:null};
+  const f=notificationDispatchFixture([row],now),{mtimeMs,size}=statSync('public/notification.png');
+  const legacyKey=createHash('sha256').update(`notification:${imageId}:${mtimeMs}:${size}`).digest('hex');
+  const findUnique=vi.fn(async({where}:{where:{botId_contentKey:{contentKey:string}}})=>
+   where.botId_contentKey.contentKey===legacyKey?{fileId:'old-file-with-overlay'}:null);
+  Object.assign(f.tx.telegramMediaCache,{findUnique});
+  const bytes=await sharp({create:{width:80,height:100,channels:3,background:'#ffffff'}}).png().toBuffer();
+  Object.assign(f.tx,{managedMedia:{findUnique:vi.fn(async()=>({bytes}))}});
+  const sendPhoto=vi.fn(async()=>({message_id:1,photo:[{file_id:'clean-file'}]}));
+  await dispatchBatch(f.client,{api:{sendPhoto}} as never,{limit:1});
+  expect(findUnique).toHaveBeenCalledOnce();
+  expect(sendPhoto).toHaveBeenCalledWith('900000001',expect.any(InputFile),expect.objectContaining({caption:'Reviewed announcement'}));
+  expect(row.state).toBe('SENT');
+ });
  it('models a 60-second window with one content read and a fresh final gate per actual send',async()=>{
   vi.stubEnv('MINI_APP_URL','https://lowwin.test');vi.stubEnv('TELEGRAM_BOT_TOKEN','123456789:fixture-only');
   const now=new Date(),jobs:Outbox[]=[],f=notificationDispatchFixture(jobs,now);

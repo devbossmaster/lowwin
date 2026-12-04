@@ -43,7 +43,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   let id='',merchant='',status='PENDING',validationStatus='PENDING',authType='USSD',initializationStatus='PENDING',capable=true,patch:Record<string,unknown>={},initializationDates:Record<string,string>={};const reference='CH'+randomUUID();
   const proof=()=>({status:'success',data:{merchant_reference:merchant,chapa_reference:reference,amount:4000,currency:'ETB',status,mode:'test',payment_method:paymentMethod,meta:{checkout_id:id},...patch}});
   const direct=vi.fn(async(request:ChapaDirectCreate)=>{merchant=request.merchantReference;const row=await db.chapaCheckout.findUniqueOrThrow({where:{merchantReference:merchant}});id=row.id;expect(request.metadata).toEqual({checkout_id:id});expect(row.flowVersion).toBe(5);return {status:'success',data:{auth_type:authType,chapa_reference:reference,payment_status:initializationStatus,request_id:'req_'+randomUUID(),expires_at:new Date(Date.now()+300000).toISOString(),...initializationDates}}});
-  const lookup=vi.fn(async()=>proof()),validate=vi.fn(async(_input:{reference:string;paymentMethod:string;otp?:string})=>({...proof(),data:{...proof().data,status:validationStatus}}));
+  const lookup=vi.fn(async(_reference:string)=>proof()),validate=vi.fn(async(_input:{reference:string;paymentMethod:string;otp?:string})=>({...proof(),data:{...proof().data,status:validationStatus}}));
   const transport:ChapaTransport={direct,lookup,validate,create:vi.fn(async()=>{throw Error('Hosted creation is forbidden')}),methods:vi.fn(async()=>({status:'success',data:[{name:paymentMethod,slug:paymentMethod,can_process_payments:true,can_process_direct_charge:capable,supported_currencies:{ETB:{default_min:100,default_max:4320000,countries:{ET:{is_enabled:true}}}}}]}))};
   const due=()=>db.chapaCheckout.update({where:{id},data:{nextCheckAt:new Date(0),verificationRetryAfter:null}});
   return {user,auction,quote,command,transport,direct,lookup,validate,id:()=>id,proof,start:(change:Record<string,unknown>={})=>createCurrentDirectCheckout(db,user,{...command,...change},undefined,transport),due,verify:async()=>{await due();return verifyChapaCheckout(db,id,user,undefined,transport)},setStatus:(value:string)=>{status=value},setValidation:(value:string)=>{validationStatus=value},setAuth:(value:string)=>{authType=value},setInitializationStatus:(value:string)=>{initializationStatus=value},setInitializationDates:(value:Record<string,string>)=>{initializationDates=value},setCapable:(value:boolean)=>{capable=value},alter:(value:Record<string,unknown>)=>{patch=value}};
@@ -695,11 +695,23 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect(await f.verify()).toMatchObject({providerStatus:'PENDING',verificationState:'VERIFIED',completionSignalPending:true});
   expect(f.validate).not.toHaveBeenCalled();expect(f.lookup).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('0');expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(0);
  });
+ it.each(['TOP_UP','BID'] as const)('uses the saved provider reference for a %s success webhook with a merchant reference fallback',async purpose=>{
+  const f=await fixture(purpose);await f.start();f.setStatus('SUCCESS');
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:f.id()}});
+  if(purpose==='BID')f.lookup.mockRejectedValueOnce(new ChapaProviderError(404,'NOT_FOUND'));
+  const result=await verifyChapaWebhookCheckout(db,stored,f.transport,'SUCCESS');
+  expect(result).toMatchObject({status:purpose==='BID'?'BID_ACCEPTED':'CREDITED',providerStatus:'SUCCESS'});
+  expect(f.lookup.mock.calls.map(([reference])=>reference)).toEqual(purpose==='BID'?[stored.authorizationReference,stored.merchantReference]:[stored.authorizationReference]);
+  expect(f.validate).not.toHaveBeenCalled();
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+ });
  it('fulfills a retained completion signal only after private success and credits the original operation once',async()=>{
   const f=await fixture();await f.start();await verifyChapaCheckout(db,f.id(),f.user,undefined,f.transport,'webhook',undefined,'SUCCESS');
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:f.id()}});
   f.lookup.mockClear();f.setStatus('SUCCESS');
   expect(await f.verify()).toMatchObject({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED',completionSignalPending:false});
   expect(f.validate).not.toHaveBeenCalled();expect(f.lookup).toHaveBeenCalledOnce();expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');
+  expect(f.lookup).toHaveBeenCalledWith(stored.authorizationReference);
   await f.verify();expect(f.lookup).toHaveBeenCalledOnce();expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);expect(await reconcile(db)).toEqual([]);
  });
  it('keeps rejected OTP on the same attempt and requires private success after a corrected code',async()=>{
