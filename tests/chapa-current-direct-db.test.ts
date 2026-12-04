@@ -527,7 +527,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   f.setStatus('SUCCESS');
   const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(vi.fn(async()=>{}))).resolves.toMatchObject({status:'BID_ACCEPTED',verificationState:'VERIFIED'});
-  expect(f.lookup).toHaveBeenCalledOnce();expect(f.validate).not.toHaveBeenCalled();
+  expect(f.lookup).toHaveBeenCalledExactlyOnceWith(order.authorizationReference);expect(f.validate).not.toHaveBeenCalled();
   expect(await db.bid.count({where:{userId:f.user}})).toBe(2);
   expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
  });
@@ -548,14 +548,14 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect(f.lookup.mock.invocationCallOrder[0]).toBeLessThan(f.validate.mock.invocationCallOrder[0]);
   expect(f.validate.mock.invocationCallOrder[0]).toBeLessThan(f.lookup.mock.invocationCallOrder[1]);
  });
- it('privately verifies the saved Chapa reference when the initial merchant lookup is unavailable',async()=>{
+ it('privately verifies the merchant reference when the initial Chapa reference lookup is unavailable',async()=>{
   const f=await fixture(),{order}=await f.start();f.setStatus('SUCCESS');
   f.lookup.mockRejectedValueOnce(new ChapaProviderError(404,'PAYMENT_NOT_FOUND'));
   const returned=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
   await expect(returned(async()=>{})).resolves.toMatchObject({status:'CREDITED',providerStatus:'SUCCESS'});
   expect(f.lookup).toHaveBeenCalledTimes(2);expect(f.validate).toHaveBeenCalledOnce();
   const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
-  expect(f.lookup).toHaveBeenNthCalledWith(1,stored.merchantReference);expect(f.lookup).toHaveBeenNthCalledWith(2,stored.authorizationReference);
+  expect(f.lookup).toHaveBeenNthCalledWith(1,stored.authorizationReference);expect(f.lookup).toHaveBeenNthCalledWith(2,stored.merchantReference);
  });
  it('checks a historical receipt with a private lookup and no wallet authorization mutation',async()=>{
   const f=await fixture(),{order}=await f.start();

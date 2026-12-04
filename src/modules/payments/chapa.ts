@@ -437,7 +437,10 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  // Fence every resulting write by our claimed value: an old request must not
  // clear another verifier's lease or replace evidence recorded by its owner.
  const ownedVerification={id,creditJournalId:null,leaseUntil:verificationLease};
- let verificationReference=snapshot.merchantReference;
+ // An open Direct charge already has Chapa's reference. Use that for
+ // immediate private checks instead of waiting for the merchant lookup index.
+ const directReference=privateFirst&&currentDirect?snapshot.authorizationReference:null;
+ let verificationReference=directReference??snapshot.merchantReference;
  const readPrivateProof=async()=>{
   const raw=await measureChapa('verify',()=>selectedTransport.lookup(verificationReference));
   return {raw,checkedAt:new Date()};
@@ -453,12 +456,10 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   if(privateFirst&&!retainedDirectCompletion)try{
    privateProof=await readPrivateProof();
   }catch(error){
-   // The merchant reference can briefly be unavailable before the wallet
-   // authorization is visible. Let the usual refresh reconcile that case.
+   // Keep the wallet refresh and the alternate private lookup available if
+   // Chapa has not indexed this reference yet.
    if(!(error instanceof ChapaProviderError&&error.httpStatus===404&&selectedTransport.validate))throw error;
-   // Chapa accepts either reference. After the native authorization refresh,
-   // use the saved Chapa reference if its merchant reference was not indexed.
-   if(currentDirect&&snapshot.authorizationReference)verificationReference=snapshot.authorizationReference;
+   if(directReference)verificationReference=snapshot.merchantReference;
   }
   const firstStatus=privateProof&&parseChapaEvidence(privateProof.raw)?.status;
   const refreshAuthorization=source!=='receipt'&&(!privateProof||firstStatus==='PENDING'||firstStatus==='AUTH_NEEDED');
