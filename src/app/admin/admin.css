@@ -229,6 +229,12 @@
 @media(max-width:1000px){.admin-frame{grid-template-columns:190px minmax(0,1fr)}.admin-topbar{padding:10px 20px}.admin-main{padding:22px 20px 40px}.master-broadcast-layout{grid-template-columns:1fr}.master-message-preview{max-width:360px}}
 @media(max-width:700px){.admin-frame{display:block}.admin-sidebar{width:min(280px,88vw)}.admin-main{padding:20px 14px 34px}.admin-topbar{padding:10px 14px}.admin-context-tabs{padding:0 14px}.admin-root h1{font-size:23px}.admin-root button,.admin-root .admin-button,.admin-root .admin-pagination button,.admin-root .master-table .people-row-actions button{min-height:44px}.admin-root .admin-page-head{flex-wrap:wrap;align-items:center;gap:12px}.admin-root .admin-queue-filter label{flex:1 1 130px;min-width:120px}.admin-root .admin-queue-filter label:first-child{flex:1 0 100%}.admin-root .admin-table-wrap.master-table{display:block;overflow-x:auto;overflow-y:hidden;max-width:100%;border:1px solid var(--admin-line);background:#fff;border-radius:8px}.admin-root .master-table table{min-width:980px;width:100%;display:table}.admin-root .master-table tr{display:table-row;padding:0;margin:0;border:0;border-radius:0}.admin-root .master-table td{display:table-cell;min-width:0;padding:13px 14px;border-bottom:1px solid var(--admin-line)}.master-broadcast-form .admin-two{grid-template-columns:1fr}.admin-root .master-broadcast-form{padding:18px}.master-message-preview{max-width:100%}.master-telegram-message{max-width:360px}.master-admin-auth .admin-access-form{padding:24px 20px}.admin-root .master-overview table{min-width:560px}}
 
+.admin-root .master-admin-auth input:focus {
+  border-color: var(--brand-muted, #657181);
+  outline: 1px solid transparent;
+  outline-offset: 0;
+}
+
 /* November 13: keep staff controls touchable and the shared brand effective. */
 .admin-root .admin-header-end .language-switch button{min-width:44px;min-height:44px}
 .admin-root .admin-text-button{min-height:44px}

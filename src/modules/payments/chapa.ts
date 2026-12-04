@@ -16,7 +16,7 @@ import {BidError,submitBidInTransaction,type BidReceipt} from '../auctions/bids'
 import {auctionMaintenance,sharedAuctionMaintenanceLock} from '../auctions/maintenance';
 import {readAuctionPresentation} from '../auctions/presentation';
 import {isSubmissionFeeOnly} from '../auctions/rules';
-import {ensureWallet,pointsSchema,seedPlatformAccounts} from '../wallet/ledger';
+import {ensureWallet,pointsSchema,postPaymentJournal,seedPlatformAccounts} from '../wallet/ledger';
 import {PAYMENT_TRANSACTION_OPTIONS} from './timing';
 import {measureChapa} from './chapa-timing';
 import {matchesChapaMetadata} from './chapa-metadata';
@@ -134,22 +134,8 @@ async function creditChapaPayment(tx:Tx,order:ChapaCheckout,chapaReference:strin
   await creditDepositBonusInTransaction(tx,order,walletId,issuanceId,journal.id,evidenceHash);
   return journal.id;
  }
- const operationId=randomUUID(),journalId=randomUUID();
- // The normal ledger triggers still project and validate the two postings.
- // Explicit RETURNING dependencies keep all three writes ordered and atomic.
- const postings=await tx.$executeRaw`
-  WITH new_operation AS (
-   INSERT INTO "Operation" (id,"userId",scope,key,"requestHash",result)
-   VALUES (${operationId},${order.userId},'CHAPA_RECEIPT',${order.id},${evidenceHash},${JSON.stringify(result)}::jsonb)
-   RETURNING id
-  ), new_journal AS (
-   INSERT INTO "Journal" (id,"operationId",kind,reference)
-   SELECT ${journalId},id,'CHAPA_RECEIPT',${`chapa:${order.merchantReference}`} FROM new_operation RETURNING id
-  ) INSERT INTO "Posting" (id,"journalId","accountId",delta)
-  SELECT leg.id,j.id,leg.account,leg.delta FROM new_journal j
-  CROSS JOIN (VALUES (${randomUUID()},${issuanceId},-${amount}::numeric),(${randomUUID()},${availableId},${amount}::numeric)) leg(id,account,delta)`;
- if(postings!==2)throw new ChapaError(503,'PAYMENT_UNAVAILABLE','Payment credit could not be recorded. Retry this same payment.');
- return journalId;
+ return postPaymentJournal(tx,{operationId:randomUUID(),userId:order.userId,key:order.id,requestHash:evidenceHash,result,
+  kind:'CHAPA_RECEIPT',reference:`chapa:${order.merchantReference}`,amount:new Prisma.Decimal(amount),debitAccountId:issuanceId,creditAccountId:availableId});
 }
 
 /** Persist the intent BEFORE provider HTTP. All retries reuse this exact body,

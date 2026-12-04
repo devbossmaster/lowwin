@@ -26,13 +26,13 @@ const database=process.env.CHAPA_CURRENT_DIRECT_TEST_DATABASE_URL;
 const sessionSecret='isolated-direct-verification-fixture-secret';
 
 describe.skipIf(!database)('current Direct5 owned creation and private committed fulfillment',()=>{
- let db:PrismaClient,captureBonusPreparation:string[]|undefined;
+ let db:PrismaClient,captureQueries:string[]|undefined;
  beforeAll(async()=>{
   const url=new URL(database!);if(url.hostname!=='127.0.0.1'||!url.pathname.endsWith('_test'))throw Error('Fresh isolated loopback test database required');
   Object.assign(process.env,{DATABASE_URL:database,DIRECT_URL:database,NODE_ENV:'test',APP_ENV:'local',CHAPA_MODE:'test',CHAPA_SCHEMA_READY:'true',CHAPA_PRIVATE_KEY:'CHAPA_TEST_'+'a'.repeat(40),CHAPA_PUBLIC_KEY:'',CHAPA_WEBHOOK_SECRET:'c'.repeat(64),CHAPA_ENABLED:'true',CHAPA_RECOVERY_ENABLED:'true',CHAPA_INLINE_ENABLED:'false',CHAPA_WEBHOOK_SIGNATURE_PROFILE:'raw_body',PAYMENT_GATEWAY:'CHAPA',BETTER_AUTH_URL:'https://lowwin.test',MINI_APP_URL:'https://lowwin.test',DEV_POINTS_ENABLED:'true',DEV_IDENTITY_ENABLED:'false',STAGING_DEMO_ENABLED:'false',WALLET_BIDS_ENABLED:'true',TELEGRAM_BOT_TOKEN:TEST_TOKEN,TELEGRAM_BOT_USERNAME:'lowin_test_bot',TELEGRAM_WEBHOOK_SECRET:'local-direct-contact-webhook-secret-thirty-two',PHONE_CONTACT_KEY_ID:'direct-test',PHONE_CONTACT_KEYS:JSON.stringify({'direct-test':'e'.repeat(64)}),PHONE_CONTACT_HASH_KEY:'f'.repeat(64),REFERRAL_REWARDS_SCHEMA_READY:'true'});
   execFileSync(process.execPath,[createRequire(import.meta.url).resolve('prisma/build/index.js'),'migrate','deploy'],{env:process.env,stdio:'pipe'});
   const client=new PrismaClient({datasourceUrl:database,log:[{level:'query',emit:'event'}]});
-  client.$on('query',event=>{captureBonusPreparation?.push(event.query)});
+  client.$on('query',event=>{captureQueries?.push(event.query)});
   db=client;await db.referralPolicy.create({data:{enabled:true,discountPercent:10,expiryDays:30,updatedBy:'isolated-direct-owner'}});
  },60000);
  afterAll(async()=>{await db?.$disconnect();const shared=await import('../src/lib/db');await shared.db.$disconnect()});
@@ -250,9 +250,9 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
    // The earlier version of the atomic function returns no row for bonuses.
    vi.mocked(authorize.forCurrentDirectTopUp!).mockResolvedValueOnce(null);
    const queries:string[]=[];
-   captureBonusPreparation=queries;
+   captureQueries=queries;
    let result:Awaited<ReturnType<typeof start>>;
-   try{result=await start('4.00',7)}finally{captureBonusPreparation=undefined}
+   try{result=await start('4.00',7)}finally{captureQueries=undefined}
    const {order}=result;
    const policyQueries=queries.filter(sql=>sql.includes('FROM "DepositBonusPolicy"'));
    expect(policyQueries).toHaveLength(1);
@@ -699,10 +699,13 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const f=await fixture(purpose);await f.start();f.setStatus('SUCCESS');
   const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:f.id()}});
   if(purpose==='BID')f.lookup.mockRejectedValueOnce(new ChapaProviderError(404,'NOT_FOUND'));
-  const result=await verifyChapaWebhookCheckout(db,stored,f.transport,'SUCCESS');
+  const queries:string[]=[];
+  captureQueries=queries;
+  const result=await verifyChapaWebhookCheckout(db,stored,f.transport,'SUCCESS').finally(()=>{captureQueries=undefined});
   expect(result).toMatchObject({status:purpose==='BID'?'BID_ACCEPTED':'CREDITED',providerStatus:'SUCCESS'});
   expect(f.lookup.mock.calls.map(([reference])=>reference)).toEqual(purpose==='BID'?[stored.authorizationReference,stored.merchantReference]:[stored.authorizationReference]);
   expect(f.validate).not.toHaveBeenCalled();
+  expect(queries.filter(sql=>sql.includes('WITH new_operation AS')&&sql.includes('INSERT INTO "Journal"')&&sql.includes('INSERT INTO "Posting"'))).toHaveLength(purpose==='BID'?2:1);
   expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
  });
  it('fulfills a retained completion signal only after private success and credits the original operation once',async()=>{

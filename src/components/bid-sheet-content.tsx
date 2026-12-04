@@ -258,6 +258,12 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
   lock.current=true;payment.beginTiming(true);
   const guardVersion=generation.current;let reuseMissingKey=false;
   const sendingExternal=!zero&&method!=='wallet';
+  const attempt=quoteAttempt.current=bidQuoteAttemptFor(quoteAttempt.current,fingerprint);
+  // A cold or retried quote can run while we recover a previous payment.
+  // A charge still requires both the owned recovery check and the approved quote.
+  const preparingQuote=sendingExternal?loadQuote(attempt).then(
+   value=>({ok:true as const,value}),error=>({ok:false as const,error}),
+  ):null;
   if(sendingExternal)setBusy(true);
   try{
    const recovery=await payment.recoverSelection({purpose:'BID',numbers:draft.numbers},sendingExternal);
@@ -266,17 +272,18 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    if(recovery==='original'){presentPayment();void payment.check();return}
   }catch{reportError(text('Could not check an earlier bid payment. Reconnect and try again.','የቀድሞውን የጨረታ ክፍያ ማረጋገጥ አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።'));return}
   finally{if(guardVersion===generation.current){lock.current=false;if(sendingExternal)setBusy(false)}}
-  const attempt=quoteAttempt.current=bidQuoteAttemptFor(quoteAttempt.current,fingerprint);
   setReceipt(null);
   if(zero||method==='wallet'){
    if(attempt.quote&&attempt.walletQuote){retainBidWalletRecovery(getMiniQueryClient(),queryIdentity,attempt.quote);setWalletCommand(null);setWalletRetry(false);await executeWallet({quote:attempt.quote});return}
    const command:WalletBidCommand={...body,key:walletBidAttemptKey(attempt),approvedTotal:total};
    retainWalletBidCommand(getMiniQueryClient(),queryIdentity,command);setWalletCommand(command);setWalletRetry(false);await executeWallet({command});return;
   }
-  const version=generation.current,controller=new AbortController();controllers.current.add(controller);lock.current=true;setBusy(true);reportError('');presentPayment();
+  const version=generation.current;lock.current=true;setBusy(true);reportError('');presentPayment();
   try{
-   const confirmedQuote=await loadQuote(attempt);
+   const prepared=await preparingQuote!;
    if(generation.current!==version||!isPrivateQueryIdentity(queryIdentity)||quoteAttempt.current!==attempt)return;
+   if(!prepared.ok)throw prepared.error;
+   const confirmedQuote=prepared.value;
    attempt.quote=confirmedQuote;setQuote(confirmedQuote);
    if(etbToCents(confirmedQuote.total)!==totalCents){reportError(text('The total was updated. Review the amount before paying.','ጠቅላላ ክፍያው ተቀይሯል። ከመክፈልዎ በፊት መጠኑን ይመልከቱ።'));return}
    setNumbers(confirmedQuote.lines.map(line=>line.number));setInput('');setEditing(null);
@@ -284,7 +291,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    await payment.createInline(intent,{preserveTiming:true,bidQuote:confirmedQuote,reuseMissingKey});
   }catch(cause){
    if(generation.current===version){reportError(cause instanceof ChapaClientError?cause.message:text('Could not prepare your bids. Please retry.','ጨረታዎችዎን ማዘጋጀት አልተቻለም። እንደገና ይሞክሩ።'));if(cause instanceof ChapaClientError&&['QUOTE_CHANGED','STALE_QUOTE','COUPON_UNAVAILABLE','RETRYABLE_CONFLICT','TERMS_CHANGED'].includes(cause.code)){setQuote(null);quoteAttempt.current=null}own.reload();wallet.reload()}
-  }finally{controllers.current.delete(controller);if(generation.current===version){lock.current=false;setBusy(false)}}
+  }finally{if(generation.current===version){lock.current=false;setBusy(false)}}
  };
 
  const startNewBidPayment=async()=>{

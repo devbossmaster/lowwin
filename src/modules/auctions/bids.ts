@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { adjustAuctionHoldInTransaction } from '@/modules/wallet/holds';
-import { ensureWallet, pointsSchema, seedPlatformAccounts } from '@/modules/wallet/ledger';
+import { ensureWallet, pointsSchema, postPaymentJournal, seedPlatformAccounts } from '@/modules/wallet/ledger';
 import {lockReferralDiscountInTransaction,qualifyReferralInTransaction,redeemReferralInTransaction,ReferralError} from '../referrals/service';
 import {consumeDepositBonusInTransaction,readDepositBonusFunds} from '../wallet/deposit-bonus';
 import {readWalletProjection} from '../wallet/balance';
@@ -182,12 +182,17 @@ async function recordBidInTransaction(tx:Prisma.TransactionClient,command:z.outp
     remainingSubmissions:terms.maxDistinctBids-own.length-1,
     ownBids:[...own.map(item=>({id:item.id,amount:item.amount.toString(),acceptedAt:item.acceptedAt.toISOString()})),{id:bid.id,amount:amount.toString(),acceptedAt:bid.acceptedAt.toISOString()}],
   };
-  await tx.operation.create({data:{id:operationId,userId,scope:'BID',key,requestHash,result:receipt}});
-  if(discount)await redeemReferralInTransaction(tx,userId,bid.id,auction.id,discount);
-  if(fee.feePoints.gt(0)){
-    await tx.journal.create({data:{operationId,kind:'BID_FEE',reference:`bid:${bid.id}`,postings:{create:[
-      {accountId:available.id,delta:fee.feePoints.negated()},{accountId:feeAccount!.id,delta:fee.feePoints},
-    ]}}});
+  if(batchValidated&&!allowDepositBonus&&!discount&&feeAccount){
+    await postPaymentJournal(tx,{operationId,userId,key,requestHash,result:receipt,kind:'BID_FEE',reference:`bid:${bid.id}`,
+      amount:fee.feePoints,debitAccountId:available.id,creditAccountId:feeAccount.id});
+  }else{
+    await tx.operation.create({data:{id:operationId,userId,scope:'BID',key,requestHash,result:receipt}});
+    if(discount)await redeemReferralInTransaction(tx,userId,bid.id,auction.id,discount);
+    if(fee.feePoints.gt(0)){
+      await tx.journal.create({data:{operationId,kind:'BID_FEE',reference:`bid:${bid.id}`,postings:{create:[
+        {accountId:available.id,delta:fee.feePoints.negated()},{accountId:feeAccount!.id,delta:fee.feePoints},
+      ]}}});
+    }
   }
   if(!deferNotification)await enqueueAlert(tx,{key:`bid:${bid.id}:accepted`,kind:'BID_ACCEPTED',auctionId:auction.id,userId,bidId:bid.id});
   if(qualifyReferral)await qualifyReferralInTransaction(tx,userId,bid.id,raw);

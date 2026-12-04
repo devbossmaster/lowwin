@@ -1,5 +1,5 @@
 import '@/lib/decimal-config';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { assertLocalDevelopment } from '@/lib/env';
@@ -14,6 +14,29 @@ export async function ensureWallet(tx: Prisma.TransactionClient, userId: string)
 }
 export async function seedPlatformAccounts(tx: Prisma.TransactionClient) {
   await tx.ledgerAccount.createMany({ data: ['ISSUANCE','FEES','SETTLEMENT'].map(kind => ({ name: `platform:${kind.toLowerCase()}`, kind })), skipDuplicates: true });
+}
+
+/** Insert an operation and its balanced journal in one database round trip.
+ * The caller owns the required locks and the ledger triggers still validate and project both postings. */
+export async function postPaymentJournal(tx:Prisma.TransactionClient,input:{
+  operationId:string;userId:string;key:string;requestHash:string;result:Prisma.InputJsonValue;
+  kind:'CHAPA_RECEIPT'|'BID_FEE';reference:string;amount:Prisma.Decimal;debitAccountId:string;creditAccountId:string;
+}){
+  const journalId=randomUUID(),scope=input.kind==='BID_FEE'?'BID':'CHAPA_RECEIPT';
+  const postings=await tx.$executeRaw`
+    WITH new_operation AS (
+      INSERT INTO "Operation" (id,"userId",scope,key,"requestHash",result)
+      VALUES (${input.operationId},${input.userId},${scope},${input.key},${input.requestHash},${JSON.stringify(input.result)}::jsonb)
+      RETURNING id
+    ), new_journal AS (
+      INSERT INTO "Journal" (id,"operationId",kind,reference)
+      SELECT ${journalId},id,${input.kind},${input.reference} FROM new_operation RETURNING id
+    ) INSERT INTO "Posting" (id,"journalId","accountId",delta)
+    SELECT leg.id,j.id,leg.account,leg.delta FROM new_journal j
+    CROSS JOIN (VALUES (${randomUUID()},${input.debitAccountId},${input.amount.negated()}::numeric),
+      (${randomUUID()},${input.creditAccountId},${input.amount}::numeric)) leg(id,account,delta)`;
+  if(postings!==2)throw Error('Payment journal could not be recorded.');
+  return journalId;
 }
 export async function creditDevelopmentPoints(client: PrismaClient, userId: string, amount: string, key: string) {
   assertLocalDevelopment('points');
