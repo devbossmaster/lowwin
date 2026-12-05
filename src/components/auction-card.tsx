@@ -47,11 +47,11 @@ export function AuctionCard({auction:initialAuction,serverNow,serverObservedAt,p
   </IntentPrefetchLink>
   <div className="auction-card-body">
    <h3><IntentPrefetchLink href={detail}>{title}</IntentPrefetchLink></h3>
-   <div className={homeClock?`card-facts ${badges.homeFacts}`:'card-facts'}>
+   <div className={`${homeClock?`card-facts ${badges.homeFacts}`:'card-facts'} ${upcoming?badges.upcomingFacts:''}`}>
     <span className="card-fee"><MiniPhrase en="Fee" am="ክፍያ"/> <strong>{fee}</strong></span>
-    <span className={badges.bids} data-card-bid-count={bidCount??'unavailable'} data-long-bid-count={homeClock&&bidLabel.length>5||undefined} aria-label={bidCount===null?(am?'የጨረታ ብዛት አልተገኘም':'Bid count unavailable'):(am?`${bidLabel} ጠቅላላ ጨረታዎች`:`${bidLabel} total bids`)}>
+    {!upcoming&&<span className={badges.bids} data-card-bid-count={bidCount??'unavailable'} data-long-bid-count={homeClock&&bidLabel.length>5||undefined} aria-label={bidCount===null?(am?'የጨረታ ብዛት አልተገኘም':'Bid count unavailable'):(am?`${bidLabel} ጠቅላላ ጨረታዎች`:`${bidLabel} total bids`)}>
      <Ticket size={12} aria-hidden="true"/><strong>{bidLabel}</strong><span><MiniPhrase en="bids" am="ጨረታ"/></span>
-    </span>
+    </span>}
     <span className={homeClock?`card-clock ${badges.homeClock}`:'card-clock'}>
      {!homeClock&&<Clock3 size={13} aria-hidden="true"/>}
      {countdown??statusText}

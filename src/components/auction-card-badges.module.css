@@ -6,6 +6,7 @@
 .card:global(.auction-card)>:global(.auction-card-body)>h3{margin:0 0 6px;min-height:0;font-size:17px;line-height:1.35;overflow-wrap:anywhere}
 .card:global(.auction-card)>:global(.auction-card-body)>h3:lang(am){line-height:1.55}
 .card:global(.auction-card)>:global(.auction-card-body)>:global(.card-facts){display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(104px,1fr);align-items:stretch;gap:6px;margin:0 0 8px}
+.card:global(.auction-card)>:global(.auction-card-body)>:global(.card-facts).upcomingFacts{grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr)}
 .bids{display:grid;grid-template-columns:auto auto;align-content:center;align-items:center;justify-content:center;gap:2px 4px;min-width:0;min-height:44px;padding:5px 6px;border-radius:12px;background:var(--brand-soft,#f2f2f7);color:var(--brand-muted,#657181);font-size:10px;line-height:1.35;font-variant-numeric:tabular-nums}.bids svg{flex:none;color:var(--brand-muted,#657181)}.bids strong{font-size:12px!important;overflow-wrap:anywhere}.bids>span{grid-column:1/-1;text-align:center}
 .card:global(.auction-card)>:global(.auction-card-body)>:global(.card-facts)>:global(.card-fee){display:flex;flex-direction:column;min-width:0;min-height:44px;justify-content:center;gap:2px;padding:5px 6px;border-radius:12px;line-height:1.35;text-align:center}
 .card:global(.auction-card)>:global(.auction-card-body)>:global(.card-facts)>:global(.card-fee)>strong{min-width:0;max-width:100%;overflow-wrap:anywhere}
@@ -27,6 +28,9 @@
 .homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts:global(.card-facts){
  display:flex;flex-wrap:nowrap;gap:6px;margin-bottom:6px;
 }
+.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts:global(.card-facts).upcomingFacts{
+ display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.58fr);gap:8px;margin-bottom:8px;
+}
 .homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>:global(.card-fee){flex:1.1 1 0;min-height:40px;padding-inline:4px}
 .homeFacts>.bids{flex:.75 1 0;min-height:40px}
 .homeFacts>.bids[data-long-bid-count]{padding-inline:2px}
@@ -36,6 +40,8 @@
 .homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>.homeClock:global(.card-clock){
  display:flex;flex:1.9 1 0;align-items:center;min-width:124px;padding:4px 5px;
 }
+.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts.upcomingFacts>.homeClock:global(.card-clock){flex:initial;min-width:0;min-height:48px;padding:5px 7px}
+.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts.upcomingFacts>:global(.card-fee){min-height:48px}
 .homeCard:global(.auction-card) .homeFacts .homeClock [data-countdown-group]{
  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;min-width:0;gap:4px;
 }
@@ -50,6 +56,7 @@
  width:100%;min-width:0;border-color:#c9c4d9;color:#1d192a;
  font-size:min(1rem,calc(3.125rem / var(--flap-digits,2)));font-weight:800;
 }
+.homeCard:global(.auction-card) .homeFacts.upcomingFacts .homeClock [data-countdown-tile]{--flap-height:29px}
 .homeClock [data-countdown-ended]{font-size:.8125rem}
 .homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>.homeClock:global(.card-clock):has([data-countdown-final-hour]){
  background:#fff1ef;
