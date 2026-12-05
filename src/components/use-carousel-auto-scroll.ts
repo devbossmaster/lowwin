@@ -2,7 +2,7 @@
 import {useEffect,useState,type RefObject} from 'react';
 
 /** Move slowly while in view and give pointer, keyboard and touch input priority. */
-export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:number,paused:boolean,behavior:'loop'|'loop-right'|'alternate'){
+export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:number,paused:boolean,behavior:'loop'|'loop-right'|'loop-left'|'alternate'){
  const [reduced,setReduced]=useState(true);
  const enabled=!reduced&&count>1;
  useEffect(()=>{
@@ -26,7 +26,7 @@ export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:nu
     return;
    }
    const first=element.firstElementChild as HTMLElement|undefined;
-   const copy=element.children[behavior==='loop-right'?1:count] as HTMLElement|undefined;
+   const copy=element.children[behavior==='loop-right'||behavior==='loop-left'?1:count] as HTMLElement|undefined;
    distance=first&&copy?copy.offsetLeft-first.offsetLeft:0;
   };
 
@@ -68,7 +68,7 @@ export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:nu
   const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;update()},{threshold:.1});
   measure();
   resize?.observe(element);
-  if(behavior==='loop-right'&&element.firstElementChild)resize?.observe(element.firstElementChild);
+  if((behavior==='loop-right'||behavior==='loop-left')&&element.firstElementChild)resize?.observe(element.firstElementChild);
   observer?.observe(element);
   element.addEventListener('pointerenter',enter);
   element.addEventListener('pointerleave',leave);

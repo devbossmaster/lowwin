@@ -33,7 +33,7 @@ function CategoryStrip({categories,query,home=false}:Props){
   observer.observe(group);
   return()=>observer.disconnect();
  },[home]);
- const autoScroll=useCarouselAutoScroll(track,categories.length+1,!home||!overflow,'loop-right');
+ const autoScroll=useCarouselAutoScroll(track,categories.length+1,!home||!overflow,'loop-left');
  const CategoryLink=home?HomeFilterLink:Link;
  const links=(copy:boolean)=>[null,...categories].map(category=>{
   const slug=category?.slug,selected=query?.category===slug;
