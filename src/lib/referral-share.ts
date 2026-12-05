@@ -1,14 +1,12 @@
-export const REFERRAL_SHARE_IMAGE='/images/lowwin-referral-share-20261119.jpg';
-
 export const referralShareCopy={
  en:{
-  title:'Pick your number on LowWin',
-  caption:'🎁 Pick a number. See what’s up for auction.\n\nOn LowWin, the lowest unique bid can win. Join with my invite and explore the prizes.',
-  button:'Explore LowWin',
+  title:'You’re invited to LowWin',
+  caption:'🎁 Come bid with me on LowWin!\n\nPick a number for a prize you like. The lowest unique bid wins. Tap below to join with my invite.',
+  button:'Open LowWin',
  },
  am:{
-  title:'በLowWin ቁጥርዎን ይምረጡ',
-  caption:'🎁 ቁጥርዎን ይምረጡ። ለጨረታ የቀረቡ ሽልማቶችን ይመልከቱ።\n\nበLowWin ትንሹ ብቸኛ ቁጥር ሊያሸንፍ ይችላል። በግብዣዬ ይቀላቀሉኝ።',
+  title:'ወደ LowWin ተጋብዘዋል',
+  caption:'🎁 በLowWin አብረን እንጫረት!\n\nለወደዱት ሽልማት ቁጥር ይምረጡ። ዝቅተኛው ያልተደገመ ቁጥር ያሸንፋል። በግብዣዬ ለመቀላቀል ከታች ይጫኑ።',
   button:'LowWinን ይክፈቱ',
  },
 } as const;

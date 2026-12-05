@@ -73,9 +73,10 @@ export function AdminWorkspace({path}:{path:string[]}){
   const list:Row[]=Array.isArray(data)?data:((data as Row)?.items??[]),item=(!Array.isArray(data)?data:null)??{};
   const showFeeTab=isSubmissionFeeOnly(item.terms?.ruleVersion)||Number(item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints)>0;
   const canAdvanceStart=['SCHEDULED','LIVE'].includes(item.status)&&item.displayStatus==='UPCOMING'&&!!item.startsAt&&!!item.endsAt&&!item.result&&item.acceptedBids===0;
+  const canDeleteUpcoming=canAdvanceStart&&access.permissions.includes('cancel');
   const canReplaceProduct=!!item.product&&['LIVE','UPCOMING'].includes(item.displayStatus)&&!item.result&&!item.settlement;
   const manageTab=(selectedManageTab==='startTime'&&!canAdvanceStart)||(selectedManageTab==='replaceProduct'&&!canReplaceProduct)?'deadline':selectedManageTab;
-  const replacementLabel=phrase('Replace product','ምርት ቀይር');
+  const replacementLabel=phrase('Change product','ምርት ቀይር');
   const managementTools=[...(showFeeTab?[['fee','Submission fee']]:[]),...(canAdvanceStart?[['startTime','Start time']]:[]),['deadline','Deadline'],['presentation','Photos & description'],...(canReplaceProduct?[['replaceProduct',replacementLabel]]:[]),['homeOrder','Home order']];
   const homeOrderEditable=['LIVE','UPCOMING'].includes(item.displayStatus);
   function replaceProduct(selection:AuctionProductReplacement){
@@ -111,8 +112,7 @@ export function AdminWorkspace({path}:{path:string[]}){
       {auctionTab==='manage'&&!item.settlement&&access.role==='OWNER'&&<section id="auction-manage" className="admin-panel"><h2>Manage auction</h2><p>Changes require your current staff permissions and the latest control version. Previous bid receipts remain unchanged.</p><nav className="admin-local-tabs" aria-label="Management tools">{managementTools.map(([tab,label])=><button key={tab} aria-current={manageTab===tab?'page':undefined} onClick={()=>setManageTab(tab)}>{label}</button>)}</nav>
       {manageTab==='replaceProduct'&&canReplaceProduct&&(
         presentationDirty?<p role="status" className="admin-group-note">{phrase('Save your public corrections before replacing the product.','ምርቱን ከመቀየርዎ በፊት ያስተካከሉትን የጨረታ መረጃ ያስቀምጡ።')}</p>:
-        <AdminAuctionProductReplacement key={`${auctionId}:${item.product.id}`} current={item.product} code={item.code} isDemo={item.isDemo}
-         publishedTitle={language==='am'?(item.presentation?.titleAm||item.presentation?.title||item.product.titleAm||item.product.title):(item.presentation?.title??item.product.title)}
+        <AdminAuctionProductReplacement key={`${auctionId}:${item.product.id}`} current={item.product} code={item.code} isDemo={item.isDemo} live={item.displayStatus==='LIVE'}
          busy={busy||uploading} saving={pendingAction==='replaceProduct'} onSave={replaceProduct}/>
       )}
       {canAdvanceStart&&<div className="auction-manage-form" hidden={manageTab!=='startTime'}>
@@ -181,6 +181,24 @@ export function AdminWorkspace({path}:{path:string[]}){
        onSave={body=>run('draft',async()=>{const result=await save('draft',{...(auctionId?{auctionId}:{}),version:item.draft?.version??0,body});router.push(`/admin/auctions/${result.auctionId}`)})}
        onReview={()=>run('preflight',async()=>setPreflight(await read(`auctions/${auctionId}/preflight`)))}
        onPublish={()=>run('publish',async()=>{await save('publish',{auctionId,version:preflight?.version})})}/>}</>}
+    {auctionId&&auctionTab==='manage'&&canDeleteUpcoming&&<section className="admin-panel">
+      <details><summary>Delete upcoming auction</summary>
+        <form className="admin-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{
+          event.preventDefault();
+          const fields=new FormData(event.currentTarget);
+          run('deleteUpcoming',async()=>{
+            await save('deleteUpcoming',{auctionId,version:item.controlVersion,confirmation:fields.get('confirmation')},'Upcoming auction deleted.');
+            router.replace('/admin/auctions');
+          });
+        }}>
+          <p>Permanently delete the listing before it starts. The product stays in your catalog.</p>
+          <Field label={`Type ${item.code} to confirm`} name="confirmation"/>
+          <button className="danger" disabled={busy||uploading||presentationDirty} aria-busy={pendingAction==='deleteUpcoming'}>
+            {pendingAction==='deleteUpcoming'?'Deleting…':'Delete auction'}
+          </button>
+        </form>
+      </details>
+    </section>}
     {data&&section==='auctions'&&auctionId&&!item.publishedAt&&<section className="admin-panel"><details><summary>Delete unused draft</summary><form className="admin-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{event.preventDefault();const f=new FormData(event.currentTarget);run('deleteDraft',async()=>{await save('deleteDraft',{auctionId,confirmation:f.get('confirmation'),reason:f.get('reason')});router.push('/admin/auctions')})}}><p>Only an unpublished draft with no bids, holds or live history can be deleted.</p><label>Reason<textarea name="reason" required maxLength={1000}/></label><Field label={`Type ${item.code} to confirm`} name="confirmation"/><button className="danger" disabled={busy}>Delete draft</button></form></details></section>}
     {data&&section==='reconciliation'&&<section className="admin-panel"><h2>Database reconciliation report</h2><p>Read-only. Corrections require an audited operational investigation; there is no balance editor.</p><p role="status">{item.drift?.length?`${item.drift.length} discrepancies require investigation.`:'No drift found across accounts, holds, bid fees, refunds or settlement charges.'}</p><DataTable rows={item.drift??[]} columns={[["Check",r=>r.kind],["Account or reference",r=>r.name],["Projected",r=>r.projected],["Journal / hold total",r=>r.actual]]}/></section>}
   </>;

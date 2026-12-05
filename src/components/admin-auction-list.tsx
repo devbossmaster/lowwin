@@ -44,10 +44,10 @@ export function AdminAuctionList(){
         {query.data.items.map(item=><tr key={item.id}>
           <td><div className="admin-item"><AdminPhoto src={item.product?.images[0]?.path}/><div><strong>{item.product?.title??'Untitled draft'}</strong><small>{item.code}{item.isDemo?' · DEMO':''}</small></div></div></td>
           <td><Status value={item.displayStatus}/>{item.closeErrorCode&&item.displayStatus==='CLOSING'&&<small>Closing needs investigation</small>}</td>
-          <td>{item.participants} people{item.terms&&item.participants<item.terms.minParticipants&&<small>Below {item.terms.minParticipants}-person minimum</small>}</td>
-          <td>{item.acceptedBids}</td>
+          <td>{item.displayStatus==='UPCOMING'?'—':<>{item.participants} people{item.terms&&item.participants<item.terms.minParticipants&&<small>Below {item.terms.minParticipants}-person minimum</small>}</>}</td>
+          <td>{item.displayStatus==='UPCOMING'?'—':item.acceptedBids}</td>
           <td><small>Starts {eat(item.startsAt)}</small><small>Ends {eat(item.endsAt)}</small></td>
-          <td><Link href={`/admin/auctions/${item.id}`}>{item.displayStatus==='DRAFT'?'Edit draft':['COMPLETED','CANCELLED'].includes(item.displayStatus)?'View result':'Open auction'} →</Link>{owner&&item.displayStatus==='LIVE'&&!item.isDemo&&<Link className="admin-auction-broadcast-link" href={`/admin/notifications?auction=${item.id}`}><Megaphone size={16}/>Broadcast</Link>}</td>
+          <td><Link href={`/admin/auctions/${item.id}`}>{item.displayStatus==='DRAFT'?'Edit draft':['COMPLETED','CANCELLED'].includes(item.displayStatus)?'View result':'Open auction'} →</Link>{owner&&['LIVE','UPCOMING'].includes(item.displayStatus)&&!item.isDemo&&<Link className="admin-auction-broadcast-link" href={`/admin/notifications?auction=${item.id}`}><Megaphone size={16}/>Broadcast</Link>}</td>
         </tr>)}
       </tbody></table>{!query.data.items.length&&<Empty title={`No ${view.replace('-', ' ')} auctions`}>Adjust the filters or choose another tab.</Empty>}</div>
       <Pagination page={query.data.page} total={query.data.total} totalPages={query.data.totalPages} onPage={page=>queue.set({page:String(page)})}/>

@@ -28,10 +28,10 @@ export function auctionCountdownAm(target:Date,now:Date){
 }
 
 /** The manual promotion uses just one unit in its short, reviewed caption. */
-export function auctionPromotionText(title:string,endsAt:Date,now:Date){
- const remaining=endsAt.getTime()-now.getTime();
+export function auctionPromotionText(title:string,target:Date,now:Date,phase:'starts'|'ends'='ends'){
+ const remaining=target.getTime()-now.getTime();
  const [days,hours]=countdownUnits(remaining).map(Number);
- const opening=`${title}\n\nጨረታው ሊያበቃ`;
+ const opening=`${title}\n\nጨረታው ${phase==='starts'?'ሊጀምር':'ሊያበቃ'}`;
  if(!days&&!hours)return `${opening} ከ1 ሰዓት ያነሰ ጊዜ ቀርቷል።`;
  const approximate=remaining%(days?86_400_000:3_600_000)?' ':'';
  const duration=days?daysAm(days):hoursAm(hours);

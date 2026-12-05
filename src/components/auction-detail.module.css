@@ -88,7 +88,28 @@
 .page .bidding :global(.card-action:hover):not(:disabled):not([aria-disabled=true]){background:var(--action-hover,#1d4ed8);color:#fff}
 .page .bidding :global(.card-action:active):not(:disabled):not([aria-disabled=true]){background:var(--action-pressed,#1e40af);transform:scale(.99)}
 .page .bidding :global(.card-action:disabled),.page .bidding :global(.card-action[aria-disabled=true]){background:var(--action-disabled,#dbe7fb);color:var(--action-disabled-ink,#52647f);--surface-ink:var(--action-disabled-ink,#52647f);opacity:1}
-.upcoming{grid-column:1/-1;margin:0;color:var(--brand-muted);font-size:.75rem;line-height:1.5}
+.intro[data-upcoming] .titleRow{grid-template-columns:minmax(0,1fr)}
+.bidOverview[data-upcoming]{
+  grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr);
+  align-items:stretch;
+  gap:var(--space-2);
+}
+.bidOverview[data-upcoming] :is(.fee,.countdownPanel){
+  grid-row:auto;
+  grid-template-rows:none;
+  align-content:center;
+  padding:var(--space-2);
+  border:0;
+  border-radius:12px;
+  background:var(--brand-canvas);
+}
+.bidOverview[data-upcoming] .countdownPanel{justify-items:center;background:#f2f6ff}
+.bidOverview[data-upcoming] .clock{justify-content:center}
+.bidOverview[data-upcoming] .fee dd{min-height:0}
+@media(max-width:350px){
+  .bidOverview[data-upcoming]{grid-template-columns:minmax(0,1fr)}
+  .bidOverview[data-upcoming] .fee{display:flex;align-items:center;justify-content:space-between}
+}
 .page :focus-visible{outline:2px solid var(--action-primary,#2563eb);outline-offset:3px}.page ::selection{background:#dbe7fb;color:#16202c}.page button{cursor:pointer}.page a{text-underline-offset:3px}
 @media(max-width:370px){
   .bidOverview{column-gap:var(--space-2)}

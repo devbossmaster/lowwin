@@ -4,7 +4,8 @@ export function isPublicMiniPage(path:string){
 }
 export function isPublicMiniRead(path:string,method='GET'){
  if(method!=='GET'&&method!=='HEAD')return false;
- return ['/api/catalog/auctions','/api/catalog/categories','/api/catalog/activity','/api/results/recent-winners'].includes(path);
+ return ['/api/catalog/auctions','/api/catalog/categories','/api/catalog/activity','/api/results/recent-winners',
+  '/api/brand/welcome-banner/en.jpg','/api/brand/welcome-banner/am.jpg'].includes(path);
 }
 /** Retained compatibility export: customer pages no longer bypass server auth. */
 export function isMiniAccountShell(_path:string){return false}

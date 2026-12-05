@@ -9,7 +9,7 @@ import styles from './admin-broadcast.module.css';
 const command=<T,>(action:string,input:unknown)=>adminRequest<T>('command',{action,input});
 const acceptedImage=['image/jpeg','image/png','image/webp'];
 const imageInputError='Choose a JPEG, PNG or WebP image up to 2 MiB.';
-export type BroadcastDraft={id:string;text:string;auctionCode:string;imageId:string|null;buttonLabel?:string;miniAppPath?:string;auctionId?:string;draftHash?:string;imagePath?:string|null;title?:string};
+export type BroadcastDraft={id:string;text:string;auctionCode:string;imageId:string|null;buttonLabel?:string;miniAppPath?:string;auctionId?:string;draftHash?:string;imagePath?:string|null;title?:string;upcoming?:boolean};
 const destinations=[['/','Home'],['/my-bids','My bids'],['/winners','Winners'],['/profile','Profile']];
 export function AdminBroadcast({initial,onQueued}:{initial?:BroadcastDraft;onQueued?:()=>void}){
  const [text,setText]=useState(initial?.text??''),[buttonLabel,setButtonLabel]=useState(initial?.buttonLabel??'Open Lowwin'),[miniAppPath,setMiniAppPath]=useState((initial?.miniAppPath==='/auctions/all'?'/':initial?.miniAppPath)||(initial?.auctionCode?`/auctions/${initial.auctionCode}`:'/'));
@@ -42,7 +42,7 @@ export function AdminBroadcast({initial,onQueued}:{initial?:BroadcastDraft;onQue
  }
  return <div className={styles.layout}>
   <section className={`admin-form ${styles.composer}`} aria-label="Compose broadcast">
-   <div className={styles.heading}><Megaphone size={20}/><h2>{initial?.auctionId?'Promote this auction':'New message'}</h2></div>
+   <div className={styles.heading}><Megaphone size={20}/><h2>{initial?.auctionId?(initial.upcoming?'Promote upcoming auction':'Promote this auction'):'New message'}</h2></div>
    {initial?.auctionId&&<p className={styles.auctionTitle}>{initial.title}</p>}
    <label>Message<textarea value={text} maxLength={700} rows={5} disabled={busy||queued} placeholder="What would you like players to know?" onChange={e=>{setText(e.target.value);change()}}/><small>{text.length}/700 · Use {'{name}'} to greet each player by name.</small></label>
    <details className={styles.options}><summary>Image &amp; button</summary>

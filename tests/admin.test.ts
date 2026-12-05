@@ -90,7 +90,7 @@ describe.skipIf(!url)('Master Guide Admin auction operations',()=>{
   const impact=await okay(await get(`auctions/${auction.id}/impact`));expect(impact).toMatchObject({affectedBidders:2,heldPoints:'13',feeRefund:'6'});expect(impact.participants.map((p:{feeRefund:string})=>p.feeRefund)).toEqual(['3','3']);expect(JSON.stringify(impact)).not.toMatch(/amountFrequencies|winningBid|telegram/);
   expect((await get(`auctions/${auction.id}/proof`)).status).toBe(409);
   expect((await cmd('cancel',{key:randomUUID(),auctionId:auction.id,reason:'DEMO cancellation',confirmation:auction.code,impactHash:'0'.repeat(64)})).status).toBe(409);
-  const grant=await client.staffSession.findFirstOrThrow({where:{authMethod:'email-password',session:{userId:ownerId}}});await client.staffSession.update({where:{sessionId:grant.sessionId},data:{credentialAt:new Date(Date.now()-40*60000)}});
+  const grant=await client.staffSession.findFirstOrThrow({where:{authMethod:'email-password',session:{userId:ownerId}}});await client.staffSession.update({where:{sessionId:grant.sessionId},data:{credentialAt:new Date(Date.now()-20*60000)}});
   expect((await get('dashboard')).status).toBe(200);expect((await auth('lowin/staff/step-up',{code:'000000'})).status).toBe(404);
  });
  it('rolls cancellation back if its immutable audit cannot commit',async()=>{
@@ -116,7 +116,7 @@ describe.skipIf(!url)('Master Guide Admin auction operations',()=>{
  it('expires the administrator grant and requires a fresh approved password sign-in',async()=>{
   const grant=await client.staffSession.findFirstOrThrow({where:{authMethod:'email-password',session:{userId:ownerId}}});await client.staffSession.update({where:{sessionId:grant.sessionId},data:{expiresAt:new Date(Date.now()-1000)}});expect((await get('dashboard')).status).toBe(403);
   const login=await auth('sign-in/email',{email,password,rememberMe:false},'');await okay(login);cookie=takeCookie(login);expect((await get('dashboard')).status).toBe(200);
-  const verified=await client.staffSession.findFirstOrThrow({where:{session:{userId:ownerId},authMethod:'email-password'},orderBy:{credentialAt:'desc'}});expect(verified.mfaAt).toBeNull();expect(verified.expiresAt.getTime()-verified.credentialAt.getTime()).toBe(3600000);
+  const verified=await client.staffSession.findFirstOrThrow({where:{session:{userId:ownerId},authMethod:'email-password'},orderBy:{credentialAt:'desc'}});expect(verified.mfaAt).toBeNull();expect(verified.expiresAt.getTime()-verified.credentialAt.getTime()).toBe(1800000);
  });
  it('fails closed for production email and reconciles all account/hold projections',async()=>{
   expect(()=>emailAdapter({...process.env,NODE_ENV:'production'})).toThrow();expect(()=>emailAdapter({...process.env,DATABASE_URL:'postgresql://u:secret@remote.example/prod'})).toThrow();expect(await reconcile(client)).toEqual([]);

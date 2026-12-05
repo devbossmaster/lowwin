@@ -397,7 +397,7 @@ model Auction {
 model AuctionTerms {
   id                   String    @id @default(uuid())
   auctionId            String    @unique
-  auction              Auction   @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  auction              Auction   @relation(fields: [auctionId], references: [id], onDelete: Cascade)
   version              Int       @default(1)
   ruleVersion          String    @default("lowest-unique-v5")
   minParticipants      Int       @default(2)
@@ -421,7 +421,7 @@ model AuctionTerms {
 model AuctionFeeRevision {
   id           String   @id @default(uuid())
   auctionId    String
-  auction      Auction  @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  auction      Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
   version      Int
   feePoints    Decimal  @db.Decimal
   effectiveAt  DateTime @default(dbgenerated("(clock_timestamp() AT TIME ZONE 'UTC')")) @db.Timestamp(6)
@@ -438,7 +438,7 @@ model AuctionFeeRevision {
 model AuctionControlRevision {
   id           String   @id @default(uuid())
   auctionId    String
-  auction      Auction  @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  auction      Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
   version      Int
   kind         String
   before       Json
@@ -1112,7 +1112,7 @@ model AuctionFavorite {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
   auctionId String
-  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
 
   @@id([userId, auctionId])
@@ -1157,7 +1157,7 @@ model AdminAudit {
 
 model AuctionDraft {
   auctionId String   @id
-  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Restrict)
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
   version   Int      @default(1)
   body      Json
   updatedAt DateTime @updatedAt

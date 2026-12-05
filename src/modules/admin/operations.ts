@@ -32,7 +32,7 @@ const homeOrder=z.number().int().min(1).max(maxHomeOrder).nullable();
 export const draftBodySchema=z.object({productId:id,startsAt:z.iso.datetime(),startOnPublish:z.boolean().optional(),endsAt:z.iso.datetime(),minPoints:points,maxPoints:points.optional(),stepPoints:points,entryFeePoints:points,fulfillmentSummary:text(500),fulfillmentSummaryAm:localized(500),fulfillmentRegion:text(160),fulfillmentRegionAm:localized(160),featured:z.boolean().default(false),homeOrder:homeOrder.optional(),maxExtensionMinutes:z.number().int().min(0).max(43200).default(10080),allowPaidShortening:z.boolean().default(false),shortenNoticeMinutes:z.number().int().min(5).max(10080).default(1440)}).strict();
 const schemas={
   category:z.object({key,id:id.optional(),version,name:text(80),nameAm:text(80),slug:text(80).regex(/^[a-z0-9-]+$/),description:text(600),descriptionAm:text(600),visible:z.boolean(),requiresEligibilityReview:z.boolean()}).strict(),
-  product:z.object({key,id:id.optional(),version,title:text(120),titleAm:localized(120),slug:text(100).regex(/^[a-z0-9-]+$/),description:text(1500),descriptionAm:localized(1500),condition:text(100),conditionAm:localized(100),categoryId:id,isDemo:z.boolean(),visible:z.boolean(),imageIds:z.array(id).max(8)}).strict(),
+  product:z.object({key,id:id.optional(),version,title:text(120),titleAm:localized(120),slug:text(100).regex(/^[a-z0-9-]+$/),description:text(1500),descriptionAm:localized(1500),condition:text(100),conditionAm:localized(100),categoryId:id,isDemo:z.boolean(),visible:z.boolean(),imageIds:z.array(id).max(8),imagePaths:z.array(text(2048)).max(8).optional()}).strict(),
   media:z.object({key,mime:z.enum(['image/png','image/jpeg','image/webp']),data:z.string().max(2800000).regex(/^[A-Za-z0-9+/]+={0,2}$/),sourceType:z.enum(['ORIGINAL','LICENSED','SUPPLIED']).default('SUPPLIED'),sourceCredit:z.string().trim().max(300).default(''),purpose:z.enum(['CATALOG','WINNER_PHOTO','WINNER_BANNER']).default('CATALOG'),rightsConfirmed:z.literal(true).optional()}).strict(),
   content:z.object({key,id:z.enum(['home','faq','experience','terms','privacy']),version,body:z.unknown()}).strict(),
   draft:z.object({key,auctionId:id.optional(),version,body:draftBodySchema}).strict(),
@@ -44,6 +44,7 @@ const schemas={
   presentation:z.object({key,auctionId:id,version,title:text(120),titleAm:localized(120),description:text(1500),descriptionAm:localized(1500),condition:text(100),conditionAm:localized(100),imageIds:z.array(id).min(1).max(8),reason:text(1000)}).strict(),
   replaceProduct:z.object({key,auctionId:id,version,productId:id,reason:text(1000),confirmation:text(100)}).strict(),
   deleteDraft:z.object({key,auctionId:id,confirmation:text(100),reason:text(1000)}).strict(),
+  deleteUpcoming:z.object({key,auctionId:id,version,confirmation:text(100)}).strict(),
   deleteProduct:z.object({key,id,version,confirmation:text(120),reason:text(1000)}).strict(),
   removeCancelled:z.object({key,auctionId:id,version,confirmation:text(100),reason:text(1000)}).strict(),
   cancel:z.object({key,auctionId:id,reason:text(1000),confirmation:text(100),impactHash:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
@@ -54,7 +55,7 @@ export const homeContentSchema=z.object({headline:text(90),lead:text(350),headli
 export const faqContentSchema=z.object({items:z.array(z.object({question:text(160),answer:text(1500),questionAm:text(160).optional(),answerAm:text(1500).optional()}).strict()).max(30)}).strict();
 const asJson=(value:unknown)=>JSON.parse(JSON.stringify(value,(_key,item)=>typeof item==='bigint'?item.toString():item)) as Prisma.InputJsonValue;
 async function lockAuction(tx:Prisma.TransactionClient,auctionId:string){const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Auction" WHERE id=${auctionId} FOR UPDATE`;if(!rows.length)throw new AdminError(404,'Auction not found.')}
-async function lockAuctionControl(tx:Prisma.TransactionClient,auctionId:string){
+async function lockAuctionControl(tx:Prisma.TransactionClient,auctionId:string,allowMissing=false){
   // The row-locking SELECT only gets a row after the shared barrier returns.
   // Bound the wait for both locks when editing a published auction.
   const rows=await tx.$queryRaw<{id:string}[]>`
@@ -62,7 +63,123 @@ async function lockAuctionControl(tx:Prisma.TransactionClient,auctionId:string){
     barrier AS MATERIALIZED (SELECT ${sharedAuctionMaintenanceLock} FROM config)
     SELECT a.id FROM barrier CROSS JOIN "Auction" a WHERE a.id=${auctionId} FOR UPDATE OF a
   `;
-  if(!rows.length)throw new AdminError(404,'Auction not found.');
+  if(!rows.length&&!allowMissing)throw new AdminError(404,'Auction not found.');
+}
+
+async function lockProductEdit(tx:Prisma.TransactionClient,productId:string){
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId} FOR UPDATE NOWAIT`;
+  // Publication and replacement lock the auction first. Fail promptly if one
+  // of those writes, or a checkout, is already working on a linked auction.
+  await tx.$queryRaw`
+    SELECT id FROM "Auction" WHERE "productId"=${productId} AND "publishedAt" IS NOT NULL
+      AND (presentation IS NULL OR (status IN ('SCHEDULED','LIVE') AND "endsAt">clock_timestamp() AT TIME ZONE 'UTC'))
+    ORDER BY id FOR UPDATE NOWAIT
+  `;
+}
+
+type CatalogPhoto={path:string;alt:string;sourceType:string;sourceCredit:string|null};
+function productPresentation(product:{title:string;titleAm:string|null;description:string;descriptionAm:string|null;condition:string;conditionAm:string|null},images:CatalogPhoto[]){
+  const {title,titleAm,description,descriptionAm,condition,conditionAm}=product;
+  return {title,titleAm,description,descriptionAm,condition,conditionAm,images};
+}
+
+async function saveCatalogProduct(tx:Prisma.TransactionClient,data:z.infer<typeof schemas.product>,actorId:string,operationKey:string){
+  const {key:_,id:productId,version:expected,imageIds,imagePaths,...fields}=data;
+  const current=productId?await tx.product.findUnique({where:{id:productId},include:{images:{orderBy:[{sortOrder:'asc'},{id:'asc'}]}}}):null;
+  if(productId&&!current)throw new AdminError(404,'Product not found.');
+  if(current&&current.version!==expected)throw new AdminError(409,'Product changed. Reload before saving.');
+  if(!current&&expected!==0)throw new AdminError(409,'New product must use version zero.');
+  const paths=imagePaths??imageIds.map(id=>`/api/media/${id}`);
+  if(new Set(paths).size!==paths.length)throw new AdminError(422,'Duplicate images are not allowed.');
+  const oldImages=current?.images.map(({path,alt,sourceType,sourceCredit})=>({path,alt,sourceType,sourceCredit}))??[];
+  const retained=new Map(oldImages.map(image=>[image.path,image]));
+  const mediaIds=paths.filter(path=>!retained.has(path)).map(path=>path.replace(/^\/api\/media\//,''));
+  if(mediaIds.some(mediaId=>!id.safeParse(mediaId).success))throw new AdminError(422,'Choose existing photos or upload catalog photos.');
+  const media=await tx.managedMedia.findMany({where:{id:{in:mediaIds},purpose:'CATALOG'},select:{id:true,sourceType:true,sourceCredit:true}});
+  const uploads=new Map(media.map(({id,...image})=>[`/api/media/${id}`,image]));
+  const photos=paths.map(path=>{
+    const existing=retained.get(path);
+    if(existing)return existing;
+    const uploaded=uploads.get(path);
+    if(!uploaded)throw new AdminError(422,'Choose existing photos or upload catalog photos.');
+    return {path,alt:fields.title,...uploaded};
+  });
+  const previousPresentation=current?productPresentation(current,oldImages):null;
+  const presentation=productPresentation(fields,photos);
+  const publicFieldsChanged=!!current&&(JSON.stringify(previousPresentation)!==JSON.stringify(presentation)||current.categoryId!==fields.categoryId);
+  let updatedListings=0;
+  if(current){
+    if(current.isDemo&&!fields.isDemo)throw new AdminError(409,'DEMO inventory cannot become real inventory.');
+    if(current.isDemo!==fields.isDemo&&await tx.auction.count({where:{productId:current.id,publishedAt:{not:null}}})){
+      throw new AdminError(409,'Demo status cannot change after this product has been published.');
+    }
+    if(publicFieldsChanged){
+      const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
+      const linked=await tx.auction.findMany({where:{productId:current.id,publishedAt:{not:null},OR:[
+        {presentation:{equals:Prisma.DbNull}},
+        {status:{in:['SCHEDULED','LIVE']},publishedAt:{lte:now},endsAt:{gt:now},settlement:{is:null},result:{is:null}},
+      ]},select:{id:true,code:true,categoryId:true,presentation:true,controlVersion:true,status:true,publishedAt:true,endsAt:true,settlement:{select:{id:true}},result:{select:{id:true}}}});
+      const active=linked.filter(auction=>['SCHEDULED','LIVE'].includes(auction.status)
+        &&auction.publishedAt&&auction.publishedAt<=now&&auction.endsAt&&auction.endsAt>now&&!auction.settlement&&!auction.result);
+      if(active.length&&!photos.length)throw new AdminError(422,'Keep at least one photo on products in live or upcoming auctions.');
+      if(active.length&&active.some(auction=>auction.categoryId!==fields.categoryId)){
+        await tx.$queryRaw`SELECT id FROM "Category" WHERE id=${fields.categoryId} FOR SHARE NOWAIT`;
+        const category=await tx.category.findUnique({where:{id:fields.categoryId},select:{visible:true,requiresEligibilityReview:true}});
+        if(!category?.visible||category.requiresEligibilityReview||!fields.visible)throw new AdminError(422,'Use a visible product and an eligible category for published listings.');
+      }
+      const legacyIds=linked.filter(auction=>auction.presentation===null).map(auction=>auction.id);
+      if(legacyIds.length&&previousPresentation)await tx.auction.updateMany({
+        where:{id:{in:legacyIds}},
+        data:{presentation:asJson(previousPresentation)},
+      });
+      await tx.product.update({where:{id:current.id},data:{...fields,version:{increment:1}}});
+      await saveProductPhotos(tx,current.id,oldImages,photos);
+      for(const auction of active){
+        const controlVersion=auction.controlVersion+1;
+        await tx.auctionControlRevision.create({data:{
+          auctionId:auction.id,version:controlVersion,kind:'PRESENTATION',actorId,
+          operationKey:`${operationKey}:${auction.id}`,reason:'Catalog product updated',
+          before:asJson({productId:current.id,categoryId:auction.categoryId,presentation:auction.presentation??previousPresentation}),
+          after:asJson({productId:current.id,categoryId:fields.categoryId,presentation,confirmation:auction.code}),
+        }});
+        await tx.auction.update({where:{id:auction.id},data:{categoryId:fields.categoryId,presentation:asJson(presentation),controlVersion}});
+      }
+      updatedListings=active.length;
+    }else{
+      await tx.product.update({where:{id:current.id},data:{...fields,version:{increment:1}}});
+    }
+  }
+  const target=current?.id??(await tx.product.create({data:fields})).id;
+  if(!current)await saveProductPhotos(tx,target,[],photos);
+  const product=await tx.product.findUniqueOrThrow({where:{id:target},include:{images:true}});
+  return {...product,updatedListings};
+}
+
+async function saveProductPhotos(tx:Prisma.TransactionClient,productId:string,oldImages:CatalogPhoto[],photos:CatalogPhoto[]){
+  if(JSON.stringify(oldImages)===JSON.stringify(photos))return;
+  await tx.productImage.deleteMany({where:{productId}});
+  if(photos.length)await tx.productImage.createMany({data:photos.map((image,sortOrder)=>({...image,productId,sortOrder}))});
+}
+
+async function deleteUpcomingAuction(tx:Prisma.TransactionClient,data:z.infer<typeof schemas.deleteUpcoming>,actorId:string,operationKey:string,requestHash:string){
+  const [auction]=await tx.$queryRaw<Array<{
+    id:string;code:string;publicCode:number;productId:string|null;controlVersion:number;startsAt:Date|null;eligible:boolean;now:Date;
+  }>>`
+    SELECT a.id,a.code,a."publicCode",a."productId",a."controlVersion",a."startsAt",
+      public.can_delete_upcoming_auction(a) AS eligible,clock_timestamp() AS now
+    FROM "Auction" a WHERE a.id=${data.auctionId}
+  `;
+  if(!auction)throw new AdminError(404,'Auction not found.');
+  if(auction.controlVersion!==data.version)throw new AdminError(409,'Auction controls changed. Reload before deleting.');
+  if(data.confirmation!==auction.code)throw new AdminError(422,'Type the exact auction code to delete it.');
+  if(!auction.eligible)throw new AdminError(409,'Only upcoming auctions without bids, payment attempts or results can be deleted.');
+  const retired=await retireAuctionPromotions(tx,auction.id,auction.now);
+  const receipt={auctionId:auction.id,publicCode:auction.publicCode,deleted:true,...retired};
+  await tx.adminAudit.create({data:{actorId,action:'DELETEUPCOMING',target:auction.id,operationKey,requestHash,
+    details:{receipt:asJson(receipt),before:asJson({code:auction.code,productId:auction.productId,startsAt:auction.startsAt})},
+  }});
+  await tx.$executeRaw`DELETE FROM "Auction" WHERE id=${auction.id}`;
+  return receipt;
 }
 
 async function replacePublishedAuctionProduct(tx:Prisma.TransactionClient,data:z.infer<typeof schemas.replaceProduct>,actorId:string,operationKey:string){
@@ -252,7 +369,7 @@ async function prepareMedia(data:z.infer<typeof schemas.media>,role:StaffRole){
 export async function adminMutation(client:PrismaClient,headers:Headers,action:AdminAction,raw:unknown,staff?:Awaited<ReturnType<typeof requireAdmin>>) {
   if(!Object.hasOwn(schemas,action))throw new AdminError(404,'Unknown admin command.');
   const scheduleChange=action==='deadline'||action==='startTime';
-  const boundedAuctionControl=scheduleChange||action==='replaceProduct';
+  const boundedAuctionControl=scheduleChange||action==='replaceProduct'||action==='deleteUpcoming';
   const highRisk=boundedAuctionControl||['cancel','publish','fee','homeOrder','presentation','removeCancelled'].includes(action);
   const owner=staff??await requireAdmin(client,headers);
   const input=schemas[action].parse(raw),permission=action==='content'&&['terms','privacy'].includes(schemas.content.parse(input).id)?'settings':highRisk?'cancel':'catalog';
@@ -267,7 +384,7 @@ export async function adminMutation(client:PrismaClient,headers:Headers,action:A
   const receipt=await measureAdmin('transaction',()=>client.$transaction(async tx=>{
     let rankedAuctions:Awaited<ReturnType<typeof lockHomeOrder>>=[];
     if(boundedAuctionControl){
-      await lockAuctionControl(tx,schemas[action].parse(input).auctionId);
+      await lockAuctionControl(tx,schemas[action].parse(input).auctionId,action==='deleteUpcoming');
     }else if(action==='homeOrder'){
       const placement=schemas.homeOrder.parse(input);
       rankedAuctions=await lockHomeOrder(tx,placement.auctionId,placement.homeOrder!==null);
@@ -277,6 +394,10 @@ export async function adminMutation(client:PrismaClient,headers:Headers,action:A
     }else{
       await lockAuctionMaintenance(tx);
       if('auctionId' in input&&input.auctionId)await lockAuction(tx,input.auctionId);
+      if(action==='product'){
+        const {id:productId}=schemas.product.parse(input);
+        if(productId)await lockProductEdit(tx,productId);
+      }
     }
     const operationKey=`${owner.id}:${input.key}`;await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`admin:${operationKey}`},0))`;
     const actor=await requireAdmin(tx,headers,{lock:true,permission});
@@ -293,16 +414,8 @@ export async function adminMutation(client:PrismaClient,headers:Headers,action:A
       if(!mediaPreparation?.ok)throw mediaPreparation?.error??new Error('Missing prepared image.');
       const media=await tx.managedMedia.create({data:{bytes:Uint8Array.from(mediaPreparation.bytes),mime:data.purpose==='WINNER_BANNER'?'image/webp':'image/png',sourceType:data.sourceType,sourceCredit:data.sourceCredit,purpose:data.purpose},select:{id:true,mime:true,sourceType:true,sourceCredit:true,purpose:true}});target=media.id;receipt={...media,path:`/api/media/${media.id}`};
     }else if(action==='product'){
-      const data=schemas.product.parse(input),{key:_,id:productId,version:expected,imageIds,...fields}=data;
-      if(new Set(imageIds).size!==imageIds.length)throw new AdminError(422,'Duplicate images are not allowed.');
-      const media=await tx.managedMedia.findMany({where:{id:{in:imageIds},purpose:'CATALOG'},select:{id:true,sourceType:true,sourceCredit:true}});if(media.length!==imageIds.length)throw new AdminError(422,'Use uploaded catalog images; winner photographs cannot be reused.');
-      if(productId){await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId} FOR UPDATE`;const current=await tx.product.findUniqueOrThrow({where:{id:productId}});if(current.version!==expected)throw new AdminError(409,'Product changed. Reload before saving.');if(current.isDemo&&!fields.isDemo)throw new AdminError(409,'DEMO inventory cannot become real inventory.');if(await tx.auction.count({where:{productId,publishedAt:{not:null}}}))throw new AdminError(409,'Published inventory is frozen. Create a replacement product.');await tx.product.update({where:{id:productId},data:{...fields,version:{increment:1}}});await tx.productImage.deleteMany({where:{productId}});target=productId}
-      else {if(expected!==0)throw new AdminError(409,'New product must use version zero.');target=(await tx.product.create({data:fields})).id}
-      if(imageIds.length)await tx.productImage.createMany({data:imageIds.map((mediaId,sortOrder)=>{
-       const image=media.find(item=>item.id===mediaId)!;
-       return {productId:target,path:`/api/media/${image.id}`,alt:fields.title,sourceType:image.sourceType,sourceCredit:image.sourceCredit,sortOrder};
-      })});
-      receipt=await tx.product.findUniqueOrThrow({where:{id:target},include:{images:true}});
+      const product=await saveCatalogProduct(tx,schemas.product.parse(input),actor.id,operationKey);
+      target=product.id;receipt=product;
     }else if(action==='content'){
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('admin:content',0))`;
       const data=schemas.content.parse(input),body=data.id==='home'?homeContentSchema.parse(data.body):data.id==='faq'?faqContentSchema.parse(data.body):data.id==='experience'?experienceSchema.parse(data.body):legalSchema.parse(data.body),storageId=data.id==='faq'?'faq':'home',current=await tx.siteContent.findUnique({where:{id:storageId}});
@@ -378,6 +491,8 @@ export async function adminMutation(client:PrismaClient,headers:Headers,action:A
       const controlVersion=auction.controlVersion+1;
       await tx.auctionControlRevision.create({data:{auctionId:auction.id,version:controlVersion,kind:'PRESENTATION',before:asJson(current),after:asJson(presentation),actorId:actor.id,reason:data.reason,operationKey}});
       await tx.auction.update({where:{id:auction.id},data:{presentation:asJson(presentation),controlVersion}});target=auction.id;receipt={auctionId:auction.id,controlVersion,presentation};
+    }else if(action==='deleteUpcoming'){
+      return deleteUpcomingAuction(tx,schemas.deleteUpcoming.parse(input),actor.id,operationKey,hash);
     }else if(action==='deleteDraft'){
       const data=schemas.deleteDraft.parse(input),auction=await tx.auction.findUniqueOrThrow({where:{id:data.auctionId},include:{draft:true,_count:{select:{bids:true,holds:true,feeRevisions:true,controlRevisions:true}}}});
       if(data.confirmation!==auction.code)throw new AdminError(422,'Type the exact auction code to delete this draft.');
@@ -412,10 +527,26 @@ export async function adminMutation(client:PrismaClient,headers:Headers,action:A
     }
     await tx.adminAudit.create({data:{actorId:actor.id,action:action.toUpperCase(),target,operationKey,requestHash:hash,details:{receipt:asJson(receipt),...(contentBefore!==undefined?{before:asJson(contentBefore)}:{})}}});return receipt;
   },{timeout:boundedAuctionControl?12000:120000,maxWait:boundedAuctionControl?3000:15000,isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted})).catch(error=>{
-    if(boundedAuctionControl&&error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2010'&&error.meta?.code==='55P03'){
+    if((boundedAuctionControl||action==='product')&&error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2010'&&error.meta?.code==='55P03'){
+      if(action==='product')throw new AdminError(409,'The product or a linked auction is busy. Try saving again.','AUCTION_PRODUCT_BUSY');
+      if(action==='deleteUpcoming')throw new AdminError(409,'The auction is busy. Try deleting it again.','AUCTION_DELETE_BUSY');
       if(action==='startTime')throw new AdminError(409,'The auction is busy. Try saving the start time again.','START_TIME_BUSY');
       if(action==='replaceProduct')throw new AdminError(409,'The auction or product is busy. Try the replacement again.','AUCTION_PRODUCT_BUSY');
       throw new AdminError(409,'The auction is busy. Try saving the deadline again.','DEADLINE_BUSY');
+    }
+    if(action==='deleteUpcoming'&&error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2010'){
+      if(error.meta?.code==='42883')throw new AdminError(503,'The database migration for deleting upcoming auctions has not been applied.','ADMIN_SCHEMA_NOT_READY');
+      if(error.meta?.code==='23503'||error.meta?.code==='LW001')throw new AdminError(409,'This auction has started or has related bids, payments or results. Reload its details.');
+    }
+    if(action==='product'&&error instanceof Prisma.PrismaClientKnownRequestError){
+      if(error.code==='P2002'&&Array.isArray(error.meta?.target)&&error.meta.target.includes('slug')){
+        throw new AdminError(409,'That product URL slug is already in use. Choose another slug in URL settings.');
+      }
+      if(error.code==='P2003')throw new AdminError(409,'The product’s category is unavailable. Reload and choose a category.');
+    }
+    if((action==='replaceProduct'||action==='product')&&error instanceof Error
+      &&/Published auction (schedule and identity are immutable|product replacement requires a matching current control revision)|auction_control_revision_check/.test(error.message)){
+      throw new AdminError(409,'The database rejected the product change. Check the auction status and confirm the latest auction migrations are applied.','AUCTION_PRODUCT_REJECTED');
     }
     throw error;
   });

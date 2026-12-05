@@ -1,5 +1,4 @@
-export const ADMIN_SESSION_HOURS=1;
-export const ADMIN_SESSION_MS=ADMIN_SESSION_HOURS*60*60*1000;
+export const ADMIN_SESSION_MS=30*60*1000;
 export const ADMIN_CHALLENGE_MS=15*60*1000;
 
 /** Only a newly issued, password-authenticated admin session grants access. */

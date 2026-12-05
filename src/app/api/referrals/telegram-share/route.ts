@@ -4,7 +4,8 @@ import {db} from '@/lib/db';
 import {getEnv} from '@/lib/env';
 import {allowIdentityRequest} from '@/lib/rate-limit';
 import {botReferralShareUrl} from '@/lib/referral-invite';
-import {REFERRAL_SHARE_IMAGE,referralShareCopy} from '@/lib/referral-share';
+import {LOWWIN_HOME_BANNER_SRC} from '@/lib/brand';
+import {referralShareCopy} from '@/lib/referral-share';
 import {getMiniSession} from '@/modules/auth/mini-access';
 import {PrivateApiError,privateError,privateHeaders,requireMutationOrigin,smallJson} from '@/modules/auth/private-api';
 import {getReferralPolicy,referralSchemaReady} from '@/modules/referrals/service';
@@ -33,11 +34,12 @@ export async function POST(request:Request){
   const env=getEnv();
   const url=invite&&policy.enabled?botReferralShareUrl(invite.token,env.TELEGRAM_BOT_USERNAME):null;
   if(!url)throw new PrivateApiError(403,'Invitations are unavailable.');
-  const photo=new URL(REFERRAL_SHARE_IMAGE,env.MINI_APP_URL);
+  const photo=new URL(`/api/brand/welcome-banner/${language}.jpg`,env.MINI_APP_URL);
+  photo.searchParams.set('art',LOWWIN_HOME_BANNER_SRC[language].split('/').at(-1)!);
   if(photo.protocol!=='https:')throw new PrivateApiError(503,'Telegram photo sharing is unavailable.');
   const copy=referralShareCopy[language];
   const prepared=await new Api(env.TELEGRAM_BOT_TOKEN,{timeoutSeconds:5}).savePreparedInlineMessage(telegramId,{
-   type:'photo',id:'lowwin-invite',photo_url:photo.href,thumbnail_url:photo.href,title:copy.title,caption:copy.caption,
+   type:'photo',id:'lowwin-invite-v2',photo_url:photo.href,thumbnail_url:photo.href,title:copy.title,caption:copy.caption,
    reply_markup:{inline_keyboard:[[{text:copy.button,url,style:'primary'}]]},
   },{allow_user_chats:true,allow_group_chats:true,allow_channel_chats:true});
   return Response.json({id:prepared.id},{headers:privateHeaders});

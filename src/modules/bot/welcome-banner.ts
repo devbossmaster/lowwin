@@ -36,7 +36,7 @@ async function renderWelcomeBanner(bytes:Buffer,language:Language){
  return sharp(data,{raw:{width:info.width,height:info.height,channels:info.channels}}).composite(overlays).jpeg({quality:85,mozjpeg:true}).toBuffer();
 }
 
-function welcomeBanner(language:Language){
+export function getWelcomeBanner(language:Language){
  let banner=banners.get(language);
  if(!banner){
   const path=LOWWIN_HOME_BANNER_SRC[language];
@@ -62,7 +62,7 @@ export async function sendWelcomeBanner(api:WelcomeApi,chatId:string|number,capt
   }
  }
  let photo:Buffer;
- try{photo=await welcomeBanner(language)}catch{await api.sendMessage(chatId,caption,{reply_markup});return}
+ try{photo=await getWelcomeBanner(language)}catch{await api.sendMessage(chatId,caption,{reply_markup});return}
  try{
   const message=await api.sendPhoto(chatId,new InputFile(photo,'lowwin-welcome.jpg'),{caption,reply_markup});
   const fileId=message.photo?.at(-1)?.file_id;

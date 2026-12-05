@@ -2,7 +2,7 @@
 
 import {createContext,useContext,useId,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
-import {X} from 'lucide-react';
+import {Bell,X} from 'lucide-react';
 import {animate} from 'motion/mini';
 import {useMiniLocale} from './mini-locale';
 import styles from './account-sheet.module.css';
@@ -12,7 +12,7 @@ const FooterTarget=createContext<HTMLElement|null>(null);
 export function AccountSheetFooter({children}:{children:ReactNode}){const target=useContext(FooterTarget);return target?createPortal(children,target):null}
 
 /** Native modal focus containment, Escape handling, and focus restoration. Mount only while open. */
-export function AccountSheet({title,onClose,onBack,onBeforeClose,children,footer,footerPortal=false,headerActions,returnFocusRef,size='content',layout,presentation}:{title:ReactNode;onClose:()=>void;onBack?:()=>void;onBeforeClose?:()=>boolean;children:ReactNode;footer?:ReactNode;footerPortal?:boolean;headerActions?:ReactNode;returnFocusRef?:RefObject<HTMLElement|null>;size?:'content'|'payment';layout?:'bid-entry'|'bid-reference'|'topup-reference'|'checkout'|'auction-browser';presentation?:'centered'}){
+export function AccountSheet({title,onClose,onBack,onBeforeClose,children,footer,footerPortal=false,headerActions,returnFocusRef,size='content',layout,presentation}:{title:ReactNode;onClose:()=>void;onBack?:()=>void;onBeforeClose?:()=>boolean;children:ReactNode;footer?:ReactNode;footerPortal?:boolean;headerActions?:ReactNode;returnFocusRef?:RefObject<HTMLElement|null>;size?:'content'|'payment';layout?:'bid-entry'|'bid-reference'|'topup-reference'|'checkout'|'auction-browser'|'notifications';presentation?:'centered'}){
   const dismissSheet=useSheetBack(onClose,onBack);
   const dismiss=()=>{if(!onBeforeClose?.())dismissSheet()};
   const dialog=useRef<HTMLDialogElement>(null),closeButton=useRef<HTMLButtonElement>(null),close=useRef(onClose),titleId=useId();
@@ -53,7 +53,7 @@ export function AccountSheet({title,onClose,onBack,onBeforeClose,children,footer
   },[presentation]);
   return <dialog ref={dialog} className={styles.sheet} data-size={size} data-layout={layout} data-presentation={presentation} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();close.current()}} onClick={event=>{if(event.target===event.currentTarget){const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)close.current()}}}>
     <div className={styles.handle} aria-hidden="true"/>
-    <header className={styles.header}><h2 id={titleId}>{title}</h2><div className={styles.headerActions}>{headerActions}<button ref={closeButton} type="button" onClick={dismiss} data-sheet-close aria-label={language==='am'?'ዝጋ':'Close'}><X size={19} aria-hidden="true"/></button></div></header>
+    <header className={styles.header}><h2 id={titleId}>{layout==='notifications'&&<Bell size={19} aria-hidden="true"/>}{title}</h2><div className={styles.headerActions}>{headerActions}<button ref={closeButton} type="button" onClick={dismiss} data-sheet-close aria-label={language==='am'?'ዝጋ':'Close'}><X size={19} aria-hidden="true"/></button></div></header>
     <FooterTarget.Provider value={footerTarget}><div className={styles.body} data-sheet-body>{children}</div></FooterTarget.Provider>
     {(footer||footerPortal)&&<footer ref={footerPortal?setFooterTarget:undefined} className={styles.footer} data-sheet-footer>{footer}</footer>}
     <MiniSheetToaster id={noticeId}/>

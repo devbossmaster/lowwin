@@ -35,7 +35,25 @@ function PlayerInbox({onNavigate}:{onNavigate?:()=>void}){
     {data&&<div className={styles.tools}><span>{data.unread} {text('unread','ያልተነበቡ')}</span><button type="button" data-notifications-mark-all disabled={busy||!data.unread} onClick={()=>void markRead()}><CheckCheck size={15} aria-hidden="true"/>{text('Mark all read','ሁሉም ተነብበዋል')}</button></div>}
     {error&&<p className={styles.error} role="alert">{error}<button type="button" onClick={()=>setError('')}>{text('Dismiss','ዝጋ')}</button></p>}
     {data&&!data.items.length&&<div className={styles.empty}><Bell size={24} aria-hidden="true"/><h3>{text('You’re all caught up','አዲስ ማሳወቂያ የለም')}</h3><p>{category==='payments'?text('Payment updates will appear here.','የክፍያ መረጃዎች እዚህ ይታያሉ።'):category==='draws'?text('Auction and draw updates will appear here.','የጨረታ እና የውጤት መረጃዎች እዚህ ይታያሉ።'):text('Your LowWin updates will appear here.','የLowWin መረጃዎች እዚህ ይታያሉ።')}</p></div>}
-    <div className={styles.list} role="list" aria-label={text('Your notifications','የእርስዎ ማሳወቂያዎች')}>{data?.items.map(item=>{const copy=notificationCopy(item,language),Icon=notificationIcon(item.kind);return <article className={styles.notification} role="listitem" data-notification-row data-unread={!item.readAt} key={item.id}><span className={styles.icon}><Icon size={17} strokeWidth={1.8} aria-hidden="true"/></span><div className={styles.content}><div className={styles.heading}><h3><Link href={item.href} prefetch={false} onClick={()=>{if(!item.readAt)void markRead(item.id);onNavigate?.()}}>{copy.title}</Link></h3>{!item.readAt&&<span className={styles.unread} role="img" aria-label={text('Unread','ያልተነበበ')}/>}</div><p>{copy.body}</p><div className={styles.meta}><time dateTime={item.createdAt}>{notificationAge(item.createdAt,language)}</time>{!item.readAt&&<button type="button" data-notification-mark-read disabled={busy} onClick={()=>void markRead(item.id)}>{text('Mark read','ተነብቧል')}</button>}</div></div></article>})}</div>
+    <div className={styles.list} role="list" aria-label={text('Your notifications','የእርስዎ ማሳወቂያዎች')}>
+      {data?.items.map(item=>{
+        const copy=notificationCopy(item,language),Icon=notificationIcon(item.kind);
+        return <article className={styles.notification} role="listitem" data-notification-row data-unread={!item.readAt} key={item.id}>
+          <span className={styles.icon}><Icon size={17} strokeWidth={1.8} aria-hidden="true"/></span>
+          <div className={styles.content}>
+            <div className={styles.heading}>
+              <h3><Link href={item.href} prefetch={false} onClick={()=>{if(!item.readAt)void markRead(item.id);onNavigate?.()}}>{copy.title}</Link></h3>
+              <span className={styles.headingMeta}>
+                {!item.readAt&&<span className={styles.unread} role="img" aria-label={text('Unread','ያልተነበበ')}/>}
+                <time dateTime={item.createdAt}>{notificationAge(item.createdAt,language)}</time>
+              </span>
+            </div>
+            <p>{copy.body}</p>
+            {!item.readAt&&<div className={styles.meta}><button type="button" data-notification-mark-read disabled={busy} onClick={()=>void markRead(item.id)}>{text('Mark read','ተነብቧል')}</button></div>}
+          </div>
+        </article>;
+      })}
+    </div>
     {data&&<PersonalPagination page={page} totalPages={data.totalPages} setPage={setPage}/>}
   </div>;
 }

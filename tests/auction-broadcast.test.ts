@@ -4,7 +4,7 @@ import {campaignContent} from '../src/modules/notifications/campaigns';
 const now=new Date('2026-11-14T10:00:00Z'),id='75a96ae3-fbf0-4b20-8e56-083e7f235bc2',image='/api/media/11111111-2222-4333-8444-555555555555';
 const auction=(change:Record<string,unknown>={})=>({id,publicCode:42,status:'LIVE',startsAt:new Date(now.getTime()-1000),endsAt:new Date(now.getTime()+1000),publishedAt:new Date(now.getTime()-2000),isDemo:false,testRunId:null,presentation:{title:'Live power bank',titleAm:'ተንቀሳቃሽ ቻርጀር',images:[{path:image}]},settlement:null,result:null,product:{title:'Previous title',visible:true,images:[]},...change});
 const tx=(item:ReturnType<typeof auction>|null)=>({auction:{findUnique:vi.fn(async()=>item)},outbox:{create:vi.fn(),upsert:vi.fn()},$queryRaw:vi.fn()});
-describe('live auction broadcast review',()=>{
+describe('auction broadcast review',()=>{
  it('previews the published photo and short Amharic caption and button without queuing',async()=>{
   const db=tx(auction()),draft=await auctionBroadcastDraft(db as never,id,now);
   expect(draft).toMatchObject({auctionId:id,title:'ተንቀሳቃሽ ቻርጀር',text:'ተንቀሳቃሽ ቻርጀር\n\nጨረታው ሊያበቃ ከ1 ሰዓት ያነሰ ጊዜ ቀርቷል።',imagePath:image,miniAppPath:'/auctions/42',buttonLabel:'LowWin ክፈት'});
@@ -42,11 +42,17 @@ describe('live auction broadcast review',()=>{
  it('accepts a started SCHEDULED auction before the worker changes its raw status',async()=>{
   expect(await auctionBroadcastDraft(tx(auction({status:'SCHEDULED'})) as never,id,now)).toMatchObject({auctionId:id,miniAppPath:'/auctions/42'});
  });
+ it('previews a published upcoming auction with its time until bidding opens',async()=>{
+  const item=auction({status:'SCHEDULED',startsAt:new Date(now.getTime()+2*3600000),endsAt:new Date(now.getTime()+26*3600000)});
+  const draft=await auctionBroadcastDraft(tx(item) as never,id,now);
+  expect(draft).toMatchObject({upcoming:true,miniAppPath:'/auctions/42',buttonLabel:'ጨረታውን ይመልከቱ'});
+  expect(draft.text).toContain('ጨረታው ሊጀምር 2 ሰዓታት ቀርተዋል።');
+ });
  it('uses the authoritative database clock when no trusted timestamp is provided',async()=>{
   const db=tx(auction({status:'SCHEDULED'}));db.$queryRaw.mockResolvedValue([{now}] as never);
   expect(await auctionBroadcastDraft(db as never,id)).toMatchObject({auctionId:id});expect(db.$queryRaw).toHaveBeenCalledOnce();
  });
- it.each([null,{status:'CANCELLED'},{startsAt:new Date(now.getTime()+1)},{endsAt:now},{publishedAt:null},{publishedAt:new Date(now.getTime()+1)},{publicCode:null},{publicCode:0},{isDemo:true},{testRunId:'fixture'},{settlement:{id:'settled'}},{result:{id:'historic-result'}},{product:{visible:false}},{category:{visible:false}},{product:{visible:true,category:{visible:false}}}])('rejects an auction that is no longer accepting public bids %j',async change=>{
+ it.each([null,{status:'CANCELLED'},{startsAt:new Date(now.getTime()+1000)},{endsAt:now},{publishedAt:null},{publishedAt:new Date(now.getTime()+1)},{publicCode:null},{publicCode:0},{isDemo:true},{testRunId:'fixture'},{settlement:{id:'settled'}},{result:{id:'historic-result'}},{product:{visible:false}},{category:{visible:false}},{product:{visible:true,category:{visible:false}}}])('rejects an auction ineligible for promotion %j',async change=>{
   await expect(auctionBroadcastDraft(tx(change===null?null:auction(change)) as never,id,now)).rejects.toMatchObject({status:422});
  });
  it.each(['https://elsewhere.example/product.jpg','/api/private/image','/images/../../secret.png'])('rejects a nonpublic or unsafe photo %s',async path=>{

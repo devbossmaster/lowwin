@@ -17,6 +17,10 @@
 .sheet[data-layout=auction-browser]{background:var(--brand-canvas,#f2f2f7)}
 .sheet[data-layout=auction-browser] .header,.sheet[data-layout=auction-browser] .body{background:var(--brand-canvas,#f2f2f7)}
 .sheet[data-layout=auction-browser] .footer{background:var(--brand-canvas,#f2f2f7);border-top:0}
+.sheet[data-layout=notifications]{background:var(--brand-canvas,#f2f2f7)}
+.sheet[data-layout=notifications] .header h2{display:flex;align-items:center;gap:8px}
+.sheet[data-layout=notifications] .header h2 svg{flex:none;color:var(--action-primary,#2563eb)}
+.sheet[data-layout=notifications] .header button{background:#fff}
 .sheet[data-layout=checkout] .header{padding:10px 20px 12px}
 .sheet[data-layout=checkout] .header h2{font-size:23px;font-weight:750}
 .sheet[data-layout=checkout] .body{padding:0 20px 20px;flex:1}

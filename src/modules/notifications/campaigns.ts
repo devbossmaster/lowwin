@@ -124,11 +124,15 @@ export async function campaignContent(tx:Tx,row:Pick<Outbox,'kind'|'payload'>){
  if(row.kind==='BROADCAST'){
   if(!p.body||!p.href)return null;
   let body=p.body;
-  // A product promotion must still refer to a visible, accepting auction.
+  // A product promotion must still refer to a visible, published auction.
   if(p.auctionId){
    const promotion=await readAuctionPromotion(tx,p.auctionId);
-   if(promotion.issue||!promotion.auction?.endsAt)return null;
-   if(p.promotionTitle)body=auctionPromotionText(p.promotionTitle,promotion.auction.endsAt,promotion.now);
+   const auction=promotion.auction;
+   if(promotion.issue||!auction?.startsAt||!auction.endsAt)return null;
+   if(p.promotionTitle){
+    const upcoming=auction.startsAt>promotion.now;
+    body=auctionPromotionText(p.promotionTitle,upcoming?auction.startsAt:auction.endsAt,promotion.now,upcoming?'starts':'ends');
+   }
   }
   let href:string,buttonLabel:string;try{href=broadcastMiniAppPath(p.href);buttonLabel=broadcastButtonLabel(p.buttonLabel)}catch{return null}
   return {...base,title:'የLowWin መረጃ',body,href,imageId:p.imageId,imagePath:p.imagePath,buttonLabel};

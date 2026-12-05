@@ -69,9 +69,9 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
   expect(response.headers.get('server-timing')).toMatch(/oidc_session;dur=.*oidc_callback;dur=.*oidc_redirect;dur=/);
   expect(response.headers.get('cache-control')).toContain('private, no-store');
   expect(response.headers.getSetCookie()).toContain('lowwin-browser-restore=1; Path=/; Max-Age=300; HttpOnly; SameSite=Lax');
-  expect(response.headers.getSetCookie().find(c=>c.startsWith('better-auth.session_token='))).toMatch(/; Max-Age=86400(?:;|$)/);
+  expect(response.headers.getSetCookie().find(c=>c.startsWith('better-auth.session_token='))).toMatch(/; Max-Age=3600(?:;|$)/);
   const current=await getMiniSession(cookie(response),db);expect(current?.telegramId).toBe(String(f.claims.id));expect(current?.session.telegramAuthSource).toBe('TELEGRAM_OIDC');
-  expect(current!.session.expiresAt.getTime()-current!.session.createdAt.getTime()).toBe(86_400_000);
+  expect(current!.session.expiresAt.getTime()-current!.session.createdAt.getTime()).toBe(3_600_000);
   const contact=await db.telegramOwnContact.findUniqueOrThrow({where:{userId:current!.user.id}});expect(contact.verificationSource).toBe('TELEGRAM_OIDC');expect(contact.oidcSubject).toBe(f.claims.sub);expect(contact.phoneCipher).not.toContain(f.claims.phone_number);
   const account=await db.account.findUniqueOrThrow({where:{providerId_accountId:{providerId:'telegram-oidc',accountId:f.claims.sub}}});expect(account.userId).toBe(current!.user.id);expect(account.accessToken).toBeNull();expect(account.idToken).toBeNull();expect((await db.user.findUniqueOrThrow({where:{id:current!.user.id}})).telegramPhoneNumber).toBeNull();
  });
@@ -183,11 +183,11 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
  it.each([null,[],1,'invalid',true])('rejects malformed social command bodies without an exception: %j',async body=>{
   const response=await handleAuth(new Request(origin+'/api/auth/sign-in/social',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}));expect(response.status).toBe(400);
  });
- it('does not renew the website session past 24 hours even through the shared session endpoint',async()=>{
+ it('does not renew the website session past one hour even through the shared session endpoint',async()=>{
   const f=await flow(),headers=cookie(await f.finish()),current=await getMiniSession(headers,db);
   const sessionRequest=()=>handleAuth(new Request(origin+'/api/auth/get-session',{headers}));
   expect((await (await sessionRequest()).json()).session.expiresAt).toBe(current!.session.expiresAt.toISOString());
-  const past=new Date(Date.now()-86_400_000-1000);
+  const past=new Date(Date.now()-3_600_000-1000);
   await db.session.update({where:{id:current!.session.id},data:{createdAt:past,expiresAt:new Date(Date.now()+7*86_400_000)}});
   expect(await getMiniSession(headers,db)).toBeNull();
   expect(await (await sessionRequest()).json()).toBeNull();

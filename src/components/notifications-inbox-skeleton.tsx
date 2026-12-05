@@ -18,9 +18,8 @@ export function NotificationsInboxSkeleton({showFilters=false}:{showFilters?:boo
     {Array.from({length:5},(_,index)=><div className={`${styles.notification} ${styles.skeletonRow}`} key={index} data-notification-skeleton-row>
      <Bone className={styles.icon}/>
      <div className={styles.content}>
-      <div className={`${styles.heading} ${styles.skeletonHeading}`}><Bone className={styles.skeletonTitle}/></div>
+      <div className={`${styles.heading} ${styles.skeletonHeading}`}><Bone className={styles.skeletonTitle}/><Bone className={styles.skeletonTime}/></div>
       <div className={styles.skeletonBody}><Bone/><Bone/></div>
-      <div className={`${styles.meta} ${styles.skeletonMeta}`}><Bone className={styles.skeletonTime}/><Bone className={styles.skeletonReadAction}/></div>
      </div>
     </div>)}
    </div>

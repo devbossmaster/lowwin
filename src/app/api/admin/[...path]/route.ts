@@ -19,6 +19,7 @@ function failure(error:unknown,method:'GET'|'POST',action?:string){
  console.error(JSON.stringify({event:'admin_request_error',traceId,method,...(action?{action}:{}),code,kind,...adminRequestTimings()}));
  if(code==='P2021'||code==='P2022')return json({code:'ADMIN_SCHEMA_NOT_READY',error:'The running admin database needs an update. Check its connection and applied migrations.',traceId},503);
  if(code==='P2028'||code==='P2024')return json({code:'ADMIN_REQUEST_TIMEOUT',error:'The admin request timed out. Check its current status before retrying.',traceId},503);
+ if(action==='replaceProduct')return json({error:'Could not change the auction product. Reload the auction and try again.',traceId},503);
  return json({error:'Admin information is temporarily unavailable.',traceId},503);
 }
 export async function GET(request:Request,{params}:{params:Promise<{path:string[]}>}){
@@ -32,7 +33,7 @@ export async function POST(request:Request,{params}:{params:Promise<{path:string
   requireMutationOrigin(request);if((await params).path.join('/')!=='command')throw new AdminError(404,'Admin command not found.');
   const staff=await requireAdmin(db,request.headers);
   let raw:string;try{raw=await measureAdmin('request_body',()=>readRequestText(request,2900000))}catch(error){if(error instanceof RequestBodyError)throw new AdminError(error.status,error.message);throw error}
-  const body=z.object({action:z.enum(['category','product','media','draft','publish','fee','deadline','startTime','homeOrder','presentation','replaceProduct','deleteDraft','deleteProduct','removeCancelled','cancel','replace','suspend','deliveryDone','winnerPurchaseCost','resultPublish','winnerPhoto','winnerBanner','broadcastStop','broadcastResend','broadcastDelete','notificationDelete','fulfillment','retry','auctionBroadcast','broadcast']),input:z.unknown()}).strict().parse(JSON.parse(raw));
+  const body=z.object({action:z.enum(['category','product','media','draft','publish','fee','deadline','startTime','homeOrder','presentation','replaceProduct','deleteDraft','deleteUpcoming','deleteProduct','removeCancelled','cancel','replace','suspend','deliveryDone','winnerPurchaseCost','resultPublish','winnerPhoto','winnerBanner','broadcastStop','broadcastResend','broadcastDelete','notificationDelete','fulfillment','retry','auctionBroadcast','broadcast']),input:z.unknown()}).strict().parse(JSON.parse(raw));
   action=body.action;
   return json(['suspend','deliveryDone','winnerPurchaseCost','resultPublish','winnerPhoto','winnerBanner','broadcastStop','broadcastResend','broadcastDelete','notificationDelete','fulfillment','retry','auctionBroadcast','broadcast'].includes(body.action)?await opsMutation(db,request.headers,body.action as OpsAction,body.input,staff):await adminMutation(db,request.headers,body.action as Parameters<typeof adminMutation>[2],body.input,staff));
  }catch(error){return failure(error,'POST',action)}});

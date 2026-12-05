@@ -50,8 +50,8 @@ describe('prepared Telegram referral card',()=>{
   expect(fixture.limit).toHaveBeenCalledWith(expect.anything(),'telegram-referral-share','owner-user',8);
   expect(fixture.findInvite).toHaveBeenCalledWith({where:{userId:'owner-user'},select:{token:true}});
   expect(fixture.prepare).toHaveBeenCalledExactlyOnceWith(41000000,expect.objectContaining({
-   type:'photo',title:'በLowWin ቁጥርዎን ይምረጡ',
-   photo_url:'https://lowwin.shop/images/lowwin-referral-share-20261119.jpg',
+   type:'photo',title:'ወደ LowWin ተጋብዘዋል',
+   photo_url:expect.stringMatching(/^https:\/\/lowwin\.shop\/api\/brand\/welcome-banner\/am\.jpg\?art=.+/),
    reply_markup:{inline_keyboard:[[{text:'LowWinን ይክፈቱ',url:'https://t.me/lowwin_fixture_bot?start=ref_aBcdEFg_Hij9',style:'primary'}]]},
   }),{allow_user_chats:true,allow_group_chats:true,allow_channel_chats:true});
  });

@@ -70,15 +70,15 @@ export function AuctionDetail({auction:initialAuction,serverNow,publishedResult=
    <div data-auction-hero>
     <AuctionGallery images={auction.product.images} title={title} isDemo={auction.isDemo} priority sizes="(max-width: 460px) 100vw, 460px" status={<span className={styles.status}><i aria-hidden="true"/><MiniPhrase en={statusEn} am={statusAm}/></span>}/>
    </div>
-   <header className={styles.intro}>
+   <header className={styles.intro} data-upcoming={upcoming||undefined}>
     <div className={styles.titleRow}>
      <h1>{title}</h1>
-     <dl className={styles.views} data-auction-views>
+     {!upcoming&&<dl className={styles.views} data-auction-views>
       <dt className="sr-only"><MiniPhrase en="Views" am="እይታዎች"/></dt>
       <dd><Eye size={15} aria-hidden="true"/><span>{BigInt(auction.viewCount).toLocaleString()}</span></dd>
-     </dl>
+     </dl>}
     </div>
-    <dl className={styles.metrics} aria-label={activityLabel} data-auction-facts>
+    {!upcoming&&<dl className={styles.metrics} aria-label={activityLabel} data-auction-facts>
      <div>
       <dt><MiniPhrase en="Total bids" am="ጠቅላላ ጨረታዎች"/></dt>
       <dd><Users size={15} aria-hidden="true"/><strong>{auction.result?.source==='ILLUSTRATIVE'?'—':auction.bidCount.toLocaleString()}</strong></dd>
@@ -87,10 +87,10 @@ export function AuctionDetail({auction:initialAuction,serverNow,publishedResult=
       <dt><MiniPhrase en="Auction code" am="የጨረታ ኮድ"/></dt>
       <dd><Hash size={15} aria-hidden="true"/><strong>{auction.code}</strong></dd>
      </div>
-    </dl>
-    {!ended&&auction.prizeUpdatedAt&&<p className={styles.prizeUpdate} data-prize-updated><MiniPhrase en="The prize was updated. Existing bids still count." am="ሽልማቱ ተቀይሯል። አስቀድሞ የቀረቡ ጨረታዎች አሁንም ይቆጠራሉ።"/></p>}
+    </dl>}
+    {live&&auction.prizeUpdatedAt&&<p className={styles.prizeUpdate} data-prize-updated><MiniPhrase en="The prize was updated. Existing bids still count." am="ሽልማቱ ተቀይሯል። አስቀድሞ የቀረቡ ጨረታዎች አሁንም ይቆጠራሉ።"/></p>}
    </header>
-   <div className={styles.bidOverview}>
+   <div className={styles.bidOverview} data-upcoming={upcoming||undefined}>
     <dl className={styles.fee}>
      <dt><Ticket size={14} aria-hidden="true"/><MiniPhrase en="Fee per bid" am="የአንድ ጨረታ ክፍያ"/></dt>
      <dd>{formatEtb(auction.terms.entryFeePoints)}</dd>
@@ -100,7 +100,6 @@ export function AuctionDetail({auction:initialAuction,serverNow,publishedResult=
      <div className={styles.clock}><AuctionCountdown target={target} serverNow={serverNow} label={upcoming?'Starts':'Ends'} showLabel={false} tiles onElapsed={refreshActivity}/></div>
      <time className={styles.schedule} dateTime={target}>{date(target)}</time>
     </div>}
-    {upcoming&&<p className={styles.upcoming}><MiniPhrase en="Bidding opens at the scheduled start time." am="ጨረታው በተወሰነው የመጀመሪያ ጊዜ ይከፈታል።"/></p>}
    </div>
   </Card>
   {live&&<div className={styles.bidding} id="bid-review"><Button type="button" data-auction-bid className="card-action" onPointerEnter={warmBid} onFocus={warmBid} onTouchStart={warmBid} onClick={()=>setBidding(true)}><Gavel size={18} aria-hidden="true"/><MiniPhrase en="Place a bid" am="ይጫረቱ"/></Button></div>}

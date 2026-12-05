@@ -31,6 +31,6 @@ function AccountActionRoutes(){
  },[path,topup,notifications,chapaId]);
  const close=()=>{setOpen(null);setReturnId(undefined);if(path==='/profile'){const url=new URL(window.location.href);url.searchParams.delete('chapa');url.searchParams.delete('topup');window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash)}};
  if(open==='topup')return <WalletTopUpSheet onClose={close} initialChapaId={returnId}/>;
- if(open==='notifications')return <AccountSheet title={<MiniPhrase en="Notifications" am="ማሳወቂያዎች"/>} onClose={()=>setOpen(null)}><NotificationsInbox onNavigate={()=>setOpen(null)}/></AccountSheet>;
+ if(open==='notifications')return <AccountSheet layout="notifications" title={<MiniPhrase en="Notifications" am="ማሳወቂያዎች"/>} onClose={()=>setOpen(null)}><NotificationsInbox onNavigate={()=>setOpen(null)}/></AccountSheet>;
  return null;
 }
