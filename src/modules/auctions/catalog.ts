@@ -214,11 +214,14 @@ export type QuickAuctionStatus='live'|'upcoming';
 // The header needs a thumbnail, actual schedule and displayed fee, not full
 // descriptions, rule snapshots, settlement relations or any submitted amounts.
 export async function listQuickAuctions(status:QuickAuctionStatus='live',page=1,now?:Date) {
-  return cachedPublicData(`quick-auctions:newest:${status}:${page}:${now?.toISOString()??'current'}`,3000,async()=>{
+  return cachedPublicData(`quick-auctions:nearest:${status}:${page}:${now?.toISOString()??'current'}`,3000,async()=>{
   const at=now??await serverNow(),pageSize=10;
   const where=catalogWhere(catalogQuerySchema.parse({status,page}),at);
+  const orderBy:Prisma.AuctionOrderByWithRelationInput[]=status==='upcoming'
+    ?[{startsAt:'asc'},{id:'asc'}]
+    :[{endsAt:'asc'},{id:'asc'}];
   const [rows,total]=await Promise.all([
-    db.auction.findMany({where,orderBy:[{publishedAt:'desc'},{id:'asc'}],skip:(page-1)*pageSize,take:pageSize,
+    db.auction.findMany({where,orderBy,skip:(page-1)*pageSize,take:pageSize,
       select:{slug:true,publicCode:true,status:true,startsAt:true,endsAt:true,isDemo:true,acceptedBidCount:true,presentation:true,
         product:{select:{title:true,titleAm:true,images:{orderBy:{sortOrder:'asc'},take:1,select:{path:true,alt:true}}}},
         terms:{select:{version:true,ruleVersion:true,entryFeePoints:true}},

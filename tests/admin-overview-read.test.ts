@@ -50,13 +50,13 @@ describe('progressive minimal admin Overview',()=>{
  it('loads just five active rows independently and rejects non-catalog callers',async()=>{const $queryRaw=vi.fn().mockResolvedValue([]),db={$queryRaw} as unknown as PrismaClient;expect(await readOverviewAuctions(db,{role:'OWNER',now})).toEqual({serverNow:now.toISOString(),items:[]});expect($queryRaw.mock.calls[0][0].text).toContain('LIMIT 5');expect($queryRaw.mock.calls[0][0].text).not.toContain('SELECT a.*');await expect(readOverviewAuctions(db,{role:'SUPPORT',now})).rejects.toThrow('permission');expect($queryRaw).toHaveBeenCalledTimes(1)});
  it('returns ledger-backed lifetime figures only to staff with wallet access',async()=>{
   const $queryRaw=vi.fn().mockResolvedValue([{
-   paidBidFeesEtb:'162.50',refundedBidFeesEtb:'12.50',netBidRevenueEtb:'150.00',depositBonusCents:'1025',referralRewardCents:'500',
+   paidBidFeesEtb:'162.50',refundedBidFeesEtb:'12.50',netBidRevenueEtb:'150.00',purchaseCostsEtb:'25.60',auctionProfitEtb:'109.15',missingPurchaseCosts:1,depositBonusCents:'1025',referralRewardCents:'500',
   }]);
   const db={$queryRaw} as unknown as PrismaClient;
   await expect(readOverviewLifetime(db,{role:'CATALOG_MANAGER',now})).rejects.toThrow('permission');
   expect($queryRaw).not.toHaveBeenCalled();
   expect(await readOverviewLifetime(db,{role:'OWNER',now})).toEqual({
-   paidBidFeesEtb:'162.50',refundedBidFeesEtb:'12.50',netBidRevenueEtb:'150.00',depositBonusEtb:'10.25',referralRewardsEtb:'5.00',
+   paidBidFeesEtb:'162.50',refundedBidFeesEtb:'12.50',netBidRevenueEtb:'150.00',purchaseCostsEtb:'25.60',auctionProfitEtb:'109.15',missingPurchaseCosts:1,depositBonusEtb:'10.25',referralRewardsEtb:'5.00',
   });
   const [query]=$queryRaw.mock.calls[0];
   expect(query.text).toContain("status='COMPLETED'");

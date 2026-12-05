@@ -26,15 +26,19 @@ import {clearPublicDataCache} from '../cache/public-data';
 import {measureAdmin} from './timing';
 import {resultPublishSchema,readResultReview} from './result-publication';
 import {auctionBroadcastDraft} from './auction-broadcast';
+import {centsToEtb,etbToCents} from '@/lib/admin-money';
 
 const key=z.string().uuid(),reason=z.string().trim().min(5).max(500),uid=z.string().min(1).max(128);
 const broadcastText=z.string().trim().min(1).max(700);
 const broadcastLabel=z.string().trim().min(1).max(40).refine(v=>!/[\u0000-\u001f\u007f]/.test(v));
+const purchaseCostEtb=z.string().trim().regex(/^\d{1,9}(\.\d{1,2})?$/,'Enter a purchase cost in ETB with up to two decimal places.');
+const deliveryInput={key,auctionId:z.string().uuid(),version:z.number().int().min(0),reason};
 const schemas={
  auctionBroadcast:z.object({key,reason,auctionId:z.string().uuid(),draftHash:z.string().length(64),text:broadcastText.optional(),buttonLabel:broadcastLabel.optional(),imageId:z.string().uuid().nullable().optional(),confirmation:z.literal('SEND')}).strict(),
  broadcast:z.object({key,reason,text:broadcastText,auctionCode:z.string().regex(/^[1-9]\d{0,8}$/).optional(),imageId:z.string().uuid().optional(),buttonLabel:broadcastLabel.optional(),miniAppPath:z.string().max(100).refine(v=>{try{broadcastMiniAppPath(v);return true}catch{return false}},'Choose a supported Mini App page.').optional(),confirmation:z.literal('SEND')}).strict(),
  suspend:z.object({key,userId:uid,suspended:z.boolean(),reason}).strict(),
- deliveryDone:z.object({key,auctionId:z.string().uuid(),version:z.number().int().min(0),reason}).strict(),
+ deliveryDone:z.object({...deliveryInput,purchaseCostEtb}).strict(),
+ winnerPurchaseCost:z.object({...deliveryInput,purchaseCostEtb}).strict(),
  winnerPhoto:winnerPhotoSchema,
  winnerBanner:winnerBannerSchema,
  resultPublish:resultPublishSchema,
@@ -42,14 +46,14 @@ const schemas={
  broadcastResend:z.object({key,id:z.string().uuid(),resendId:key,reason,confirmation:z.literal('RESEND')}).strict(),
  broadcastDelete:z.object({key,id:z.string().uuid(),reason,confirmation:z.literal('DELETE')}).strict(),
  notificationDelete:z.object({key,id:z.string().uuid(),reason,confirmation:z.literal('DELETE')}).strict(),
- fulfillment:z.object({key,auctionId:z.string().uuid(),version:z.number().int().min(0),state:z.enum(['PENDING','CLAIMED','PACKING','SHIPPED','DELIVERED','DISPUTED']),tracking:z.string().trim().max(160),reason,assignedTo:uid.nullable().optional()}).strict(),
+ fulfillment:z.object({...deliveryInput,state:z.enum(['PENDING','CLAIMED','PACKING','SHIPPED','DELIVERED','DISPUTED']),tracking:z.string().trim().max(160),assignedTo:uid.nullable().optional(),purchaseCostEtb:purchaseCostEtb.optional()}).strict(),
  retry:z.object({key,id:z.string().uuid(),reason}).strict(),
  testStart:z.object({key,label:z.string().trim().min(3).max(80),reason}).strict(),
  testFinish:z.object({key,id:z.string().uuid(),reason}).strict(),
  testClean:z.object({key,id:z.string().uuid(),confirmation:z.literal('CLEAN TEST RUN'),reason}).strict(),
 };
 export type OpsAction=keyof typeof schemas;
-const commandPermission:Record<OpsAction,Permission>={auctionBroadcast:'jobs',resultPublish:'audit',deliveryDone:'fulfillment',winnerPhoto:'fulfillment',winnerBanner:'fulfillment',broadcastStop:'jobs',broadcastResend:'jobs',broadcastDelete:'jobs',notificationDelete:'jobs',broadcast:'jobs',suspend:'support',fulfillment:'fulfillment',retry:'jobs',testStart:'settings',testFinish:'settings',testClean:'settings'};
+const commandPermission:Record<OpsAction,Permission>={auctionBroadcast:'jobs',resultPublish:'audit',deliveryDone:'fulfillment',winnerPurchaseCost:'fulfillment',winnerPhoto:'fulfillment',winnerBanner:'fulfillment',broadcastStop:'jobs',broadcastResend:'jobs',broadcastDelete:'jobs',notificationDelete:'jobs',broadcast:'jobs',suspend:'support',fulfillment:'fulfillment',retry:'jobs',testStart:'settings',testFinish:'settings',testClean:'settings'};
 export const sectionPermission:Record<string,Permission>={users:'support',results:'audit',fulfillment:'fulfillment',wallets:'wallets',notifications:'jobs',jobs:'jobs',analytics:'audit',audit:'audit',team:'team',settings:'settings'};
 export const serialize=(v:unknown)=>JSON.parse(JSON.stringify(v,(_,x)=>typeof x==='bigint'?x.toString():x));
 export function pageInput(params:URLSearchParams){return z.object({page:z.coerce.number().int().min(1).max(100000).default(1),q:z.string().trim().max(100).default(''),status:z.string().max(40).default(''),category:z.union([z.literal(''),z.string().uuid()]).default('')}).parse(Object.fromEntries(params))}
@@ -65,7 +69,7 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
  if(action==='suspend'&&actor.role!=='OWNER')throw new AdminError(403,'Only the Owner can change bidding access.');
  const result=await measureAdmin('transaction',()=>client.$transaction(async tx=>{
   // Auction -> wallet (for bidding policy) -> staff. Team lock serializes grants.
-  if(action==='auctionBroadcast'||action==='fulfillment'||action==='deliveryDone'||action==='winnerBanner')await tx.$queryRaw`SELECT id FROM "Auction" WHERE id=${(input as {auctionId:string}).auctionId} FOR UPDATE`;
+  if(action==='auctionBroadcast'||action==='fulfillment'||action==='deliveryDone'||action==='winnerPurchaseCost'||action==='winnerBanner')await tx.$queryRaw`SELECT id FROM "Auction" WHERE id=${(input as {auctionId:string}).auctionId} FOR UPDATE`;
   if('userId' in input)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wallet:${input.userId}`},0))`;
   const owner=await requireAdmin(tx,headers,{permission:commandPermission[action],lock:true});
   const operationKey=`${actor.id}:${input.key}`;await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`admin:${operationKey}`},0))`;
@@ -107,15 +111,20 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
    await tx.userRestriction.upsert({where:{userId:d.userId},create:{userId:d.userId,suspended:d.suspended,reason:d.reason},update:{suspended:d.suspended,reason:d.reason}});receipt={userId:d.userId,suspended:d.suspended};target=d.userId;
   }else if(action==='winnerBanner'){
    receipt=await saveWinnerBanner(tx,owner,schemas.winnerBanner.parse(input));target=(input as {auctionId:string}).auctionId;
-  }else if(action==='deliveryDone'){
-   const d=schemas.deliveryDone.parse(input),settled=await tx.auctionSettlement.findUnique({where:{auctionId:d.auctionId}}),previous=await tx.fulfillmentCase.findUnique({where:{auctionId:d.auctionId}});
+  }else if(action==='deliveryDone'||action==='winnerPurchaseCost'){
+   const d=schemas[action].parse(input);
+   const [settled,previous]=await Promise.all([tx.auctionSettlement.findUnique({where:{auctionId:d.auctionId}}),tx.fulfillmentCase.findUnique({where:{auctionId:d.auctionId}})]);
    if(settled?.outcome!=='WINNER'||!settled.winnerUserId)throw new AdminError(409,'A settled winner is required.');
    if(owner.role!=='OWNER'&&previous?.assignedTo!==owner.id)throw new AdminError(403,'You may complete only your assigned deliveries.');
-   if((previous?.version??0)!==d.version)throw new AdminError(409,'Delivery changed. Refresh before completing it.');
-   if(previous?.state==='DELIVERED')throw new AdminError(409,'This item is already delivered.');
-   const data={state:'DELIVERED',note:d.reason,deliveredAt:owner.now,contactDeleteAt:new Date(owner.now.getTime()+30*86400000)};
-   const row=await tx.fulfillmentCase.upsert({where:{auctionId:d.auctionId},create:{auctionId:d.auctionId,userId:settled.winnerUserId,...data},update:{...data,version:{increment:1}}});
-   receipt={auctionId:row.auctionId,state:row.state,version:row.version,deliveredAt:row.deliveredAt?.toISOString()??null};target=row.auctionId;
+   if((previous?.version??0)!==d.version)throw new AdminError(409,'Delivery changed. Refresh the winner details.');
+   if(action==='winnerPurchaseCost'&&previous?.state!=='DELIVERED')throw new AdminError(409,'Record the purchase cost when completing this delivery.');
+   if(action==='deliveryDone'&&previous?.state==='DELIVERED')throw new AdminError(409,'This item is already delivered.');
+   const purchaseCostCents=BigInt(etbToCents(d.purchaseCostEtb));
+   const data={state:'DELIVERED',note:d.reason,purchaseCostCents,deliveredAt:owner.now,contactDeleteAt:new Date(owner.now.getTime()+30*86400000)};
+   const row=action==='winnerPurchaseCost'
+    ?await tx.fulfillmentCase.update({where:{auctionId:d.auctionId},data:{purchaseCostCents,version:{increment:1}}})
+    :await tx.fulfillmentCase.upsert({where:{auctionId:d.auctionId},create:{auctionId:d.auctionId,userId:settled.winnerUserId,...data},update:{...data,version:{increment:1}}});
+   receipt={auctionId:row.auctionId,state:row.state,version:row.version,deliveredAt:row.deliveredAt?.toISOString()??null,purchaseCostEtb:centsToEtb(purchaseCostCents)};target=row.auctionId;
   }else if(action==='fulfillment'){
    const d=schemas.fulfillment.parse(input),settled=await tx.auctionSettlement.findUnique({where:{auctionId:d.auctionId}});
    if(settled?.outcome!=='WINNER'||!settled.winnerUserId)throw new AdminError(409,'A settled winner is required.');
@@ -126,7 +135,10 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
    const state=previous?.state??'PENDING',transitions:Record<string,string[]>={PENDING:['PENDING'],CLAIMED:['CLAIMED','PACKING','DISPUTED'],PACKING:['PACKING','SHIPPED','DISPUTED'],SHIPPED:['SHIPPED','DELIVERED','DISPUTED'],DELIVERED:['DELIVERED','DISPUTED'],DISPUTED:['DISPUTED','CLAIMED','PACKING','SHIPPED','DELIVERED']};
    if(!transitions[state].includes(d.state))throw new AdminError(409,'The winner must claim before packing; confirm each delivery step.');
    if(d.state==='SHIPPED'&&!d.tracking)throw new AdminError(422,'Record a shipment reference.');
-   const data={state:d.state,tracking:d.tracking,note:d.reason,...(d.assignedTo!==undefined?{assignedTo:d.assignedTo}:{}),...(d.state==='DELIVERED'?{deliveredAt:owner.now,contactDeleteAt:new Date(owner.now.getTime()+30*86400000)}:{})};
+   if(d.purchaseCostEtb!==undefined&&d.state!=='DELIVERED')throw new AdminError(422,'Record the purchase cost when completing this delivery.');
+   const purchaseCostCents=d.purchaseCostEtb===undefined?previous?.purchaseCostCents:BigInt(etbToCents(d.purchaseCostEtb));
+   if(d.state==='DELIVERED'&&state!=='DELIVERED'&&purchaseCostCents==null)throw new AdminError(422,'Enter the product purchase cost in ETB before marking it delivered.');
+   const data={state:d.state,tracking:d.tracking,note:d.reason,...(d.assignedTo!==undefined?{assignedTo:d.assignedTo}:{}),...(d.state==='DELIVERED'?{deliveredAt:owner.now,contactDeleteAt:new Date(owner.now.getTime()+30*86400000),purchaseCostCents}:{})};
    const row=await tx.fulfillmentCase.upsert({where:{auctionId:d.auctionId},create:{auctionId:d.auctionId,userId:settled.winnerUserId,...data},update:{...data,version:{increment:1}}});
    receipt={auctionId:row.auctionId,state:row.state,version:row.version};target=row.auctionId;
   }else if(action==='testStart'){
@@ -166,7 +178,7 @@ export async function opsRead(client:PrismaClient,headers:Headers,path:string[],
  if(section==='results'&&path[1])return serialize(await readResultReview(client,path[1],page,actor.now));
  if(section==='results'){const where:Prisma.AuctionSettlementWhereInput={publication:{is:{publishedAt:{lte:actor.now}}},auction:{status:{in:['CLOSED','CANCELLED']},testRunId:null,...(q?{OR:[{code:{contains:q,mode:'insensitive'}},{product:{title:{contains:q,mode:'insensitive'}}}]}:{})},...(status?{outcome:status}:{})};return result(await client.auctionSettlement.findMany({where,select:{ruleVersion:true,auctionId:true,outcome:true,completedAt:true,winningPoints:true,winner:{select:{id:true,name:true}},auction:{select:{code:true,isDemo:true,presentation:true,product:{select:{title:true,images:{select:{path:true,alt:true},take:1}}}}}},orderBy:[{completedAt:'desc'},{id:'asc'}],skip,take}),await client.auctionSettlement.count({where}))}
  if(section==='fulfillment'){
-  if(path[1]){const row=await client.fulfillmentCase.findUnique({where:{auctionId:path[1]}});if(!row||actor.role!=='OWNER'&&row.assignedTo!==actor.id)throw new AdminError(404,'Assigned fulfillment not found.');const {contactCipher,...safe}=row;await client.adminAudit.create({data:{actorId:actor.id,action:'FULFILLMENT_CONTACT_READ',target:row.auctionId,details:{}}});return {...safe,contact:contactCipher?JSON.parse(openContact(contactCipher)):null}}
+  if(path[1]){const row=await client.fulfillmentCase.findUnique({where:{auctionId:path[1]}});if(!row||actor.role!=='OWNER'&&row.assignedTo!==actor.id)throw new AdminError(404,'Assigned fulfillment not found.');const {contactCipher,purchaseCostCents,...safe}=row;await client.adminAudit.create({data:{actorId:actor.id,action:'FULFILLMENT_CONTACT_READ',target:row.auctionId,details:{}}});return {...safe,purchaseCostEtb:purchaseCostCents==null?null:centsToEtb(purchaseCostCents),contact:contactCipher?JSON.parse(openContact(contactCipher)):null}}
   return serialize(await peopleRead(client,actor,path,{page,q,status}));
  }
  if(section==='wallets'){

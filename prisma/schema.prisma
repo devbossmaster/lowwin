@@ -1223,6 +1223,7 @@ model FulfillmentCase {
   note            String    @default("")
   version         Int       @default(1)
   deliveredAt     DateTime?
+  purchaseCostCents BigInt?
   contactDeleteAt DateTime?
   testRunId       String?
   testRun         TestRun?  @relation(fields: [testRunId], references: [id], onDelete: Restrict)

@@ -166,7 +166,7 @@ describe.skipIf(!url)('Master Guide Admin operations and private alerts',()=>{
  });
  it('completes internal delivery without customer alerts or changes to settlement proof',async()=>{
   const before=JSON.stringify(await db.auctionSettlement.findUnique({where:{auctionId:winner.id}}),(_,v)=>typeof v==='bigint'?v.toString():v),outbox=await db.outbox.count(),inbox=await db.notificationInbox.count(),row=await db.fulfillmentCase.findUniqueOrThrow({where:{auctionId:winner.id}});
-  const input={key:randomUUID(),auctionId:winner.id,version:row.version,reason:'Winner called and item delivered'};
+  const input={key:randomUUID(),auctionId:winner.id,version:row.version,reason:'Winner called and item delivered',purchaseCostEtb:'450.25'};
   expect((await cmd('deliveryDone',input,outsider)).status).toBe(403);expect((await cmd('deliveryDone',{...input,version:0},colleague.cookie)).status).toBe(409);
   const receipt=await okay(await cmd('deliveryDone',input,colleague.cookie));expect(receipt.state).toBe('DELIVERED');expect(await okay(await cmd('deliveryDone',input,colleague.cookie))).toEqual(receipt);
   const delivered=await db.fulfillmentCase.findUniqueOrThrow({where:{auctionId:winner.id}});
@@ -175,7 +175,7 @@ describe.skipIf(!url)('Master Guide Admin operations and private alerts',()=>{
   const queue=await okay(await get('workspace/winners?status=DELIVERED',colleague.cookie));expect(queue.items.find((r:any)=>r.auctionId===winner.id)).toMatchObject({state:'DELIVERED',winner:{phone:'+99900910000001'}});
   const a=await bidAuction(db,{endDelayMs:2000}),u=await bidUser(db),v=await bidUser(db);await submitBid(db,{userId:u,auctionSlug:a.slug!,amount:'1',key:randomUUID()});await submitBid(db,{userId:v,auctionSlug:a.slug!,amount:'2',key:randomUUID()});await new Promise(resolve=>setTimeout(resolve,2100));await closeAuction(db,a.id);
   expect((await cmd('deliveryDone',{key:randomUUID(),auctionId:a.id,version:0,reason:'Unassigned attempt'},outsider)).status).toBe(403);
-  expect((await okay(await cmd('deliveryDone',{key:randomUUID(),auctionId:a.id,version:0,reason:'Owner confirmed direct delivery'}))).state).toBe('DELIVERED');
+  expect((await okay(await cmd('deliveryDone',{key:randomUUID(),auctionId:a.id,version:0,reason:'Owner confirmed direct delivery',purchaseCostEtb:'0'}))).state).toBe('DELIVERED');
  });
  it('stops broadcasts before expansion with the verified Owner login and immutable history',async()=>{
   const receipt=await okay(await cmd('broadcast',{key:randomUUID(),text:'Stop before sending fixture',reason:'Local stopped campaign test',confirmation:'SEND'})),input={key:randomUUID(),id:receipt.id,reason:'Stop local fixture broadcast'};

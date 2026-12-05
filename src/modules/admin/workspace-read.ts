@@ -70,6 +70,9 @@ export type OverviewLifetime={
  paidBidFeesEtb:string;
  refundedBidFeesEtb:string;
  netBidRevenueEtb:string;
+ purchaseCostsEtb:string;
+ auctionProfitEtb:string;
+ missingPurchaseCosts:number;
  depositBonusEtb:string;
  referralRewardsEtb:string;
 };
@@ -100,22 +103,32 @@ export async function readOverviewLifetime(client:PrismaClient,actor:{role:Staff
    JOIN "Auction" a ON a.id=s."auctionId" JOIN "user" u ON u.id=refund."userId"
    WHERE ${realAuction} AND ${realPlayer}
   ), deposits AS (
-   SELECT COALESCE(SUM(l."amountCents"),0)::text AS cents
+   SELECT COALESCE(SUM(l."amountCents"),0)::text AS cents,
+     COALESCE(SUM(l."amountCents"),0)/100.0 AS amount
    FROM "DepositBonusLot" l JOIN "ChapaCheckout" c ON c.id=l."checkoutId" AND c."userId"=l."userId"
    JOIN "Journal" j ON j.id=l."journalId" AND j.kind='DEPOSIT_BONUS'
    JOIN "user" u ON u.id=l."userId"
    WHERE c.mode='live' AND c.currency='ETB' AND c.purpose='TOP_UP' AND l."createdAt"<=${now} AND ${realPlayer}
   ), referrals AS (
-   SELECT COALESCE(SUM(r."amountCents"),0)::text AS cents
+   SELECT COALESCE(SUM(r."amountCents"),0)::text AS cents,
+     COALESCE(SUM(r."amountCents"),0)/100.0 AS amount
    FROM "ReferralWalletReward" r JOIN "Journal" j ON j."operationId"=r."operationId" AND j.kind='REFERRAL_REWARD'
    JOIN "user" u ON u.id=r."referrerUserId"
    JOIN "Bid" b ON b.id=r."bidId" JOIN "Auction" a ON a.id=b."auctionId"
    WHERE r."creditedAt"<=${now} AND ${realAuction} AND ${realPlayer}
+  ), costs AS (
+   SELECT COALESCE(SUM(f."purchaseCostCents"),0)/100.0 AS amount,
+     COUNT(*) FILTER (WHERE f."purchaseCostCents" IS NULL)::int AS missing
+   FROM "AuctionSettlement" s JOIN "Auction" a ON a.id=s."auctionId"
+   LEFT JOIN "FulfillmentCase" f ON f."auctionId"=a.id AND f."userId"=s."winnerUserId"
+   WHERE s.outcome='WINNER' AND s."winnerUserId" IS NOT NULL AND s."completedAt"<=${now} AND ${realAuction}
   )
   SELECT trunc(fees.paid,2)::text AS "paidBidFeesEtb",trunc(refunds.refunded,2)::text AS "refundedBidFeesEtb",
     trunc(fees.paid-refunds.refunded,2)::text AS "netBidRevenueEtb",
+    trunc(costs.amount,2)::text AS "purchaseCostsEtb",costs.missing AS "missingPurchaseCosts",
+    (trunc(fees.paid-refunds.refunded,2)-trunc(costs.amount,2)-trunc(deposits.amount,2)-trunc(referrals.amount,2))::text AS "auctionProfitEtb",
     deposits.cents AS "depositBonusCents",referrals.cents AS "referralRewardCents"
-  FROM fees,refunds,deposits,referrals`);
+  FROM fees,refunds,deposits,referrals,costs`);
  const {depositBonusCents,referralRewardCents,...revenue}=row;
  return {...revenue,depositBonusEtb:centsToEtb(depositBonusCents),referralRewardsEtb:centsToEtb(referralRewardCents)};
 }

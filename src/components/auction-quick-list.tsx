@@ -100,7 +100,7 @@ function PlayerAuctionBrowser({className,showLabel}:{className?:string;showLabel
       const now=batch?.value.serverNow??data.serverNow;
       const date=mode==='upcoming'?item.startsAt:item.endsAt;
       const content=<>
-       <span className={styles.image}><CatalogImage src={item.product.images[0]?.path} alt="" variant="thumbnail" sizes="(max-width:375px) 60px, (max-width:480px) 76px, 84px"/></span>
+       <span className={styles.image}><CatalogImage src={item.product.images[0]?.path} alt="" sizes="(max-width:375px) 138px, (max-width:480px) 176px, 194px"/></span>
        <span className={styles.details}>
         <span className={styles.heading}><strong>{title}</strong>{mode==='live'&&<ChevronRight size={16} aria-hidden="true"/>}</span>
         <span className={styles.date}>

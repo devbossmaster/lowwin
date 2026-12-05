@@ -13,10 +13,10 @@ import type {WinnerPhotoRecord} from './admin-winner-photo';
 const AdminWinnerPhoto=lazy(()=>import('./admin-winner-photo'));
 
 type Player={id:string;name:string;telegramId:string|null;telegramUsername:string|null;phone:string|null;phoneUnavailable:boolean;createdAt:string;bidCount:number;winCount:number;suspended:boolean;restrictionReason?:string|null;available?:string|null;held?:string|null;referralCount?:number;rewardCount?:number};
-type Winner=WinnerPhotoRecord&{auctionId:string;publicCode:number;code:string;title:string|null;completedAt:string;state:string;version:number;tracking:string|null;assignedTo:string|null;winner:Pick<Player,'id'|'name'|'telegramUsername'|'phone'|'phoneUnavailable'>|null;deliveredAt:string|null};
+type Winner=WinnerPhotoRecord&{auctionId:string;publicCode:number;code:string;title:string|null;completedAt:string;state:string;version:number;tracking:string|null;assignedTo:string|null;winner:Pick<Player,'id'|'name'|'telegramUsername'|'phone'|'phoneUnavailable'>|null;deliveredAt:string|null;purchaseCostEtb:string|null};
 type Queue<T>={items:T[];total:number;page:number;totalPages:number};
 type LiveWinner={auctionId:string;publicCode:number;title:string;endsAt:string;ruleVersion:string;leader:{bidderName:string;amount:string}|null;reason:'NO_BIDS'|'MINIMUM_PARTICIPANTS'|'NO_UNIQUE_BID'|null};
-type DeliveredReceipt={auctionId:string;state:'DELIVERED';version:number;deliveredAt?:string};
+type DeliveryReceipt={auctionId:string;state:'DELIVERED';version:number;deliveredAt:string|null;purchaseCostEtb:string};
 const leaderReasons={NO_BIDS:'No accepted bids',MINIMUM_PARTICIPANTS:'Minimum participants not reached',NO_UNIQUE_BID:'No unique bid yet'};
 function Name({player}:{player:Pick<Player,'name'|'telegramUsername'>}){return <><strong>{player.name}</strong><small>{player.telegramUsername?`@${player.telegramUsername}`:'—'}</small></>}
 function Contact({player}:{player:Pick<Player,'phone'|'phoneUnavailable'>}){return player.phone?<a className="people-phone" href={`tel:${player.phone}`}><Phone size={14}/>{player.phone}</a>:<span className="people-muted">{player.phoneUnavailable?'Unavailable':'Not shared'}</span>}
@@ -70,9 +70,9 @@ function LiveWinners(){
  </details>;
 }
 
-function WinnerDetails({winner,close,onDelivered,refresh}:{winner:Winner;close:()=>void;onDelivered:(receipt:DeliveredReceipt)=>void;refresh:()=>void}){
+function WinnerDetails({winner,close,onSaved,refresh}:{winner:Winner;close:()=>void;onSaved:(receipt:DeliveryReceipt)=>void;refresh:()=>void}){
  const access=useAdminAccess(),mutation=useAdminMutation();
- const canDeliver=access.permissions.includes('fulfillment')&&winner.state!=='DELIVERED';
+ const delivered=winner.state==='DELIVERED';
  return <AdminDrawer title="Winner details" onClose={close}>
   <dl className="admin-facts">
    <div><dt>Product</dt><dd>{winner.title??'Auction item'} · #{winner.publicCode??winner.code}</dd></div>
@@ -83,11 +83,22 @@ function WinnerDetails({winner,close,onDelivered,refresh}:{winner:Winner;close:(
    {winner.tracking&&<div><dt>Tracking</dt><dd>{winner.tracking}</dd></div>}
    {winner.deliveredAt&&<div><dt>Delivered</dt><dd><time dateTime={winner.deliveredAt}>{eat(winner.deliveredAt)}</time></dd></div>}
   </dl>
-  {canDeliver&&<form className="admin-form" onSubmit={async event=>{
+  {access.permissions.includes('fulfillment')&&<form className="admin-form" onSubmit={async event=>{
    event.preventDefault();
-   const receipt=await mutation.run<DeliveredReceipt>('deliveryDone',{auctionId:winner.auctionId,version:winner.version,reason:'Marked delivered by staff'});
-   if(receipt){notifyAdminAction('Delivery recorded.');onDelivered(receipt)}
-  }}><button type="submit" disabled={mutation.busy}>{mutation.busy?'Saving delivery…':'Mark delivered'}</button></form>}
+   const purchaseCostEtb=String(new FormData(event.currentTarget).get('purchaseCostEtb')??'').trim();
+   const receipt=await mutation.run<DeliveryReceipt>(delivered?'winnerPurchaseCost':'deliveryDone',{
+    auctionId:winner.auctionId,version:winner.version,purchaseCostEtb,
+    reason:delivered?'Purchase cost updated by staff':'Marked delivered by staff',
+   });
+   if(receipt){notifyAdminAction(delivered?'Purchase cost saved.':'Delivery and purchase cost saved.');onSaved(receipt)}
+  }}>
+   <label>Purchase cost (ETB)
+    <input name="purchaseCostEtb" key={winner.purchaseCostEtb??''} defaultValue={winner.purchaseCostEtb??''} required inputMode="decimal"
+     pattern="[0-9]{1,9}(\.[0-9]{1,2})?" maxLength={12} aria-describedby="winner-cost-help"/>
+    <small id="winner-cost-help">Enter what LowWin paid for this product. Use 0 if it was free.</small>
+   </label>
+   <button type="submit" disabled={mutation.busy}>{mutation.busy?'Saving…':delivered?'Save purchase cost':'Mark delivered'}</button>
+  </form>}
   <ErrorNotice error={mutation.error} inline/>
   {mutation.error&&<button type="button" className="secondary" onClick={()=>{refresh();mutation.clear()}}>Refresh winner</button>}
   {access.permissions.includes('fulfillment')&&access.permissions.includes('catalog')&&<Suspense fallback={<LoadingSpinner label="Loading banner controls…"/>}><AdminWinnerPhoto key={winner.auctionId+':'+(winner.winnerBannerVersion??winner.winnerPhotoVersion??0)} winner={winner} onSaved={close}/></Suspense>}
@@ -104,8 +115,8 @@ function Winners(){
  <Filters placeholder="Winner, product or auction code" statuses={[["INCOMPLETE","To deliver"],["DELIVERED","Delivered"]]}/>
  <ErrorNotice error={query.error} retry={query.reload}/>{!query.data&&query.loading&&<div className="admin-loading"><LoadingSpinner label="Loading winners…"/></div>}
  {query.data&&<><div className="admin-table-wrap master-table" role="region" aria-label="Winners" tabIndex={0}><table><thead><tr><th>Winner</th><th>Phone</th><th>Product</th><th>Won</th><th>Delivery</th><th>Action</th></tr></thead><tbody>{query.data.items.map(w=><tr key={w.auctionId}><td>{w.winner?<Name player={w.winner}/>:<span>Unavailable</span>}</td><td>{w.winner&&<Contact player={w.winner}/>}</td><td><strong>{w.title??'Auction item'}</strong><small>#{w.publicCode??w.code}</small></td><td><time>{eat(w.completedAt)}</time></td><td><Status value={w.state}/>{w.deliveredAt&&<small>{eat(w.deliveredAt)}</small>}</td><td><button className="secondary" disabled={query.loading} onClick={()=>setSelected(w)}>Details</button></td></tr>)}</tbody></table>{!query.data.items.length&&<Empty title="No winners found">Winning items will appear here.</Empty>}</div><Pages data={query.data}/></>}
- {winner&&<WinnerDetails key={winner.auctionId} winner={winner} close={()=>setSelected(null)} refresh={query.reload} onDelivered={receipt=>{
-  setSelected(item=>item?.auctionId===receipt.auctionId?{...item,state:receipt.state,version:receipt.version,deliveredAt:receipt.deliveredAt??item.deliveredAt}:item);
+ {winner&&<WinnerDetails key={winner.auctionId} winner={winner} close={()=>setSelected(null)} refresh={query.reload} onSaved={receipt=>{
+  setSelected(item=>item?.auctionId===receipt.auctionId?{...item,state:receipt.state,version:receipt.version,deliveredAt:receipt.deliveredAt,purchaseCostEtb:receipt.purchaseCostEtb}:item);
   query.reload();
  }}/>}
  </>}

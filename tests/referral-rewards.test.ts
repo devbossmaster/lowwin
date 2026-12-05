@@ -47,7 +47,7 @@ describe.skipIf(!url)('referral rewards on isolated PostgreSQL',()=>{
   const reward=await db.referralWalletReward.findUniqueOrThrow({where:{referredUserId:registered.id}});
   expect(reward).toMatchObject({referrerUserId:sponsor.id,bidId:first.bid.id,amountCents:1250n,creditedAt:expect.any(Date)});
   expect(await readOverviewLifetime(db,{role:'OWNER',now:new Date()})).toEqual({
-   paidBidFeesEtb:'20.00',refundedBidFeesEtb:'0.00',netBidRevenueEtb:'20.00',depositBonusEtb:'0.00',referralRewardsEtb:'12.50',
+   paidBidFeesEtb:'20.00',refundedBidFeesEtb:'0.00',netBidRevenueEtb:'20.00',purchaseCostsEtb:'0.00',auctionProfitEtb:'7.50',missingPurchaseCosts:0,depositBonusEtb:'0.00',referralRewardsEtb:'12.50',
   });
   expect(await balance(sponsor.id)).toBe(String(Number(before)+12.5));
   expect(await db.referralCoupon.count()).toBe(0);

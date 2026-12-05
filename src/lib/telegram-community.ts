@@ -10,9 +10,9 @@ export function withTelegramChannelButton(rows:InlineKeyboardButton[][]):InlineK
  const keyboard=rows.map(row=>row.map((button):InlineKeyboardButton=>{
   if('url' in button&&button.url.toLowerCase().replace(/\/$/,'')===TELEGRAM_CHANNEL_URL){
    hasChannel=true;
-   return {...button,style:button.style??'success'};
+   return {...button,style:'success'};
   }
-  return 'web_app' in button?{...button,style:button.style??'primary'}:button;
+  return 'web_app' in button?{...button,style:'primary'}:button;
  }));
  if(!hasChannel)keyboard.push([TELEGRAM_CHANNEL_BUTTON]);
  return {inline_keyboard:keyboard};

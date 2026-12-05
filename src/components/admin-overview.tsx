@@ -28,6 +28,7 @@ export function AdminOverview(){
  const players=['OWNER','SUPPORT','PAYMENTS_OPERATOR','AUDITOR'].includes(access.role);
  const financial=access.permissions.includes('wallets');
  const lifetime=useAdminRead<OverviewLifetime>('dashboard/lifetime',{enabled:financial});
+ const missingCosts=lifetime.data?.missingPurchaseCosts??0;
  const data=summary.data,daily=data?.daily,money=financial&&daily?.money?.state==='ready'?daily.money:undefined;
  const cards=[
   {key:'auctions',label:'Live auctions',href:'/admin/auctions?status=LIVE',icon:Gavel,allowed:catalog,value:count(data?.auctions)},
@@ -57,13 +58,19 @@ export function AdminOverview(){
    <LifetimeTable title="All-time revenue" loading={lifetime.loading} rows={[
     {label:'Paid bid fees',amount:lifetime.data?.paidBidFeesEtb},
     {label:'Bid fees refunded',amount:lifetime.data?.refundedBidFeesEtb},
-    {label:'Net bid revenue',amount:lifetime.data?.netBidRevenueEtb,total:true},
+    {label:'Net bid revenue',amount:lifetime.data?.netBidRevenueEtb},
+    {label:'Recorded purchase costs',amount:lifetime.data?.purchaseCostsEtb},
+    {label:missingCosts?'Estimated auction profit':'Net auction profit',amount:lifetime.data?.auctionProfitEtb,total:true},
    ]}/>
    <LifetimeTable title="All-time rewards" loading={lifetime.loading} rows={[
     {label:'Deposit bonus credited',amount:lifetime.data?.depositBonusEtb},
     {label:'Referral rewards credited',amount:lifetime.data?.referralRewardsEtb},
    ]}/>
   </div>
+  {lifetime.data&&<p className="admin-snapshot">
+   Profit is net bid revenue after refunds, less recorded product costs and credited rewards; operating and provider costs are excluded.
+   {missingCosts>0&&<> {missingCosts.toLocaleString()} {missingCosts===1?'winner needs':'winners need'} a purchase cost. <Link href="/admin/fulfillment">Open Winners</Link></>}
+  </p>}
  </section>}
  {catalog&&<section className={styles.auctions} aria-busy={auctions.refreshing}><div className="master-section-title"><h2>Active auctions</h2><Link className={styles.viewAll} href="/admin/auctions">View all <ArrowUpRight size={14}/></Link></div><ErrorNotice error={auctions.error} retry={auctions.reload}/>
  <div className="admin-table-wrap master-table" role="region" aria-label="Active auctions" tabIndex={0}><table><thead><tr><th>Product</th><th>Status</th><th>Players</th><th>Bids</th><th>Ends</th><th>Action</th></tr></thead><tbody>{auctions.data?.items.map(a=><tr key={a.id}><td><div className="admin-item">{a.image&&<img src={a.image} width={36} height={36} alt="" loading="lazy"/>}<div><strong>{a.title}</strong><small>#{a.code}</small></div></div></td><td><Status value={a.displayStatus}/></td><td>{a.participants}</td><td>{a.acceptedBids}</td><td>{eat(a.endsAt)}</td><td><Link href={`/admin/auctions/${a.id}`}>Details</Link></td></tr>)}</tbody></table>{auctions.loading&&!auctions.data?<div className={styles.tableLoading} role="status">Loading active auctions…</div>:auctions.data&&!auctions.data.items.length?<Empty title="No active auctions"/>:null}</div></section>}
