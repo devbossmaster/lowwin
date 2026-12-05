@@ -37,7 +37,7 @@ export function AuctionCard({auction:initialAuction,serverNow,serverObservedAt,p
  const countdown=(live||upcoming)&&serverNow?<AuctionCountdown target={upcoming?auction.startsAt:auction.endsAt} serverNow={serverNow} observedAt={serverObservedAt} label={upcoming?'Starts':'Ends'} showLabel={false} onElapsed={refreshActivity} highlightFinalHour={homeCard&&live}/>:null;
  const homeClock=homeCard&&countdown!==null;
  const termsNote=<><ShieldCheck size={13} aria-hidden="true"/><MiniPhrase en="Terms & conditions apply" am="ውሎችና ሁኔታዎች ይተገበራሉ"/></>;
- return <article className={`auction-card ${badges.card}${homeCard?' '+badges.homeCard:''}`} ref={ref}>
+ return <article className={`auction-card ${badges.card}${homeCard?' '+badges.homeCard:''}`} data-auction-status={auction.status} ref={ref}>
   <IntentPrefetchLink className="auction-card-art" href={detail} aria-label={title}>
    <CatalogImage src={auction.product.images[0]?.path} alt={title} priority={priority} sizes={homeCard?homeAuctionImageSizes:undefined}/>
    <span className={`status-tag status-${auction.status}`}>{statusText}</span>
