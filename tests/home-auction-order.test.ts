@@ -76,6 +76,17 @@ describe('Home default featured and closing-time order',()=>{
   expect(catalogBatchUrl(parseHomeQuery({}))).toBe('/api/catalog/auctions?view=home&status=live&sort=featured&page=1');
   expect(catalogBatchUrl(parseBrowseQuery({status:'live',sort:'code'}))).toContain('sort=code');
  });
+ it('orders upcoming Default by earliest start before paging even when the later auction is featured',async()=>{
+  fixtures=[
+   {...rows[0],startsAt:new Date('2026-11-01T12:00:00Z')},
+   {...rows[1],startsAt:new Date('2026-10-31T12:00:00Z')},
+  ];
+  f.count.mockResolvedValue(fixtures.length);
+  const query=parseHomeQuery({status:'upcoming'});
+  expect((await listAuctions(query,now,1)).items.map(item=>item.slug)).toEqual(['unfeatured-soonest']);
+  expect((await listAuctions({...query,page:2},now,1)).items.map(item=>item.slug)).toEqual(['featured-later']);
+  expect(f.findMany.mock.calls[0][0].orderBy).toEqual([{startsAt:'asc'},{id:'asc'}]);
+ });
  it.each(['ending','newest','fee-low','fee-high'] as const)('preserves an explicitly selected Home %s sort',sort=>{
   expect(parseHomeQuery({sort,q:'phone',category:'phones'})).toMatchObject({sort,q:'phone',category:'phones'});
  });

@@ -16,7 +16,7 @@ export function parseBrowseQuery(values:SearchParams):CatalogQuery{
   });
 }
 
-/** Home's Default pins featured auctions, then uses manual order and closing time. */
+/** Home's Default applies live placement controls and orders upcoming auctions by start time. */
 export function parseHomeQuery(values:SearchParams):CatalogQuery{
   return homeFilterQuery({get:key=>{
     const value=values[key];

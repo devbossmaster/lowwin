@@ -4,11 +4,11 @@ import {telegramCampaignText} from '../src/modules/notifications/service';
 describe('Telegram community links and campaign copy',()=>{
  it('keeps the existing action first and adds the welcome channel button below it',()=>{
   const action={text:'Open Lowwin',web_app:{url:'https://lowwin.test/winners/5'}};
-  expect(withTelegramChannelButton([[action]])).toEqual({inline_keyboard:[[action],[{text:'ቴለግራም ቻናላችንን ይቀላቀሉ',url:'https://t.me/lowwinet'}]]});
+  expect(withTelegramChannelButton([[action]])).toEqual({inline_keyboard:[[{...action,style:'primary'}],[{text:'ቴለግራም ቻናላችንን ይቀላቀሉ',url:'https://t.me/lowwinet',style:'success'}]]});
  });
  it('does not append a second button for the same channel',()=>{
   const rows=[[{text:'Support',url:'https://t.me/lowwinsupport'},{text:'Join',url:'https://t.me/LowwinET/'}]];
-  expect(withTelegramChannelButton(rows)).toEqual({inline_keyboard:rows});
+  expect(withTelegramChannelButton(rows)).toEqual({inline_keyboard:[[rows[0][0],{...rows[0][1],style:'success'}]]});
  });
  it('keeps both handles below the content and within the photo caption budget',()=>{
   const message=withTelegramCommunity('🎉'.repeat(1500));

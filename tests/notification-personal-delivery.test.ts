@@ -40,7 +40,7 @@ describe('private notification speed and recipient isolation',()=>{
   content.mockResolvedValue({userId:'player',kind:row.kind,title:'Deposit',body:'Credited',href:'/wallet'});
   await dispatchBatch(f.client,{api:{sendMessage:send,sendPhoto:vi.fn()}} as never,{limit:1});
   expect(row.state).toBe('SENT');expect(send).toHaveBeenCalledTimes(1);expect(photo).not.toHaveBeenCalled();expect(f.tx.telegramMediaCache.findUnique).not.toHaveBeenCalled();
-  expect(send).toHaveBeenCalledWith('900000001',expect.any(String),{reply_markup:{inline_keyboard:[[{text:kind==='DEPOSIT_CREDITED'?'ዋሌቴን ልይ':'ጨረታውን ልይ',web_app:{url:'https://lowwin.test/wallet'}}],[TELEGRAM_CHANNEL_BUTTON]]}});
+  expect(send).toHaveBeenCalledWith('900000001',expect.any(String),{reply_markup:{inline_keyboard:[[{text:kind==='DEPOSIT_CREDITED'?'ዋሌቴን ልይ':'ጨረታውን ልይ',style:'primary',web_app:{url:'https://lowwin.test/wallet'}}],[TELEGRAM_CHANNEL_BUTTON]]}});
   const statements=f.tx.$queryRaw.mock.calls.map(([query])=>('strings'in query?query.strings:query).join(''));
   expect(statements.some(sql=>sql.includes('TelegramMediaCache'))).toBe(false);
   expect(statements.filter(sql=>sql.includes('ELSE NULL END AS reason'))).toHaveLength(1);

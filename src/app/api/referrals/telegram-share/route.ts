@@ -38,7 +38,7 @@ export async function POST(request:Request){
   const copy=referralShareCopy[language];
   const prepared=await new Api(env.TELEGRAM_BOT_TOKEN,{timeoutSeconds:5}).savePreparedInlineMessage(telegramId,{
    type:'photo',id:'lowwin-invite',photo_url:photo.href,thumbnail_url:photo.href,title:copy.title,caption:copy.caption,
-   reply_markup:{inline_keyboard:[[{text:copy.button,url}]]},
+   reply_markup:{inline_keyboard:[[{text:copy.button,url,style:'primary'}]]},
   },{allow_user_chats:true,allow_group_chats:true,allow_channel_chats:true});
   return Response.json({id:prepared.id},{headers:privateHeaders});
  }catch(error){return privateError(error)}

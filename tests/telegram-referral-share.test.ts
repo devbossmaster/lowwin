@@ -52,7 +52,7 @@ describe('prepared Telegram referral card',()=>{
   expect(fixture.prepare).toHaveBeenCalledExactlyOnceWith(41000000,expect.objectContaining({
    type:'photo',title:'በLowWin ቁጥርዎን ይምረጡ',
    photo_url:'https://lowwin.shop/images/lowwin-referral-share-20261119.jpg',
-   reply_markup:{inline_keyboard:[[{text:'LowWinን ይክፈቱ',url:'https://t.me/lowwin_fixture_bot?start=ref_aBcdEFg_Hij9'}]]},
+   reply_markup:{inline_keyboard:[[{text:'LowWinን ይክፈቱ',url:'https://t.me/lowwin_fixture_bot?start=ref_aBcdEFg_Hij9',style:'primary'}]]},
   }),{allow_user_chats:true,allow_group_chats:true,allow_channel_chats:true});
  });
  it('rejects cross-origin callers before reading their session or requesting Telegram',async()=>{

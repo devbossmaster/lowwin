@@ -33,7 +33,7 @@ describe('concise auction Telegram messages',()=>{
   expect(f.row.state).toBe('SENT');expect(f.sendMessage).not.toHaveBeenCalled();expect(f.tx.managedMedia.findUnique).toHaveBeenCalledWith({where:{id:imageId},select:{bytes:true}});
   expect(f.sendPhoto).toHaveBeenCalledWith('900000001',expect.any(InputFile),{
    caption:'⌛ ጨረታው ሊያበቃ ከ30 ደቂቃዎች ያነሰ ጊዜ ቀርቷል\n\nRugass 20,000 mAh power bank',
-   reply_markup:{inline_keyboard:[[{text:'ጨረታውን ይመልከቱ',web_app:{url:'https://lowwin.test/auctions/rugass-power-bank'}}],[TELEGRAM_CHANNEL_BUTTON]]},
+   reply_markup:{inline_keyboard:[[{text:'ጨረታውን ይመልከቱ',style:'primary',web_app:{url:'https://lowwin.test/auctions/rugass-power-bank'}}],[TELEGRAM_CHANNEL_BUTTON]]},
   });
  });
  it.each(['AUCTION_UPCOMING_1_HOUR','AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS'])('skips queued %s delivery',async kind=>{
@@ -45,7 +45,7 @@ describe('concise auction Telegram messages',()=>{
   const f=fixture(auction({presentation:{title:'Rugass power bank'}}));await dispatchOne(f.client,f.bot);
   expect(f.sendPhoto).not.toHaveBeenCalled();expect(f.sendMessage).toHaveBeenCalledTimes(1);
   expect(f.sendMessage.mock.calls[0][1]).toContain('Rugass power bank');expect(f.sendMessage.mock.calls[0][1]).not.toContain('@LowWinChat');
-  expect(f.sendMessage.mock.calls[0][2]).toEqual({reply_markup:{inline_keyboard:[[{text:'ጨረታውን ይመልከቱ',web_app:{url:'https://lowwin.test/auctions/rugass-power-bank'}}],[TELEGRAM_CHANNEL_BUTTON]]}});
+  expect(f.sendMessage.mock.calls[0][2]).toEqual({reply_markup:{inline_keyboard:[[{text:'ጨረታውን ይመልከቱ',style:'primary',web_app:{url:'https://lowwin.test/auctions/rugass-power-bank'}}],[TELEGRAM_CHANNEL_BUTTON]]}});
  });
  it('still delivers the auction text and button when the selected media was removed',async()=>{
   const f=fixture(auction({presentation:{title:'Missing image fixture',images:[{path:'/api/media/'+randomUUID()}]}}));f.tx.managedMedia.findUnique.mockResolvedValueOnce(null as never);
@@ -67,7 +67,7 @@ describe('concise auction Telegram messages',()=>{
   const productImage=randomUUID(),f=fixture(auction({presentation:{title:'Missing result image',images:[{path:'/api/media/'+productImage}]},status:'CLOSED',endsAt:new Date(now.getTime()-1000),settlement:{id:'settlement',outcome:'WINNER',decision:'LOWEST_UNIQUE',winningPoints:'0.54',winner:{name:'Player',ownContact:null},completedAt:new Date(now.getTime()-1000),publication:{publishedAt:now}}}));f.row.kind='AUCTION_ENDED';
   f.tx.managedMedia.findUnique.mockResolvedValueOnce({bytes:Buffer.from('corrupt-photo')});
   await dispatchOne(f.client,f.bot);expect(f.row.state).toBe('SENT');expect(f.sendPhoto).not.toHaveBeenCalled();expect(f.sendMessage).toHaveBeenCalledOnce();
-  expect(f.sendMessage.mock.calls[0][2]).toEqual({reply_markup:{inline_keyboard:[[{text:'ውጤቱን ይመልከቱ',web_app:{url:'https://lowwin.test/winners/42'}}],[TELEGRAM_CHANNEL_BUTTON]]}});
+  expect(f.sendMessage.mock.calls[0][2]).toEqual({reply_markup:{inline_keyboard:[[{text:'ውጤቱን ይመልከቱ',style:'primary',web_app:{url:'https://lowwin.test/winners/42'}}],[TELEGRAM_CHANNEL_BUTTON]]}});
  });
  it.each([{publishedAt:null},{publishedAt:new Date(now.getTime()+1)},{testRunId:'private'},{product:{visible:false}},{isDemo:true}])('never delivers unavailable or nonpublic product content %j',async change=>{
   const f=fixture(auction(change));await dispatchOne(f.client,f.bot);

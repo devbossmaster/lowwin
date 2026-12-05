@@ -126,7 +126,7 @@ describe.skipIf(!url)('Master Guide Admin operations and private alerts',()=>{
   await db.notificationPreference.update({where:{userId:playerId},data:{telegram:true}});await db.outbox.update({where:{id:row.id},data:{state:'PENDING',nextAttemptAt:new Date(0)}});await dispatchOne(db,bot);
   expect(sent).toHaveLength(1);expect(sent[0].method).toBe('sendPhoto');expect(sent[0].payload.photo).toBeInstanceOf(InputFile);
   expect(sent[0].payload.caption).toContain(`Hello ${(await db.user.findUniqueOrThrow({where:{id:playerId}})).name}`);expect(sent[0].payload.caption).not.toContain('{name}');
-  expect(sent[0].payload.reply_markup.inline_keyboard[0][0]).toEqual({text:'Open Lowwin',web_app:{url:`https://lowin.ngrok-free.app/auctions/${auction.publicCode}`}});
+  expect(sent[0].payload.reply_markup.inline_keyboard[0][0]).toEqual({text:'Open Lowwin',style:'primary',web_app:{url:`https://lowin.ngrok-free.app/auctions/${auction.publicCode}`}});
   expect(await db.notificationInbox.count({where:{key:row.key}})).toBe(0);
   expect(await db.adminAudit.count({where:{action:'OPS_BROADCAST',target:root.id}})).toBe(1);
  });

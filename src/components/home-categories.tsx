@@ -1,5 +1,5 @@
 'use client';
-import {useRef} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {IntentPrefetchLink as Link} from './intent-prefetch-link';
 import {MiniCategoryName,MiniPhrase,useMiniLocale} from './mini-locale';
 import {useCarouselAutoScroll} from './use-carousel-auto-scroll';
@@ -17,7 +17,34 @@ export function HomeCategories(props:Props){
 
 function CategoryStrip({categories,query,home=false}:Props){
  const track=useRef<HTMLElement>(null);
- useCarouselAutoScroll(track,categories.length+1,!home,'alternate');
+ const original=useRef<HTMLDivElement>(null);
+ const [overflow,setOverflow]=useState(false);
+ useEffect(()=>{
+  const rail=track.current,group=original.current;
+  if(!home||!rail||!group)return;
+  const measure=()=>{
+   const {paddingLeft,paddingRight}=getComputedStyle(rail);
+   setOverflow(group.getBoundingClientRect().width>rail.clientWidth-parseFloat(paddingLeft)-parseFloat(paddingRight));
+  };
+  measure();
+  if(typeof ResizeObserver==='undefined')return;
+  const observer=new ResizeObserver(measure);
+  observer.observe(rail);
+  observer.observe(group);
+  return()=>observer.disconnect();
+ },[home]);
+ const autoScroll=useCarouselAutoScroll(track,categories.length+1,!home||!overflow,'loop-right');
  const CategoryLink=home?HomeFilterLink:Link;
- return <nav ref={track} className={styles.categories} aria-label="Auction categories"><CategoryLink className={!query?.category?styles.allCategory:undefined} aria-current={!query?.category?'page':undefined} href={query?(home?homeAuctionHref(query,{category:undefined,page:1}):auctionBrowseHref(query,{category:undefined,page:1})):'/'}><MiniPhrase en="All" am="ሁሉም"/></CategoryLink>{categories.map(category=><CategoryLink className={query?.category===category.slug?styles.allCategory:undefined} aria-current={query?.category===category.slug?'page':undefined} key={category.slug} href={query?(home?homeAuctionHref(query,{category:category.slug,page:1}):auctionBrowseHref(query,{category:category.slug,page:1})):`/categories/${encodeURIComponent(category.slug)}`}><MiniCategoryName slug={category.slug} name={category.name} nameAm={category.nameAm}/></CategoryLink>)}</nav>;
+ const links=(copy:boolean)=>[null,...categories].map(category=>{
+  const slug=category?.slug,selected=query?.category===slug;
+  const patch={category:slug,page:1};
+  const href=query?(home?homeAuctionHref(query,patch):auctionBrowseHref(query,patch)):slug?`/categories/${encodeURIComponent(slug)}`:'/';
+  return <CategoryLink key={slug??'/'} className={selected?styles.allCategory:undefined} aria-current={selected&&!copy?'page':undefined} tabIndex={copy?-1:undefined} href={href}>
+   {category?<MiniCategoryName slug={category.slug} name={category.name} nameAm={category.nameAm}/>:<MiniPhrase en="All" am="ሁሉም"/>}
+  </CategoryLink>;
+ });
+ return <nav ref={track} className={styles.categories} aria-label="Auction categories">
+  <div ref={original} className={styles.categoryGroup}>{links(false)}</div>
+  {home&&overflow&&autoScroll&&<div className={styles.categoryGroup} aria-hidden="true" onPointerDown={event=>event.preventDefault()}>{links(true)}</div>}
+ </nav>;
 }

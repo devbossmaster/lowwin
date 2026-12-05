@@ -8,7 +8,7 @@ const f=vi.hoisted(()=>({checkout:vi.fn(),referral:vi.fn()}));
 vi.mock('../src/lib/db',()=>({db:{chapaCheckout:{findFirst:f.checkout}}}));
 vi.mock('../src/modules/referrals/service',()=>({recordBotReferralStart:f.referral}));
 function welcomeKeyboard(url='https://lowwin.test/telegram'){
- return {inline_keyboard:[[{text:'LowWinን ይክፈቱ',web_app:{url}}],[{text:'ቴለግራም ቻናላችንን ይቀላቀሉ',url:'https://t.me/lowwinet'}]]};
+ return {inline_keyboard:[[{text:'LowWinን ይክፈቱ',web_app:{url},style:'primary'}],[{text:'ቴለግራም ቻናላችንን ይቀላቀሉ',url:'https://t.me/lowwinet',style:'success'}]]};
 }
 describe('public Telegram app and channel entry',()=>{
  beforeAll(()=>{for(const [key,value] of Object.entries({DATABASE_URL:'postgresql://fixture@127.0.0.1:9/welcome_test',DIRECT_URL:'postgresql://fixture@127.0.0.1:9/welcome_test',APP_ENV:'local',DEV_IDENTITY_ENABLED:'false',BETTER_AUTH_URL:'https://lowwin.test',MINI_APP_URL:'https://lowwin.test/telegram',BETTER_AUTH_SECRET:'fixture-only-secret-at-least-thirty-two-characters',TELEGRAM_BOT_TOKEN:TEST_TOKEN,TELEGRAM_BOT_USERNAME:'lowin_fixture_bot',TELEGRAM_WEBHOOK_SECRET:'fixture-only-webhook-secret-thirty-two'}))vi.stubEnv(key,value)});

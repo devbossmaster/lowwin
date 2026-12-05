@@ -114,7 +114,7 @@ describe.skipIf(!url)('admin funds on disposable PostgreSQL',()=>{
   expect(await db.outbox.findUnique({where:{key}})).toMatchObject({state:'SENT',attempts:2});
   expect(send).toHaveBeenCalledTimes(2);
   const last=send.mock.calls[1],options=last[2];
-  expect(options.reply_markup.inline_keyboard[0][0]).toEqual({text:'ዋሌቴን ልይ',web_app:{url:'https://fixture.invalid/wallet'}});
+  expect(options.reply_markup.inline_keyboard[0][0]).toEqual({text:'ዋሌቴን ልይ',style:'primary',web_app:{url:'https://fixture.invalid/wallet'}});
   expect(options.caption??last[1]).toContain('30.27 ብር');
   expect(await db.adminWalletCredit.count({where:{sourceIntentId:b.id}})).toBe(1);
   expect(await db.notificationInbox.count({where:{key}})).toBe(1);

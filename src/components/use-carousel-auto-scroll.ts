@@ -2,7 +2,7 @@
 import {useEffect,useState,type RefObject} from 'react';
 
 /** Move slowly while in view and give pointer, keyboard and touch input priority. */
-export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:number,paused:boolean,behavior:'loop'|'alternate'){
+export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:number,paused:boolean,behavior:'loop'|'loop-right'|'alternate'){
  const [reduced,setReduced]=useState(true);
  const enabled=!reduced&&count>1;
  useEffect(()=>{
@@ -16,7 +16,7 @@ export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:nu
  useEffect(()=>{
   const element=track.current;
   if(!element||!enabled||paused)return;
-  let frame=0,last=0,distance=0,direction=1,resumeAt=0;
+  let frame=0,last=0,distance=0,direction=behavior==='loop-right'?-1:1,resumeAt=0;
   let position=element.scrollLeft,painted=position;
   let visible=typeof IntersectionObserver==='undefined',hovering=window.matchMedia('(hover: hover)').matches&&element.matches(':hover'),focused=element.contains(document.activeElement),pressed=false;
 
@@ -26,7 +26,7 @@ export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:nu
     return;
    }
    const first=element.firstElementChild as HTMLElement|undefined;
-   const copy=element.children[count] as HTMLElement|undefined;
+   const copy=element.children[behavior==='loop-right'?1:count] as HTMLElement|undefined;
    distance=first&&copy?copy.offsetLeft-first.offsetLeft:0;
   };
 
@@ -36,7 +36,7 @@ export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:nu
    if(!allowed())return;
    if(last&&now>=resumeAt){
     position+=direction*Math.min(now-last,50)*.018;
-    if(behavior==='loop'&&position>=distance)position%=distance;
+    if(behavior!=='alternate'&&(position>=distance||position<0))position=(position%distance+distance)%distance;
     if(behavior==='alternate'){
      if(position>=distance){position=distance;direction=-1;resumeAt=now+900}
      else if(position<=0){position=0;direction=1;resumeAt=now+900}
@@ -68,6 +68,7 @@ export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:nu
   const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;update()},{threshold:.1});
   measure();
   resize?.observe(element);
+  if(behavior==='loop-right'&&element.firstElementChild)resize?.observe(element.firstElementChild);
   observer?.observe(element);
   element.addEventListener('pointerenter',enter);
   element.addEventListener('pointerleave',leave);

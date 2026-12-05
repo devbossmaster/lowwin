@@ -129,7 +129,9 @@ export async function listAuctions(input: CatalogQuery, now?: Date, pageSize = 6
   // Prisma timestamps are UTC without a zone. Bind ISO text explicitly so
   // a non-UTC database session cannot shift raw SQL deadlines by hours.
   const sqlAt=at.toISOString();
-  const orderBy: Prisma.AuctionOrderByWithRelationInput[] = query.sort==='featured' ? [
+  const orderBy: Prisma.AuctionOrderByWithRelationInput[] = query.sort==='featured'&&query.status==='upcoming'
+    ? [{startsAt:'asc'},{id:'asc'}]
+    : query.sort==='featured' ? [
     ...(query.status==='live' ? [{homeOrder:{sort:'asc',nulls:'last'}}] as const : []),
     {featured:'desc'},
     ...(query.status==='live' ? [{endsAt:'asc'}] as const : []),
