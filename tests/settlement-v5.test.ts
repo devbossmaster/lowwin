@@ -20,6 +20,7 @@ import {RULE_V5} from '../src/modules/auctions/rules';
 import {quoteBidBatch,createAndPayBidBatchWallet} from '../src/modules/auctions/batch';
 import {getPersonalBids} from '../src/modules/profile/personal';
 import {readWalletProjection} from '../src/modules/wallet/balance';
+import {readOverviewLifetime} from '../src/modules/admin/workspace-read';
 
 const url=process.env.V5_TEST_DATABASE_URL??process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)('V5 unique-only cancellation and original-funding refunds',()=>{
@@ -74,9 +75,16 @@ describe.skipIf(!url)('V5 unique-only cancellation and original-funding refunds'
  }
  async function real(fee:number){const a=await bidAuction(db,{ruleVersion:RULE_V5,fee,endDelayMs:60000,isDemo:false});await db.product.update({where:{id:a.productId!},data:{isDemo:false}});return a}
  it('refunds mixed cash and coupon-discounted bonus to their original funds with unchanged expiry',async()=>{
+  const lifetime=()=>readOverviewLifetime(db,{role:'OWNER',now:new Date(Date.now()+1000)});
+  const beforeBonus=(await lifetime()).depositBonusEtb;
   const f=await topup(),coupon=await earnedReferralCoupon(db,f.uid),a=await real(100);const beforeLot=await db.depositBonusLot.findUniqueOrThrow({where:{checkoutId:f.order.id}});
+  const initial=await lifetime();
   const receipt=await recordLegacyCouponBid(db,{userId:f.uid,auctionSlug:a.slug!,amount:'2.50',feeVersion:1,couponId:coupon.coupon.id,key:randomUUID()});expect(receipt.charge).toMatchObject({netFeePoints:'90',bonusUsed:'50.00'});expect(await cash(f.uid)).toBe('60');
   await cancelAuction(db,{auctionId:a.id,actor:{id:'fixture-operator',permission:'auction:cancel'},reason:'Fixture cancellation',key:randomUUID()});await drain(a.id);
+  const refunded=await lifetime();
+  expect(new Prisma.Decimal(refunded.refundedBidFeesEtb).sub(initial.refundedBidFeesEtb).toFixed(2)).toBe('40.00');
+  expect(refunded.netBidRevenueEtb).toBe(initial.netBidRevenueEtb);
+  expect(refunded.depositBonusEtb).toBe(beforeBonus);
   expect(await cash(f.uid)).toBe('100');expect(await readDepositBonusFunds(db,f.uid)).toMatchObject({bonusAvailable:'50'});expect((await db.depositBonusLot.findUniqueOrThrow({where:{checkoutId:f.order.id}})).expiresAt).toEqual(beforeLot.expiresAt);
   expect(await readWalletProjection(db,f.uid)).toMatchObject({available:'150',cashAvailable:'100',bonusAvailable:'50',bonusExpiresAt:beforeLot.expiresAt.toISOString()});
   expect(await db.depositBonusRefund.aggregate({where:{userId:f.uid},_sum:{creditedCents:true}})).toMatchObject({_sum:{creditedCents:5000n}});expect(await reconcile(db)).toEqual([]);expect(await reconcileDepositBonuses(db)).toEqual([]);

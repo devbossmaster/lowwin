@@ -42,8 +42,8 @@ describe('bounded tagged preview catalog reads',()=>{
   const sql=statements()[0];expect(sql).toContain('a."publishedAt"<=');expect(sql).toContain("a.status IN ('SCHEDULED','LIVE')");expect(sql).toContain('p.visible AND pc.visible AND c.visible');expect(sql).toContain('JOIN "AuctionTerms"');expect(sql).not.toMatch(/"Bid"|"user"|"Settlement"|"ProductImage"|"AuctionFeeRevision"/);
   expect(sql.includes('OR (a."isDemo"=true')).toBe(preview);
  });
- it('shares browse visibility predicates and bounds each quick tab to ten thumbnail-only cards',async()=>{
-  environment();await listQuickAuctions('upcoming',2,now);
-  const args=fixture.many.mock.calls[0][0];expect(args.where.AND[0]).toMatchObject(visible);expect(args.where.AND[2]).toMatchObject({startsAt:{gt:now},status:{in:['SCHEDULED','LIVE']}});expect(args.take).toBe(10);expect(args.skip).toBe(10);expect(args.select.product.select.images.take).toBe(1);expect(args.select.terms.select).toEqual({version:true,ruleVersion:true,entryFeePoints:true});expect(args.select).not.toHaveProperty('bids');expect(args.select).not.toHaveProperty('settlement');expect(args.select.product.select).not.toHaveProperty('description');
+ it.each(['live','upcoming'] as const)('bounds %s quick auctions and sorts by publication before pagination',async status=>{
+  environment();await listQuickAuctions(status,2,now);
+  const args=fixture.many.mock.calls[0][0];expect(args.where.AND[0]).toMatchObject(visible);expect(args.where.AND[2]).toMatchObject({startsAt:status==='upcoming'?{gt:now}:{lte:now},status:{in:['SCHEDULED','LIVE']}});expect(args.take).toBe(10);expect(args.skip).toBe(10);expect(args.orderBy).toEqual([{publishedAt:'desc'},{id:'asc'}]);expect(args.select.product.select.images.take).toBe(1);expect(args.select.terms.select).toEqual({version:true,ruleVersion:true,entryFeePoints:true});expect(args.select).not.toHaveProperty('bids');expect(args.select).not.toHaveProperty('settlement');expect(args.select.product.select).not.toHaveProperty('description');
  });
 });

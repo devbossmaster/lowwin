@@ -41,6 +41,9 @@ test('result previews open immediately and keep content during slow pagination',
   await expect(result.locator('[data-result-skeleton="numbers"]')).toBeVisible();
   await expect(result).toBeVisible();await expect(page.locator('.loading-spinner-ring,.customer-loading')).toHaveCount(0);await page.screenshot({path:info.outputPath('waiting.png')});
   initial.release();await expect(result.locator('[data-result-amount]')).toHaveCount(20);await result.evaluate(async element=>{await Promise.all(element.getAnimations().map(animation=>animation.finished.catch(()=>{})))});await page.screenshot({path:info.outputPath('ready.png')});
+  const winningBid=result.locator('dt').filter({hasText:am?'ያሸነፈው ጨረታ':/^Winning bid$/});
+  await expect(winningBid.locator('xpath=following-sibling::dd')).toHaveText('100.00');
+  await expect(result.locator('dt').filter({hasText:am?'ተጫራቾች':/^Players$/})).toHaveCount(0);
   const oldAmounts=await result.locator('[data-result-amount]').allTextContents();await result.getByRole('button',{name:am?'በብዛት የተመረጡ':'Most picked',exact:true}).click();await expect.poll(()=>sortRequests).toBeGreaterThan(0);
   await expect(result).toBeVisible();expect(await result.locator('[data-result-amount]').allTextContents()).toEqual(oldAmounts);await expect(result.locator('.loading-spinner-ring,.customer-loading')).toHaveCount(0);await expect(result.locator('[data-result-amount]').first()).toBeDisabled();sorting.release();
   const amount=result.locator('[data-result-amount="50"]');await expect(amount).toBeEnabled();await amount.click();await expect.poll(()=>participantRequests).toBeGreaterThan(0);

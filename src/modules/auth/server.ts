@@ -7,10 +7,11 @@ import {createHash} from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getEnv } from '@/lib/env';
+import { ADMIN_SESSION_MS } from '@/lib/admin-security';
 import { assertLocalIdentityAccess } from './local-identity';
 import { masterAdminDatabaseHooks } from './staff-plugin';
 import {emailAdapter} from '../admin/email';
-import {TELEGRAM_LOGIN_PROVIDER,telegramLoginSettings,type TelegramLoginSettings} from './telegram-login';
+import {TELEGRAM_LOGIN_PROVIDER,TELEGRAM_WEB_SESSION_SECONDS,telegramLoginSettings,type TelegramLoginSettings} from './telegram-login';
 import {prepareTelegramOIDCIdentity} from './telegram-oidc-identity';
 import {authLogSummary} from './safe-logger';
 import {telegramOIDCTokenRequest} from './telegram-oidc-token-request';
@@ -59,6 +60,9 @@ function buildAuth(client:PrismaClient|Prisma.TransactionClient,env:ReturnType<t
         const referral=websiteReferralFromCookie(new Headers(ctx.headers));
         if(referral)await addOAuthServerContext({lowwinWebsiteReferral:referral});
       }
+      // Match Better Auth's issued cookie lifetime to the server-side session.
+      const expiresIn=ctx.path==='/sign-in/email'?ADMIN_SESSION_MS/1000:telegramOIDCCallback(ctx)?TELEGRAM_WEB_SESSION_SECONDS:null;
+      if(expiresIn!==null)return {context:{context:{sessionConfig:{...ctx.context.sessionConfig,expiresIn}}}};
     })},
     databaseHooks:{...staffHooks,
       user:{create:{before:async()=>({data:{role:'member',telegramPhoneNumber:null}})},update:{before:async(data:Record<string,unknown>)=>({data:{...data,telegramPhoneNumber:null}})}},
@@ -88,8 +92,8 @@ function buildAuth(client:PrismaClient|Prisma.TransactionClient,env:ReturnType<t
         mapOIDCProfileToUser:async claims=>{
           if(!('$transaction' in client))throw new APIError('FORBIDDEN',{message:'Browser login requires its own request.'});
           const websiteReferralCode=referralInviteCode((await getOAuthState())?.serverContext?.lowwinWebsiteReferral);
-          const profile=await measureTelegramAuth('oidc_identity',()=>prepareTelegramOIDCIdentity(claims,{...login,websiteReferralCode},client as PrismaClient));
-          await oidcProof.set({telegramId:String(claims.id),subject:claims.sub});
+          const {profile,owner}=await measureTelegramAuth('oidc_identity',()=>prepareTelegramOIDCIdentity(claims,{...login,websiteReferralCode},client as PrismaClient));
+          await oidcProof.set({telegramId:String(claims.id),subject:claims.sub,owner});
           return profile;
         },
       }:undefined,

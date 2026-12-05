@@ -39,7 +39,7 @@ RETURNING u.id, u.email, u.role, u."emailVerified";
 
 Expect exactly one returned row. If none is returned, check the email, verification and identity state; do not mark an unverified email as verified or unlink a player's Telegram identity to bypass the checks. Create a fresh staff account for this flow. Do not supply `role`, `emailVerified` or staff grants in signup requests.
 
-Every admin page and API checks the current database role, verified email, active staff compatibility row and a password-issued session. Telegram player sessions do not grant admin access. Sessions have an absolute eight-hour cap; logout and password reset revoke sessions. Role or verified-email changes invalidate sessions. The old `StaffMember.role` values are compatibility data, not the source of new admin permission grants.
+Every admin page and API checks the current database role, verified email, active staff compatibility row and a password-issued session. Telegram player sessions do not grant admin access. Admin sessions expire one hour after password sign-in. Logout and password reset revoke sessions. Role or verified-email changes invalidate sessions. The old `StaffMember.role` values are compatibility data, not the source of new admin permission grants.
 
 ## Workspace
 

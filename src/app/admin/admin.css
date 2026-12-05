@@ -258,3 +258,11 @@
 .admin-profile-skeleton{width:72%;height:44px;margin-bottom:18px;border-radius:9px;background:var(--admin-canvas)}
 .admin-profile-panels .admin-form .admin-profile-confirmation{padding:10px 12px;border-radius:8px;background:var(--admin-selected);color:inherit}
 @media(max-width:850px){.admin-profile-panels{grid-template-columns:minmax(0,1fr)}}
+
+.admin-root .admin-auction-table{overscroll-behavior-x:contain}
+.admin-auction-table table{min-width:740px}
+.admin-root .admin-auction-table :is(th,td){padding-inline:12px}
+.admin-root .admin-auction-table td{padding-block:12px}
+.admin-auction-table .admin-item{min-width:190px}
+.admin-auction-table td:nth-child(5){min-width:150px}
+.admin-auction-table td:last-child a{white-space:nowrap}

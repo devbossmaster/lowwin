@@ -7,7 +7,7 @@ vi.mock('../src/modules/cache/public-data',()=>({cachedPublicData:(_key:string,_
 import {listAuctions,type CatalogQuery} from '../src/modules/auctions/catalog';
 import {parseBrowseQuery,parseHomeQuery} from '../src/modules/auctions/browse-query';
 import {catalogBatchUrl} from '../src/lib/catalog-query';
-import {homeFilterQuery} from '../src/lib/home-filter-query';
+import {homeAuctionHref,homeFilterQuery} from '../src/lib/home-filter-query';
 
 const now=new Date('2026-10-30T12:00:00Z');
 function row(id:string,code:number,featured:boolean,published:string,ends:string,homeOrder:number|null=null){
@@ -36,10 +36,19 @@ beforeEach(()=>{
 
 describe('Home default featured and closing-time order',()=>{
  it('uses identical URL filters for streamed direct links and browser-only navigation',()=>{
-  for(const search of ['','sort=code','sort=ending&category=phones&q=power','sort=bad&category=INVALID','sort=title&search=%20phone%20','q='+('x'.repeat(81)),'sort=fee-low&page=4&status=closed','sort=newest&sort=ending&q=&search=ignored']){
+  for(const search of ['','sort=code','sort=ending&category=phones&q=power','sort=bad&category=INVALID','sort=title&search=%20phone%20','q='+('x'.repeat(81)),'sort=fee-low&page=4&status=closed','sort=newest&sort=ending&q=&search=ignored','status=upcoming&category=phones&sort=ending&status=live']){
    const params=new URLSearchParams(search),values:Record<string,string[]>={};params.forEach((_,key)=>values[key]=params.getAll(key));
    expect(homeFilterQuery(params)).toEqual(parseHomeQuery(values));
   }
+ });
+ it('keeps phase, category and sort in Home links and gives Upcoming its own catalog batch',()=>{
+  const live=parseHomeQuery({category:'phones',sort:'ending',q:'pixel'});
+  const href=homeAuctionHref(live,{status:'upcoming'});
+  expect(href).toBe('/?status=upcoming&category=phones&sort=ending&q=pixel');
+  const upcoming=homeFilterQuery(new URL(href,'https://example.test').searchParams);
+  expect(upcoming).toEqual({...live,status:'upcoming'});
+  expect(catalogBatchUrl(upcoming,2)).toBe('/api/catalog/auctions?view=browse&status=upcoming&sort=ending&page=2&category=phones&q=pixel');
+  expect(homeAuctionHref(upcoming,{status:'live'})).toBe(homeAuctionHref(live));
  });
  it('pins featured auctions above sooner unfeatured auctions, then sorts each group by closing time',async()=>{
   const result=await listAuctions(parseHomeQuery({}),now,10);

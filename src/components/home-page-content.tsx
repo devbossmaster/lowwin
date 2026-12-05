@@ -3,16 +3,17 @@ import Link from 'next/link';
 import {useRouter,useSearchParams} from 'next/navigation';
 import {skipToken,useQuery,useQueryClient} from '@tanstack/react-query';
 import {createContext,useCallback,useContext,useEffect,useState,type ReactNode} from 'react';
-import {ArrowRight} from 'lucide-react';
+import {ArrowRight,CalendarClock,Radio} from 'lucide-react';
 import type {CatalogQuery,listAuctions,listCategories} from '@/modules/auctions/catalog';
 import type {publicHomeContent,publicHomeExperience} from '@/modules/admin/public-content';
 import type {resolveLearnMoreMedia} from '@/lib/learn-more-media';
 import {catalogBatchUrl,recentWinnersQueryUrl} from '@/lib/catalog-query';
-import {homeFilterQuery} from '@/lib/home-filter-query';
+import {homeAuctionHref,homeFilterQuery} from '@/lib/home-filter-query';
 import {HomeHero} from './home-hero';
 import {MiniHeader} from './mini-header';
 import {HomeCategories} from './home-categories';
-import {HomeAuctions,homeAuctionHref} from './home-auctions';
+import {HomeAuctions} from './home-auctions';
+import {HomeFilterLink} from './home-filter-link';
 import {HomeHowItWorks} from './home-how-it-works';
 import {HomeFooter} from './home-footer';
 import {resolveHomeCopy} from './home-copy';
@@ -53,10 +54,19 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
  * unavailable, never empty results; only successful server data enters caches. */
 export function HomePageSections({view,categories,auctions,winners,query,error,auctionError,awaitingAuctions,onRetry}:{view?:Shell;categories?:HomeData['categories'];auctions?:HomeData['auctions'];winners?:WinnersData;query:CatalogQuery;error:boolean;auctionError?:boolean;awaitingAuctions?:boolean;onRetry:()=>void}){
  if((!view||!categories)&&!error)return <MiniRouteSkeleton path="/"/>;
+ const upcoming=query.status==='upcoming';
  return <>{error&&<div role="status" className={styles.homeNotice}><p><MiniPhrase en="Home could not refresh. Please try again." am="መነሻውን ማደስ አልተቻለም። እንደገና ይሞክሩ።"/></p><HomeRetry onRetry={onRetry}/></div>}
   <HomeHero copy={resolveHomeCopy(view?.managed??null)} media={view?.media??null} experience={view?.experience??null}/>
+  <nav className={styles.auctionStatusTabs} aria-label="Auction status">
+   <HomeFilterLink href={homeAuctionHref(query,{status:'live'})} aria-current={!upcoming?'page':undefined}>
+    <Radio size={16} aria-hidden="true"/><MiniPhrase en="Live" am="ክፍት"/>
+   </HomeFilterLink>
+   <HomeFilterLink href={homeAuctionHref(query,{status:'upcoming'})} aria-current={upcoming?'page':undefined}>
+    <CalendarClock size={16} aria-hidden="true"/><MiniPhrase en="Upcoming" am="የሚመጡ"/>
+   </HomeFilterLink>
+  </nav>
   {categories&&<HomeCategories categories={categories} query={query} home/>}
-  {(error||auctionError)&&!auctions?<section id="discover-auctions" tabIndex={-1} className={styles.section} data-home-unavailable="auctions"><div className={styles.heading}><h2><MiniPhrase en="Live auctions" am="ክፍት ጨረታዎች"/></h2></div><div className={styles.unavailable}><p><MiniPhrase en="Live auctions are temporarily unavailable." am="ክፍት ጨረታዎችን ለጊዜው ማምጣት አልተቻለም።"/></p><HomeRetry onRetry={onRetry}/></div></section>:<HomeAuctions key={[query.category??'all',query.sort,query.q].join(':')} initial={auctions} awaitingInitial={awaitingAuctions} query={query}/>}
+  {(error||auctionError)&&!auctions?<section id="discover-auctions" tabIndex={-1} className={styles.section} data-home-unavailable="auctions"><div className={styles.heading}><h2><MiniPhrase en={upcoming?'Upcoming auctions':'Live auctions'} am={upcoming?'የሚመጡ ጨረታዎች':'ክፍት ጨረታዎች'}/></h2></div><div className={styles.unavailable}><p><MiniPhrase en={upcoming?'Upcoming auctions are temporarily unavailable.':'Live auctions are temporarily unavailable.'} am={upcoming?'የሚመጡ ጨረታዎችን ለጊዜው ማምጣት አልተቻለም።':'ክፍት ጨረታዎችን ለጊዜው ማምጣት አልተቻለም።'}/></p><HomeRetry onRetry={onRetry}/></div></section>:<HomeAuctions initial={auctions} awaitingInitial={awaitingAuctions} query={query}/>}
   <section id="recent-winners" tabIndex={-1} className={styles.winnersSection} style={{scrollMarginTop:20}}><div className={styles.heading}><h2><MiniPhrase en="Recent winners" am="የቅርብ አሸናፊዎች"/></h2><Link href="/winners"><MiniPhrase en="View all" am="ሁሉንም ይመልከቱ"/><ArrowRight/></Link></div>{error&&!winners?<div className={styles.unavailableWinners} data-home-unavailable="winners"><div className={styles.unavailable}><p><MiniPhrase en="Recent winners are temporarily unavailable." am="የቅርብ አሸናፊዎችን ለጊዜው ማምጣት አልተቻለም።"/></p><HomeRetry onRetry={onRetry}/></div></div>:<WinnersClientList initial={winners} carousel/>}</section>
   <HomeHowItWorks media={view?.media??null} experience={view?.experience??null}/><HomeFooter/>
  </>;

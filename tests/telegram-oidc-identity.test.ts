@@ -37,7 +37,7 @@ describe.skipIf(!database)('LowWin identity policy for upstream verified Telegra
 
  it('prepares one canonical member and encrypted phone proof without issuing sessions or money',async()=>{
   const claims=profile({name:'  Synthetic\u0000 member  ',picture:'https://cdn.example/fixture.webp'});
-  expect(await prepare(claims)).toEqual({name:'Synthetic member',image:'https://cdn.example/fixture.webp'});
+  expect((await prepare(claims)).profile).toEqual({name:'Synthetic member',image:'https://cdn.example/fixture.webp'});
   const user=await member(claims),contact=await db.telegramOwnContact.findUniqueOrThrow({where:{userId:user.id}});
   expect(user).toMatchObject({role:'member',telegramId:claims.id,telegramUsername:'fixture_member',telegramPhoneNumber:null});
   expect(contact).toMatchObject({verificationSource:'TELEGRAM_OIDC',sourceUpdateId:null,oidcIssuer:issuer,oidcSubject:claims.sub});

@@ -9,7 +9,8 @@ describe('Mini App resource contracts',()=>{
  it('reuses public Home batches across login while preserving filter and page identity',()=>{
   vi.stubGlobal('window',{});setPrivateQueryIdentity('a');
   try{
-   const query={status:'live',sort:'code',page:1,q:''} as const,url=catalogBatchUrl(query);
+   const query={status:'live',sort:'newest',page:1,q:''} as const,url=catalogBatchUrl(query);
+   seedPublicQuery(catalogBatchUrl({...query,sort:'code'}),{items:[]});expect(quickAuctionResource('a','live')).toContain('view=quick');
    seedPublicQuery(catalogBatchUrl({...query,q:'phone'}),{items:[]});expect(quickAuctionResource('a','live')).toContain('view=quick');
    seedPublicQuery(url,{items:[]});expect(quickAuctionResource('a','live')).toBe(url);
    expect(quickAuctionResource('a','live',2)).toContain('view=quick');expect(quickAuctionResource('a','upcoming')).toContain('view=quick');

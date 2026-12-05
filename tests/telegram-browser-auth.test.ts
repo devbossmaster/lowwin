@@ -69,7 +69,9 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
   expect(response.headers.get('server-timing')).toMatch(/oidc_session;dur=.*oidc_callback;dur=.*oidc_redirect;dur=/);
   expect(response.headers.get('cache-control')).toContain('private, no-store');
   expect(response.headers.getSetCookie()).toContain('lowwin-browser-restore=1; Path=/; Max-Age=300; HttpOnly; SameSite=Lax');
+  expect(response.headers.getSetCookie().find(c=>c.startsWith('better-auth.session_token='))).toMatch(/; Max-Age=86400(?:;|$)/);
   const current=await getMiniSession(cookie(response),db);expect(current?.telegramId).toBe(String(f.claims.id));expect(current?.session.telegramAuthSource).toBe('TELEGRAM_OIDC');
+  expect(current!.session.expiresAt.getTime()-current!.session.createdAt.getTime()).toBe(86_400_000);
   const contact=await db.telegramOwnContact.findUniqueOrThrow({where:{userId:current!.user.id}});expect(contact.verificationSource).toBe('TELEGRAM_OIDC');expect(contact.oidcSubject).toBe(f.claims.sub);expect(contact.phoneCipher).not.toContain(f.claims.phone_number);
   const account=await db.account.findUniqueOrThrow({where:{providerId_accountId:{providerId:'telegram-oidc',accountId:f.claims.sub}}});expect(account.userId).toBe(current!.user.id);expect(account.accessToken).toBeNull();expect(account.idToken).toBeNull();expect((await db.user.findUniqueOrThrow({where:{id:current!.user.id}})).telegramPhoneNumber).toBeNull();
  });
@@ -85,7 +87,7 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
   const timing=response.headers.get('server-timing');
   expect(timing).toContain('oidc_bound_lookup;dur=');
   expect(timing).toContain('oidc_session;dur=');
-  expect(timing).not.toMatch(/oidc_transaction;|oidc_locks;|oidc_bindings;/);
+  expect(timing).not.toMatch(/oidc_account_owner;|oidc_transaction;|oidc_locks;|oidc_bindings;/);
  });
  it('inserts a fully bound Telegram session before any cookie can be issued',async()=>{
   await db.$executeRaw`CREATE FUNCTION require_bound_telegram_test_session() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -122,7 +124,10 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
  it('lets the same browser-created user continue through signed Mini App login',async()=>{
   const f=await flow(),current=await getMiniSession(cookie(await f.finish()),db);
   const response=await handleAuth(new Request(origin+'/api/auth/telegram/miniapp/signin',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({initData:signedLaunch({user:JSON.stringify({id:f.claims.id,first_name:'Same fixture player'})})})}));
-  expect(response.status,await response.clone().text()).toBe(200);expect((await getMiniSession(cookie(response),db))?.user.id).toBe(current!.user.id);
+  expect(response.status,await response.clone().text()).toBe(200);
+  const mini=await getMiniSession(cookie(response),db);
+  expect(mini?.user.id).toBe(current!.user.id);
+  expect(mini!.session.expiresAt.getTime()-mini!.session.createdAt.getTime()).toBeGreaterThan(6*86_400_000);
  });
  it('rejects callback replay before another exchange or session',async()=>{
   const f=await flow();await f.finish();const before=provider.mock.calls.length,count=await db.session.count();const replay=await f.finish();expect(replay.headers.get('location')).toContain('telegramLoginError=invalid');expect(provider.mock.calls.length).toBe(before);expect(await db.session.count()).toBe(count);
@@ -178,8 +183,14 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
  it.each([null,[],1,'invalid',true])('rejects malformed social command bodies without an exception: %j',async body=>{
   const response=await handleAuth(new Request(origin+'/api/auth/sign-in/social',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}));expect(response.status).toBe(400);
  });
- it('refuses an expired Better Auth session',async()=>{
-  const f=await flow(),headers=cookie(await f.finish()),current=await getMiniSession(headers,db);await db.session.update({where:{id:current!.session.id},data:{expiresAt:new Date(Date.now()-1000)}});expect(await getMiniSession(headers,db)).toBeNull();
+ it('does not renew the website session past 24 hours even through the shared session endpoint',async()=>{
+  const f=await flow(),headers=cookie(await f.finish()),current=await getMiniSession(headers,db);
+  const sessionRequest=()=>handleAuth(new Request(origin+'/api/auth/get-session',{headers}));
+  expect((await (await sessionRequest()).json()).session.expiresAt).toBe(current!.session.expiresAt.toISOString());
+  const past=new Date(Date.now()-86_400_000-1000);
+  await db.session.update({where:{id:current!.session.id},data:{createdAt:past,expiresAt:new Date(Date.now()+7*86_400_000)}});
+  expect(await getMiniSession(headers,db)).toBeNull();
+  expect(await (await sessionRequest()).json()).toBeNull();
  });
  describe('website referral attribution',()=>{
   beforeAll(async()=>{

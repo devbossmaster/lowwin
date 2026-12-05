@@ -50,7 +50,9 @@ describe.skipIf(!database)('Master Guide Admin on disposable PostgreSQL',()=>{
   const response=await post('sign-in/email',{...credentials(),rememberMe:false});expect(response.status,await response.clone().text()).toBe(200);
   const body=await response.json();expect(body).not.toHaveProperty('token');cookie=response.headers.getSetCookie().find(value=>value.includes('session_token='))!.split(';')[0];
   const actor=await requireAdmin(db,new Headers({cookie}));expect(actor).toMatchObject({id:userId,role:'OWNER',mfaAt:null});
-  const grant=await db.staffSession.findUniqueOrThrow({where:{sessionId:actor.sessionId}});expect(grant.authMethod).toBe('email-password');expect(grant.mfaAt).toBeNull();expect(grant.expiresAt.getTime()-grant.credentialAt.getTime()).toBeLessThanOrEqual(8*3600000);
+  const grant=await db.staffSession.findUniqueOrThrow({where:{sessionId:actor.sessionId}});expect(grant.authMethod).toBe('email-password');expect(grant.mfaAt).toBeNull();expect(grant.expiresAt.getTime()-grant.credentialAt.getTime()).toBe(3600000);
+  const renewed=await db.session.update({where:{id:actor.sessionId},data:{expiresAt:new Date(Date.now()+7*86_400_000)}});
+  expect(renewed.expiresAt).toEqual(grant.expiresAt);
   expect((await db.staffMember.findUniqueOrThrow({where:{userId}})).secret).toBeNull();
  });
  it('refuses legacy assurance records even when an account has admin role',async()=>{

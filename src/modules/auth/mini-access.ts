@@ -20,7 +20,7 @@ async function readBoundSession(headers:Headers,client:PrismaClient|Prisma.Trans
   const token=await signedSessionToken(headers);if(!token)return null;
   const preview=localMiniPreview(headers),botId=contactBotId();
   const identity=Prisma.sql`SELECT s.id,s.token,s."userId",s."expiresAt",s."createdAt",s."updatedAt",s."telegramLaunchId",s."telegramAuthSource",COALESCE(p."displayName",u.name) AS name,u.image,u."telegramId",c."lastFour",
-    local.preview, contact.verified AS "contactVerified", (${!refreshed} AND s."updatedAt"<=(clock_timestamp() AT TIME ZONE 'UTC')-INTERVAL '24 hours') AS "needsRenewal"
+    local.preview, contact.verified AS "contactVerified", (${!refreshed} AND s."telegramAuthSource"='MINI_APP' AND s."updatedAt"<=(clock_timestamp() AT TIME ZONE 'UTC')-INTERVAL '24 hours') AS "needsRenewal"
     FROM "session" s JOIN "user" u ON u.id=s."userId"
     LEFT JOIN "StaffMember" m ON m."userId"=u.id LEFT JOIN "TelegramOwnContact" c ON c."userId"=u.id
     LEFT JOIN "PlayerProfile" p ON p."userId"=u.id
@@ -43,8 +43,8 @@ async function readBoundSession(headers:Headers,client:PrismaClient|Prisma.Trans
   const rows=await client.$queryRaw<BoundRow[]>(sql);
   const row=rows[0];if(!row)return null;
   const current={session:{id:row.id,token:row.token,userId:row.userId,expiresAt:row.expiresAt,createdAt:row.createdAt,updatedAt:row.updatedAt,telegramLaunchId:row.telegramLaunchId,telegramAuthSource:row.telegramAuthSource},user:{id:row.userId,name:row.name,image:row.image}};
-  // Preserve Better Auth's existing daily sliding renewal, outside the normal
-  // fast path. Re-read bindings after renewal so a concurrent revoke fails.
+  // Keep daily renewal for Mini App sessions. Website OIDC has a fixed expiry.
+  // Re-read bindings after renewal so a concurrent revoke fails.
   if(row.needsRenewal){if(!await createAuth(client).api.getSession({headers}))return null;return readBoundSession(headers,client,requireContact,mutation,true)}
   const bound=row.preview?{...current,telegramId:null,contactStatus:{verified:true,masked:null}}:
     {...current,telegramId:row.telegramId,contactStatus:{verified:row.contactVerified,masked:row.contactVerified?maskPhoneSuffix(row.lastFour):null}};

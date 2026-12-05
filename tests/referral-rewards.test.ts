@@ -12,6 +12,7 @@ import {verifyFixtureContact} from './contact-fixtures';
 import {signedLaunch} from './helpers';
 import {guardedReferralFixture,realReferralAuction,referredRegistration,verifiedReferralUser} from './referral-fixtures';
 import {bidAuction} from './bid-fixtures';
+import {readOverviewLifetime} from '../src/modules/admin/workspace-read';
 
 const url=process.env.REFERRAL_TEST_DATABASE_URL??process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)('referral rewards on isolated PostgreSQL',()=>{
@@ -45,6 +46,9 @@ describe.skipIf(!url)('referral rewards on isolated PostgreSQL',()=>{
   await submitBid(db,{...input,amount:'9',key:randomUUID()});
   const reward=await db.referralWalletReward.findUniqueOrThrow({where:{referredUserId:registered.id}});
   expect(reward).toMatchObject({referrerUserId:sponsor.id,bidId:first.bid.id,amountCents:1250n,creditedAt:expect.any(Date)});
+  expect(await readOverviewLifetime(db,{role:'OWNER',now:new Date()})).toEqual({
+   paidBidFeesEtb:'20.00',refundedBidFeesEtb:'0.00',netBidRevenueEtb:'20.00',depositBonusEtb:'0.00',referralRewardsEtb:'12.50',
+  });
   expect(await balance(sponsor.id)).toBe(String(Number(before)+12.5));
   expect(await db.referralCoupon.count()).toBe(0);
   const overview=await getReferralOverview(db,sponsor.id);

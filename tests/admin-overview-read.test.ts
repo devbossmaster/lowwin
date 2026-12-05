@@ -1,6 +1,6 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import type {PrismaClient} from '@prisma/client';
-import {readOverviewSummary,readOverviewAuctions} from '../src/modules/admin/workspace-read';
+import {auctionList,readOverviewSummary,readOverviewAuctions,readOverviewLifetime} from '../src/modules/admin/workspace-read';
 const now=new Date('2026-11-10T10:00:00Z');
 describe('progressive minimal admin Overview',()=>{
  beforeEach(()=>vi.stubEnv('CHAPA_SCHEMA_READY','true'));
@@ -48,4 +48,30 @@ describe('progressive minimal admin Overview',()=>{
  it('does not query unauthorized information or expose an assumed zero on errors',async()=>{const $queryRaw=vi.fn().mockResolvedValue([{auctions:0}]);expect(await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'catalog',role:'CATALOG_MANAGER',now})).toEqual({serverNow:now.toISOString(),auctions:{state:'ready',count:0}});expect($queryRaw.mock.calls[0][0].text).not.toMatch(/"user"|ChapaCheckout|FulfillmentCase/);$queryRaw.mockRejectedValue(Error('offline'));expect((await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'catalog',role:'CATALOG_MANAGER',now})).auctions).toEqual({state:'error'})});
  it('retains schema gating and assignee restrictions',async()=>{vi.stubEnv('CHAPA_SCHEMA_READY','false');const $queryRaw=vi.fn().mockResolvedValue([{players:4,newMembers:1}]);const support=await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'support',role:'SUPPORT',now});expect(support.walletPaidBids).toEqual({state:'error'});expect(support.daily).toEqual({newMembers:{state:'ready',count:1}});expect($queryRaw).toHaveBeenCalledTimes(1);expect($queryRaw.mock.calls[0][0].text).not.toContain('ChapaCheckout');$queryRaw.mockResolvedValue([{deliveries:1}]);const delivery=await readOverviewSummary({$queryRaw} as unknown as PrismaClient,{id:'delivery-staff',role:'FULFILLMENT',now});expect(delivery.walletPaidBids).toBeUndefined();expect($queryRaw.mock.calls.at(-1)![0].values).toContain('delivery-staff')});
  it('loads just five active rows independently and rejects non-catalog callers',async()=>{const $queryRaw=vi.fn().mockResolvedValue([]),db={$queryRaw} as unknown as PrismaClient;expect(await readOverviewAuctions(db,{role:'OWNER',now})).toEqual({serverNow:now.toISOString(),items:[]});expect($queryRaw.mock.calls[0][0].text).toContain('LIMIT 5');expect($queryRaw.mock.calls[0][0].text).not.toContain('SELECT a.*');await expect(readOverviewAuctions(db,{role:'SUPPORT',now})).rejects.toThrow('permission');expect($queryRaw).toHaveBeenCalledTimes(1)});
+ it('returns ledger-backed lifetime figures only to staff with wallet access',async()=>{
+  const $queryRaw=vi.fn().mockResolvedValue([{
+   paidBidFeesEtb:'162.50',refundedBidFeesEtb:'12.50',netBidRevenueEtb:'150.00',depositBonusCents:'1025',referralRewardCents:'500',
+  }]);
+  const db={$queryRaw} as unknown as PrismaClient;
+  await expect(readOverviewLifetime(db,{role:'CATALOG_MANAGER',now})).rejects.toThrow('permission');
+  expect($queryRaw).not.toHaveBeenCalled();
+  expect(await readOverviewLifetime(db,{role:'OWNER',now})).toEqual({
+   paidBidFeesEtb:'162.50',refundedBidFeesEtb:'12.50',netBidRevenueEtb:'150.00',depositBonusEtb:'10.25',referralRewardsEtb:'5.00',
+  });
+  const [query]=$queryRaw.mock.calls[0];
+  expect(query.text).toContain("status='COMPLETED'");
+  expect(query.text).toContain("c.mode='live'");
+  expect(query.text).toContain('r."creditedAt"<=');
+  expect(query.text).toContain('fees.paid-refunds.refunded');
+ });
+ it.each(['LIVE','UPCOMING'])('filters %s auctions and applies newest-first ordering before paging',async status=>{
+  const findMany=vi.fn().mockResolvedValue([]),count=vi.fn().mockResolvedValue(28);
+  await auctionList({auction:{findMany,count}} as unknown as PrismaClient,now,{page:2,status,includeCategories:false});
+  const [selection]=findMany.mock.calls[0];
+  expect(selection.where.startsAt).toEqual(status==='LIVE'?{lte:now}:{gt:now});
+  expect(selection.where.endsAt).toEqual({gt:now});
+  expect(selection.orderBy).toEqual([{publishedAt:{sort:'desc',nulls:'last'}},{publicCode:'desc'}]);
+  expect(selection.skip).toBe(25);
+  expect(count).toHaveBeenCalledWith({where:selection.where});
+ });
 });

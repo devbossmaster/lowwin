@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type {Prisma,PrismaClient} from '@prisma/client';
+import type {Account as AuthAccount,User as AuthUser} from 'better-auth';
 import {APIError} from 'better-auth/api';
 import {db} from '@/lib/db';
 import {attributeNewReferralInTransaction} from '../referrals/service';
@@ -7,6 +8,7 @@ import {contactBotId,encryptPhone,normalizePhone,phoneHash} from './own-contact'
 import {telegramPhotoUrl} from './telegram-validation';
 import {measureTelegramAuth} from './telegram-timing';
 import {rememberTelegramReferralFallback} from './telegram-oidc-referral';
+import {TELEGRAM_LOGIN_PROVIDER} from './telegram-login';
 
 const issuer='https://oauth.telegram.org';
 
@@ -16,6 +18,11 @@ export type VerifiedTelegramOIDCProfile={
  iss:string;aud:string;sub:string;id?:string|number;name?:string;
  given_name?:string;family_name?:string;preferred_username?:string;
  picture?:string;phone_number?:string;phone_number_verified?:boolean;
+};
+export type TelegramOIDCOwner={
+ kind:'owned';
+ account:AuthAccount;
+ user:Omit<AuthUser,'email'>&{email:string|null;role:string;telegramId:string;telegramUsername:string|null};
 };
 
 function reject(code:'invalid'|'contact_required'|'conflict'):never{
@@ -41,11 +48,16 @@ async function readOIDCIdentity(client:Prisma.TransactionClient,telegramId:strin
   oidcId:string|null;oidcUserId:string|null;oidcTelegramId:string|null;
   legacyId:string|null;legacyUserId:string|null;legacyTelegramId:string|null;
   contactId:string|null;contactUserId:string|null;revokedAt:Date|null;
+  userName:string|null;email:string|null;emailVerified:boolean|null;image:string|null;telegramUsername:string|null;
+  userCreatedAt:Date|null;userUpdatedAt:Date|null;oidcCreatedAt:Date|null;oidcUpdatedAt:Date|null;
  }>>`SELECT u.id AS "userId",u.role,m."userId" AS "staffId",uc.id AS "userContactId",
   a.id AS "canonicalId",a."userId" AS "canonicalUserId",a."telegramId" AS "canonicalTelegramId",
   o.id AS "oidcId",o."userId" AS "oidcUserId",o."telegramId" AS "oidcTelegramId",
   l.id AS "legacyId",l."userId" AS "legacyUserId",l."telegramId" AS "legacyTelegramId",
-  c.id AS "contactId",c."userId" AS "contactUserId",c."revokedAt"
+  c.id AS "contactId",c."userId" AS "contactUserId",c."revokedAt",
+  u.name AS "userName",u.email,u."emailVerified",u.image,u."telegramUsername",
+  u."createdAt" AS "userCreatedAt",u."updatedAt" AS "userUpdatedAt",
+  o."createdAt" AS "oidcCreatedAt",o."updatedAt" AS "oidcUpdatedAt"
   FROM (SELECT 1) seed LEFT JOIN "user" u ON u."telegramId"=${telegramId}
   LEFT JOIN "StaffMember" m ON m."userId"=u.id
   LEFT JOIN "TelegramOwnContact" uc ON uc."userId"=u.id
@@ -63,7 +75,21 @@ async function readOIDCIdentity(client:Prisma.TransactionClient,telegramId:strin
  const conflicting=Boolean(accountConflict
   ||existing&&(row.role!=='member'||row.staffId||row.userContactId&&row.userContactId!==contact?.id)
   ||contact&&(contact.revokedAt||contact.userId&&contact.userId!==existing?.id));
- return {existing,canonical,oidc,contact,conflicting};
+ // Only hand off an owner when every binding is already valid. The session
+ // insert still checks current ownership, role and verified contact.
+ let owner:TelegramOIDCOwner|undefined;
+ if(!conflicting&&row.userId&&row.role==='member'&&canonical&&row.oidcId&&oidc?.telegramId===telegramId&&contact?.userId===row.userId
+    &&row.userName!==null&&row.emailVerified!==null&&row.userCreatedAt&&row.userUpdatedAt&&row.oidcCreatedAt&&row.oidcUpdatedAt){
+  owner={
+   kind:'owned',
+   account:{id:row.oidcId,userId:row.userId,providerId:TELEGRAM_LOGIN_PROVIDER,accountId:subject,createdAt:row.oidcCreatedAt,updatedAt:row.oidcUpdatedAt},
+   user:{
+    id:row.userId,name:row.userName,email:row.email,emailVerified:row.emailVerified,image:row.image,role:row.role,
+    telegramId,telegramUsername:row.telegramUsername,createdAt:row.userCreatedAt,updatedAt:row.userUpdatedAt,
+   },
+  };
+ }
+ return {existing,canonical,oidc,contact,conflicting,owner};
 }
 
 /** Prepare LowWin's canonical identity before upstream Better Auth looks up the
@@ -72,14 +98,12 @@ async function readOIDCIdentity(client:Prisma.TransactionClient,telegramId:strin
  *
  * This commits identity/contact policy only. Better Auth remains responsible
  * for the OAuth callback and session issuance after the mapper returns. */
-export async function prepareTelegramOIDCIdentity(claims:VerifiedTelegramOIDCProfile,settings:{clientId:string;websiteReferralCode?:string|null},client:PrismaClient=db):Promise<{name:string;image?:string}>{
+export async function prepareTelegramOIDCIdentity(claims:VerifiedTelegramOIDCProfile,settings:{clientId:string;websiteReferralCode?:string|null},client:PrismaClient=db):Promise<{profile:{name:string;image?:string};owner?:TelegramOIDCOwner}>{
  const telegramId=telegramIdentity(claims,settings.clientId),botId=settings.clientId;
  const name=profileName(claims),image=telegramPhotoUrl(claims.picture),username=typeof claims.preferred_username==='string'&&/^[A-Za-z0-9_]{1,64}$/.test(claims.preferred_username)?claims.preferred_username:null;
  const profile={name,...(image?{image}:{})};
  const current=await measureTelegramAuth('oidc_bound_lookup',()=>readOIDCIdentity(client,telegramId,botId,claims.sub));
- // A fully bound identity needs no writes. Session creation independently
- // rechecks the verified OIDC binding, contact and role before issuing a cookie.
- if(!current.conflicting&&current.existing&&current.canonical&&current.oidc?.telegramId===telegramId&&current.contact?.userId===current.existing.id)return profile;
+ if(current.owner)return {profile,owner:current.owner};
 
  let consentedPhone:string|null=null;
  if(claims.phone_number_verified===true&&typeof claims.phone_number==='string'){
@@ -118,5 +142,5 @@ export async function prepareTelegramOIDCIdentity(claims:VerifiedTelegramOIDCPro
   if(newAccounts.length)await measureTelegramAuth('oidc_bindings',()=>tx.account.createMany({data:newAccounts}));
   await attributeNewReferralInTransaction(tx,user.id,telegramId,{newAccount:!existing,websiteReferralCode:settings.websiteReferralCode});
  },{maxWait:10000,timeout:20000}));
- return profile;
+ return {profile};
 }

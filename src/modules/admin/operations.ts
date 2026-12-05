@@ -1,4 +1,4 @@
-import {readOverview,readOverviewSummary,readOverviewAuctions,auctionList,displayAuctionStatus} from './workspace-read';
+import {readOverview,readOverviewSummary,readOverviewAuctions,readOverviewLifetime,auctionList,displayAuctionStatus} from './workspace-read';
 import {queueGlobal} from '../notifications/campaigns';
 import {upcomingPublicationKind,upcomingReminder} from '../notifications/policy';
 import {RULE_V5,V5_NUMBER_TERMS,V2_MIN_PARTICIPANTS,V5_WINNER_TERMS,V5_CANCELLATION_TERMS,isSubmissionFeeOnly} from '../auctions/rules';
@@ -429,7 +429,13 @@ export async function adminRead(client:PrismaClient,headers:Headers,path:string[
   if(path[0]==='support')throw new AdminError(404,'Admin resource not found.');
   if(path[0]==='me')return {role:actor.role,permissions:permissions(actor.role),expiresAt:actor.expiresAt,mfaAt:actor.mfaAt};
   if(path[0]!=='dashboard'){const permission=path[0]==='reconciliation'||path[2]==='proof'?'audit':path[2]==='impact'?'cancel':'catalog';assertPermission(actor.role,permission)}
-  if(path[0]==='dashboard'){if(path[1]==='summary')return readOverviewSummary(client,actor);if(path[1]==='auctions')return readOverviewAuctions(client,actor);if(path.length>1)throw new AdminError(404,'Admin resource not found.');return readOverview(client,actor)}
+  if(path[0]==='dashboard'){
+   if(path[1]==='summary')return readOverviewSummary(client,actor);
+   if(path[1]==='auctions')return readOverviewAuctions(client,actor);
+   if(path[1]==='lifetime'&&path.length===2)return readOverviewLifetime(client,actor);
+   if(path.length>1)throw new AdminError(404,'Admin resource not found.');
+   return readOverview(client,actor);
+  }
   if(path[0]==='categories'){if(params.get('lookup')==='1')return client.category.findMany({select:{id:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:250});if(params.get('list')==='1'){const {page,q,status}=pageInput(params);if(!['','VISIBLE','HIDDEN'].includes(status))throw new AdminError(422,'Choose a valid visibility.');const where:Prisma.CategoryWhereInput={...(q?{OR:[{name:{contains:q,mode:'insensitive'}},{nameAm:{contains:q,mode:'insensitive'}}]}:{}),...(status?{visible:status==='VISIBLE'}:{})};const [items,total]=await Promise.all([client.category.findMany({where,orderBy:[{name:'asc'},{id:'asc'}],take:25,skip:(page-1)*25}),client.category.count({where})]);return {items,total,page,totalPages:Math.ceil(total/25)}}return client.category.findMany({orderBy:[{name:'asc'},{id:'asc'}]})}
   if(path[0]==='products'&&path[1])return client.product.findUniqueOrThrow({where:{id:id.parse(path[1])},include:{images:{orderBy:[{sortOrder:'asc'},{id:'asc'}]},category:{select:{name:true}},_count:{select:{auctions:{where:{publishedAt:{not:null}}}}}}});
   if(path[0]==='products'){const {page,q,status,category}=pageInput(params),lookup=params.get('lookup')==='1',replacement=params.get('replacement');

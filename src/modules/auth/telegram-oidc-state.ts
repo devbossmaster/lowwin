@@ -60,10 +60,11 @@ export function telegramOIDCState(client: Prisma.TransactionClient): BetterAuthP
           async findAccountOwnerByKey(key: Parameters<typeof internalAdapter.findAccountOwnerByKey>[0]) {
             const proof = await oidcProof.get();
             if (key.providerId !== TELEGRAM_LOGIN_PROVIDER || proof?.subject !== key.accountId) return internalAdapter.findAccountOwnerByKey(key);
+            // The verified mapper already read this account in this callback.
+            // Telegram-only users can have null email in the database.
+            if (proof.owner) return { ...proof.owner, user: proof.owner.user as AuthUser };
             return measureTelegramAuth('oidc_account_owner', async () => {
-              // This exact key has already passed verified profile mapping. Read
-              // its current owner in one query, with the session insert still
-              // responsible for rechecking the binding and verified contact.
+              // First-time binding just committed, so read the new owner here.
               const row = await client.account.findUnique({
                 where: { providerId_accountId: key },
                 relationLoadStrategy: 'join',

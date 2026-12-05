@@ -3,6 +3,7 @@ import {PrismaClient} from '@prisma/client';
 import {hashPassword} from 'better-auth/crypto';
 import {randomUUID} from 'node:crypto';
 import {mkdirSync,writeFileSync} from 'node:fs';
+import {formatEtb} from '../../src/lib/money';
 
 // Real Better Auth credentials and sessions; only read-only table data is mocked.
 // Nothing in this suite sends email, broadcasts, provider requests or ledger writes.
@@ -59,6 +60,37 @@ async function containedTable(page:Page,region:Locator){
 async function blockExternalServices(page:Page){
  await page.route(/^https:\/\/(?:api\.resend\.com|api\.telegram\.org|api\.chapa\.global)\//,route=>route.abort('blockedbyclient'));
 }
+
+test('lifetime finance tables and auction status tabs use private admin reads',async({page},info)=>{
+ const db=fixtureDatabase();
+ try{
+  const admin=await credential(db,'admin',`lifetime-${info.project.name}`);
+  await blockExternalServices(page);
+  const lifetimeRead=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/admin/dashboard/lifetime');
+  await signIn(page,admin.email);
+  await expect(page.getByRole('heading',{name:'Overview',exact:true})).toBeVisible();
+  const lifetime=await lifetimeRead;
+  expect(lifetime.status()).toBe(200);
+  expect(lifetime.headers()['cache-control']).toContain('no-store');
+  const totals=await lifetime.json();
+  await expect(page.getByRole('table',{name:'All-time revenue'})).toContainText(formatEtb(totals.netBidRevenueEtb));
+  const rewards=page.getByRole('table',{name:'All-time rewards'});
+  await expect(rewards.getByRole('row',{name:/Deposit bonus credited/})).toContainText(formatEtb(totals.depositBonusEtb));
+  await expect(rewards.getByRole('row',{name:/Referral rewards credited/})).toContainText(formatEtb(totals.referralRewardsEtb));
+  const tables=page.getByRole('region',{name:'Lifetime finances'}).getByRole('table');
+  expect(await tables.evaluateAll(nodes=>nodes.every(table=>table.getBoundingClientRect().right<=table.parentElement!.getBoundingClientRect().right))).toBe(true);
+  await navigate(page,'Auctions and Catalog');
+  const views=page.getByRole('navigation',{name:'Auction views'});
+  for(const label of ['Live','Upcoming']){
+   const tab=views.getByRole('button',{name:label,exact:true});
+   await tab.click();
+   await expect(tab).toHaveAttribute('aria-current','page');
+   await expect(page).toHaveURL(new RegExp(`view=${label.toLowerCase()}`));
+   await expect(page.getByRole('region',{name:'Auction list'})).toBeVisible();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  }
+ }finally{await db.$disconnect()}
+});
 
 test('Master Guide Admin uses a real verified admin session and compact responsive tables',async({page},info)=>{
  const db=fixtureDatabase(),admin=await credential(db,'admin',info.project.name),mobile=page.viewportSize()!;

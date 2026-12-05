@@ -21,7 +21,7 @@ export function adminMutationResources(action:string,endpoint='command'){
  if(['chapa','arifpay'].includes(resource)&&action==='check')return [resource,'workspace/transactions','transactions','workspace/players','users','auctions','dashboard'];
  if(resource==='payments'){
   if(['preview-policy','preview','impact'].includes(action))return [];
-  return ['payments','top-ups','workspace/transactions','transactions','workspace/players','users','dashboard/summary'];
+  return ['payments','top-ups','workspace/transactions','transactions','workspace/players','users','dashboard/summary','dashboard/lifetime'];
  }
  return affected[action]??[];
 }
@@ -35,6 +35,24 @@ export class AdminPrefetchBudget{
   this.recent.delete(key);this.recent.set(key,now);this.count++;while(this.recent.size>24)this.recent.delete(this.recent.keys().next().value!);return true;
  }
 }
+export const adminAuctionViews=[
+ {id:'in-progress',label:'In progress',status:'IN_PROGRESS'},
+ {id:'live',label:'Live',status:'LIVE'},
+ {id:'upcoming',label:'Upcoming',status:'UPCOMING'},
+ {id:'drafts',label:'Drafts',status:'DRAFT'},
+ {id:'completed',label:'Completed',status:'COMPLETED'},
+ {id:'cancelled',label:'Cancelled',status:'CANCELLED'},
+] as const;
+export function adminAuctionView(view:string,status:string){
+ const selected=adminAuctionViews.find(item=>item.id===view);
+ if(selected&&selected.id!=='in-progress')return selected;
+ return adminAuctionViews.find(item=>item.status===status)??adminAuctionViews[0];
+}
+export function adminAuctionStatus(view:string,status:string){
+ const selection=adminAuctionView(view,status);
+ if(selection.id==='in-progress'&&(status==='CLOSING'||status==='FAILED'))return status;
+ return selection.status;
+}
 export function adminRouteResources(href:string){
  const url=new URL(href,'https://admin.lowwin.invalid');if(url.origin!=='https://admin.lowwin.invalid')return [];
  const get=(key:string,fallback='')=>url.searchParams.get(key)??fallback;
@@ -46,7 +64,7 @@ export function adminRouteResources(href:string){
   case '/admin/users':return [`workspace/players?${params({page,q:get('q'),status:get('status')})}`];
   case '/admin/fulfillment':return [`workspace/winners?${params({page,q:get('q'),status:get('status')})}`];
   case '/admin/auctions':{
-   const raw=get('status'),view=get('view');const status=view==='drafts'?'DRAFT':view==='completed'?'COMPLETED':view==='cancelled'?'CANCELLED':raw||'IN_PROGRESS';
+   const status=adminAuctionStatus(get('view'),get('status'));
    return [`auctions?${params({status,q:get('q'),category:get('category'),page})}`];
   }
   case '/admin/products':return [`products?${params({q:get('q'),status:get('status'),category:get('category'),page})}`];

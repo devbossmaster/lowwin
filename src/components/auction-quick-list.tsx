@@ -94,9 +94,26 @@ function PlayerAuctionBrowser({className,showLabel}:{className?:string;showLabel
     <p className={styles.caption} role="status">{query.error?text(data?'Showing saved auctions. Refresh failed.':'Could not load auctions. Please retry.',data?'የተቀመጡ ጨረታዎች ይታያሉ። ማደስ አልተሳካም።':'ጨረታዎችን ማምጣት አልተቻለም። እንደገና ይሞክሩ።'):query.fetching&&data?text('Updating auctions…','ጨረታዎች በማደስ ላይ…'):text('Schedules shown in Addis Ababa time','ጊዜዎች በአዲስ አበባ ሰዓት ናቸው')}</p>
     <div ref={viewport} className={styles.viewport} id="quick-auction-panel" role="tabpanel" aria-labelledby={`quick-${mode}`} aria-busy={busy} tabIndex={0} onScroll={event=>{scroll.current[mode]=event.currentTarget.scrollTop}}>
      {loading&&<div className={styles.loading} role="status" aria-label={text('Loading auctions','ጨረታዎች በመጫን ላይ')}>{[1,2,3].map(item=><div key={item} className={styles.placeholder} aria-hidden="true"><span/><div><i/><i/><i/></div></div>)}</div>}
-     {data?.items.map(item=>{const title=am?(item.product.titleAm?.trim()||item.product.title):item.product.title,batch=batches.find(batch=>batch.value.items.some(row=>row.code===item.code)),now=batch?.value.serverNow??data.serverNow,content=<>
-       <span className={styles.image}><CatalogImage src={item.product.images[0]?.path} alt="" sizes="(max-width:480px) calc(100vw - 36px), 444px"/></span>
-       <span className={styles.details}><span className={styles.heading}><strong>{title}</strong>{mode==='live'&&<ChevronRight size={17} aria-hidden="true"/>}</span><span className={styles.date}><CalendarDays size={12} aria-hidden="true"/><time dateTime={mode==='upcoming'?item.startsAt:item.endsAt}>{formatAddisTimestamp(mode==='upcoming'?item.startsAt:item.endsAt,am?'am-ET':'en-GB','compact')}</time>{item.isDemo&&<small>DEMO</small>}</span><span className={styles.facts}><span className={styles.fee}>{formatEtb(item.terms.entryFeePoints)}</span><span className={styles.bidCount}><Ticket size={12} aria-hidden="true"/>{item.bidCount.toLocaleString(am?'am-ET':'en-ET')} {text('bids','ጨረታዎች')}</span><span className={styles.timer}><Clock3 size={12} aria-hidden="true"/><AuctionCountdown target={mode==='upcoming'?item.startsAt:item.endsAt} serverNow={now} observedAt={batch?.updatedAt} label={mode==='upcoming'?'Starts':'Ends'} showLabel={false} onElapsed={expiryCallbacks[(batch?.value.page??1)-1]}/></span></span></span>
+     {data?.items.map(item=>{
+      const title=am?(item.product.titleAm?.trim()||item.product.title):item.product.title;
+      const batch=batches.find(batch=>batch.value.items.some(row=>row.code===item.code));
+      const now=batch?.value.serverNow??data.serverNow;
+      const date=mode==='upcoming'?item.startsAt:item.endsAt;
+      const content=<>
+       <span className={styles.image}><CatalogImage src={item.product.images[0]?.path} alt="" variant="thumbnail" sizes="(max-width:375px) 60px, (max-width:480px) 76px, 84px"/></span>
+       <span className={styles.details}>
+        <span className={styles.heading}><strong>{title}</strong>{mode==='live'&&<ChevronRight size={16} aria-hidden="true"/>}</span>
+        <span className={styles.date}>
+         <CalendarDays size={13} aria-hidden="true"/>
+         <time dateTime={date}>{formatAddisTimestamp(date,am?'am-ET':'en-GB','compact')}</time>
+         {item.isDemo&&<small>DEMO</small>}
+        </span>
+        <span className={styles.facts}>
+         <span className={styles.fee}>{formatEtb(item.terms.entryFeePoints)}</span>
+         {mode==='live'&&<span className={styles.bidCount}><Ticket size={12} aria-hidden="true"/>{item.bidCount.toLocaleString(am?'am-ET':'en-ET')} {text('bids','ጨረታዎች')}</span>}
+         <span className={styles.timer}><Clock3 size={12} aria-hidden="true"/><AuctionCountdown target={date} serverNow={now} observedAt={batch?.updatedAt} label={mode==='upcoming'?'Starts':'Ends'} variant="inline" onElapsed={expiryCallbacks[(batch?.value.page??1)-1]}/></span>
+        </span>
+       </span>
       </>;return mode==='live'?<button type="button" key={item.code} className={styles.row} data-auction-code={item.code} data-auction-status={item.status} aria-label={text(`Bid on ${title}`,`${title} ላይ ይጫረቱ`)} onPointerEnter={()=>prefetchAuctionIntent(queryIdentity,item.slug,{details:true})} onFocus={()=>prefetchAuctionIntent(queryIdentity,item.slug,{details:true})} onTouchStart={()=>prefetchAuctionIntent(queryIdentity,item.slug,{details:true})} onClick={()=>setSelected({auction:item,serverNow:now})}>{content}</button>:<article key={item.code} className={styles.row} data-auction-code={item.code} data-auction-status={item.status}>{content}</article>})}
      {data?.items.length===0&&<div className={styles.empty}><Gavel size={25} aria-hidden="true"/><h3>{text(mode==='live'?'No live auctions right now':'No upcoming auctions yet',mode==='live'?'አሁን ክፍት ጨረታ የለም':'ገና የሚመጣ ጨረታ የለም')}</h3><p>{text('New auctions will appear here.','አዲስ ጨረታዎች እዚህ ይታያሉ።')}</p></div>}
      {query.error&&<button type="button" className={styles.loadMore} onClick={query.reload}>{text('Retry','እንደገና ይሞክሩ')}</button>}

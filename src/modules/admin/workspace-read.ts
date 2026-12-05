@@ -1,6 +1,6 @@
 import {Prisma,type PrismaClient} from '@prisma/client';
 import {centsToEtb} from '@/lib/admin-money';
-import {permissions,type StaffRole} from './permissions';
+import {assertPermission,permissions,type StaffRole} from './permissions';
 import {AdminError} from './errors';
 
 export function auctionStatusWhere(status:string,now:Date):Prisma.AuctionWhereInput {
@@ -25,7 +25,7 @@ export function displayAuctionStatus(a:{status:string;publishedAt:Date|null;star
 export async function auctionList(client:PrismaClient,now:Date,{page=1,q='',status='',category='',take=25,includeCategories=true}={}){
  const where:Prisma.AuctionWhereInput={...auctionStatusWhere(status,now),...(category?{categoryId:category}:{}),...(q?{OR:[{code:{contains:q,mode:'insensitive'}},{product:{title:{contains:q,mode:'insensitive'}}}]}:{})};
  const categoryRead=includeCategories?client.category.findMany({select:{id:true,name:true},orderBy:{name:'asc'}}):Promise.resolve([]);
- const [rows,total,categories]=await Promise.all([client.auction.findMany({where,select:{id:true,code:true,publicCode:true,slug:true,status:true,startsAt:true,endsAt:true,publishedAt:true,isDemo:true,presentation:true,settlement:{select:{outcome:true}},product:{select:{title:true,images:{select:{path:true,alt:true},orderBy:{sortOrder:'asc'},take:1}}},terms:{select:{minParticipants:true}},draft:{select:{version:true}},closeErrorCode:true},orderBy:[{endsAt:{sort:'asc',nulls:'last'}},{id:'asc'}],take,skip:(page-1)*take}),client.auction.count({where}),categoryRead]);
+ const [rows,total,categories]=await Promise.all([client.auction.findMany({where,select:{id:true,code:true,publicCode:true,slug:true,status:true,startsAt:true,endsAt:true,publishedAt:true,isDemo:true,presentation:true,settlement:{select:{outcome:true}},product:{select:{title:true,images:{select:{path:true,alt:true},orderBy:{sortOrder:'asc'},take:1}}},terms:{select:{minParticipants:true}},draft:{select:{version:true}},closeErrorCode:true},orderBy:[{publishedAt:{sort:'desc',nulls:'last'}},{publicCode:'desc'}],take,skip:(page-1)*take}),client.auction.count({where}),categoryRead]);
  const counts=rows.length?await client.$queryRaw<{auctionId:string;participants:bigint;bids:bigint}[]>(Prisma.sql`SELECT "auctionId", COUNT(DISTINCT "userId") AS participants, COUNT(*) AS bids FROM "Bid" WHERE "auctionId" IN (${Prisma.join(rows.map(r=>r.id))}) GROUP BY "auctionId"`):[];
  const byAuction=new Map(counts.map(count=>[count.auctionId,count]));
  return {categories,items:rows.map(r=>({...r,product:presentedProduct(r),displayStatus:displayAuctionStatus(r,now),participants:Number(byAuction.get(r.id)?.participants??0),acceptedBids:Number(byAuction.get(r.id)?.bids??0)})),total,page,totalPages:Math.ceil(total/take),serverNow:now.toISOString()};
@@ -66,9 +66,59 @@ export type OverviewSummary={
  daily?:{newMembers?:OverviewCount;money?:({state:'ready'}&DailyMoney)|{state:'error'};bidFees?:OverviewBidFees};
 };
 export type OverviewAuctions={serverNow:string;items:{id:string;code:string;title:string;image:string|null;displayStatus:string;participants:number;acceptedBids:number;endsAt:Date|null}[]};
+export type OverviewLifetime={
+ paidBidFeesEtb:string;
+ refundedBidFeesEtb:string;
+ netBidRevenueEtb:string;
+ depositBonusEtb:string;
+ referralRewardsEtb:string;
+};
 
 const creditedProviderDeposit=Prisma.sql`t.provider IN ('CHECK_ET','VERIFY_ET') AND t.status='CREDITED' AND t."caseState"<>'REVERSED'`;
 const utcTimestamp=(value:Date)=>Prisma.sql`(${value.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+const realAuction=Prisma.sql`NOT a."isDemo" AND NOT a."isSettlementFixture" AND a."testRunId" IS NULL`;
+
+/** Lifetime totals are independent of the daily dashboard and share one ledger snapshot. */
+export async function readOverviewLifetime(client:PrismaClient,actor:{role:StaffRole;now:Date}):Promise<OverviewLifetime>{
+ assertPermission(actor.role,'wallets');
+ const now=utcTimestamp(actor.now);
+ const [row]=await client.$queryRaw<(Omit<OverviewLifetime,'depositBonusEtb'|'referralRewardsEtb'>&{depositBonusCents:string;referralRewardCents:string})[]>(Prisma.sql`
+  WITH fees AS (
+   SELECT COALESCE(SUM(f.gross-f.discount-f.bonus),0) AS paid
+   FROM "AuctionBidFunding" f JOIN "Auction" a ON a.id=f."auctionId" JOIN "user" u ON u.id=f."userId"
+   WHERE f."acceptedAt"<=${now} AND ${realAuction} AND ${realPlayer}
+  ), refunds AS (
+   SELECT COALESCE(SUM(refund.amount),0) AS refunded
+   FROM (
+    SELECT "settlementId","userId","cashPoints" AS amount FROM "AuctionRefund"
+    WHERE status='COMPLETED' AND "completedAt"<=${now} AND "cashPoints">0
+    UNION ALL
+    SELECT m."settlementId",m."userId",m."refundedFees"
+    FROM "SettlementMovement" m JOIN "Journal" j ON j."operationId"=m."refundOperationId" AND j.kind='AUCTION_FEE_REFUND'
+    WHERE j."createdAt"<=${now} AND m."refundedFees">0
+   ) refund JOIN "AuctionSettlement" s ON s.id=refund."settlementId"
+   JOIN "Auction" a ON a.id=s."auctionId" JOIN "user" u ON u.id=refund."userId"
+   WHERE ${realAuction} AND ${realPlayer}
+  ), deposits AS (
+   SELECT COALESCE(SUM(l."amountCents"),0)::text AS cents
+   FROM "DepositBonusLot" l JOIN "ChapaCheckout" c ON c.id=l."checkoutId" AND c."userId"=l."userId"
+   JOIN "Journal" j ON j.id=l."journalId" AND j.kind='DEPOSIT_BONUS'
+   JOIN "user" u ON u.id=l."userId"
+   WHERE c.mode='live' AND c.currency='ETB' AND c.purpose='TOP_UP' AND l."createdAt"<=${now} AND ${realPlayer}
+  ), referrals AS (
+   SELECT COALESCE(SUM(r."amountCents"),0)::text AS cents
+   FROM "ReferralWalletReward" r JOIN "Journal" j ON j."operationId"=r."operationId" AND j.kind='REFERRAL_REWARD'
+   JOIN "user" u ON u.id=r."referrerUserId"
+   JOIN "Bid" b ON b.id=r."bidId" JOIN "Auction" a ON a.id=b."auctionId"
+   WHERE r."creditedAt"<=${now} AND ${realAuction} AND ${realPlayer}
+  )
+  SELECT trunc(fees.paid,2)::text AS "paidBidFeesEtb",trunc(refunds.refunded,2)::text AS "refundedBidFeesEtb",
+    trunc(fees.paid-refunds.refunded,2)::text AS "netBidRevenueEtb",
+    deposits.cents AS "depositBonusCents",referrals.cents AS "referralRewardCents"
+  FROM fees,refunds,deposits,referrals`);
+ const {depositBonusCents,referralRewardCents,...revenue}=row;
+ return {...revenue,depositBonusEtb:centsToEtb(depositBonusCents),referralRewardsEtb:centsToEtb(referralRewardCents)};
+}
 
 async function overviewWalletPaidBids(client:PrismaClient,today:Prisma.Sql,now:Prisma.Sql):Promise<OverviewCount>{
  // A direct checkout can post a wallet debit and accept several bids atomically.
@@ -146,7 +196,7 @@ async function overviewPaidBidFees(client:PrismaClient,today:Prisma.Sql,now:Pris
   SELECT trunc(COALESCE(SUM(f.gross-f.discount-f.bonus),0),2)::text AS "paidEtb"
   FROM "AuctionBidFunding" f JOIN "Auction" a ON a.id=f."auctionId" JOIN "user" u ON u.id=f."userId"
   WHERE f."acceptedAt">=${today} AND f."acceptedAt"<=${now}
-    AND NOT a."isDemo" AND NOT a."isSettlementFixture" AND a."testRunId" IS NULL AND ${realPlayer}`);
+    AND ${realAuction} AND ${realPlayer}`);
  return {state:'ready',paidEtb:row.paidEtb};
 }
 

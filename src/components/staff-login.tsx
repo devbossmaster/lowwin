@@ -60,6 +60,6 @@ export function StaffLogin({accessError}:{accessError?:string}={}){
    <button disabled={!ready||busy}>{busy?'Please wait...':mode==='login'?'Sign in':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Save password':'Resend verification email'}</button>
   </form>
   {mode==='login'?<div className="admin-auth-links"><button className="admin-text-button" onClick={()=>change('signup')} disabled={busy}>Create an account</button><button className="admin-text-button" onClick={()=>change('forgot')} disabled={busy}>Forgot password?</button><button className="admin-text-button" onClick={()=>change('verify')} disabled={busy}>Verify your email</button></div>:<button className="admin-text-button" onClick={()=>change('login')} disabled={busy}><ArrowLeft size={14}/>Back to sign in</button>}
-  <p className="admin-access-note">Registration does not grant administrator access. Sessions expire within eight hours.</p>
+  <p className="admin-access-note">Registration does not grant administrator access. Sessions expire after one hour.</p>
  </section></main>;
 }

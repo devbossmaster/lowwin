@@ -7,7 +7,7 @@ import {readPublicQuery} from './public-query-cache';
  * Other filters and the smaller upcoming projection keep their own resources. */
 export function quickAuctionResource(identity:string|null,status:'live'|'upcoming',page=1){
  if(status==='live'){
-  const matching=catalogBatchUrl({status:'live',sort:'code',page,q:''});
+  const matching=catalogBatchUrl({status:'live',sort:'newest',page,q:''});
   if(readPublicQuery(matching))return matching;
  }
  return quickAuctionUrl(status,page);

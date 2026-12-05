@@ -2,7 +2,7 @@
 import {useEffect,useState,type RefObject} from 'react';
 
 /** Move slowly while in view and give pointer, keyboard and touch input priority. */
-export function useCarouselAutoScroll(track:RefObject<HTMLDivElement|null>,count:number,paused:boolean,behavior:'loop'|'alternate'){
+export function useCarouselAutoScroll(track:RefObject<HTMLElement|null>,count:number,paused:boolean,behavior:'loop'|'alternate'){
  const [reduced,setReduced]=useState(true);
  const enabled=!reduced&&count>1;
  useEffect(()=>{

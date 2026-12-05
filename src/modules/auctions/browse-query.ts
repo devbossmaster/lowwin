@@ -1,4 +1,5 @@
 import {catalogQuerySchema,type CatalogQuery} from './catalog';
+import {homeFilterQuery} from '@/lib/home-filter-query';
 export {auctionBrowseHref} from './browse-links';
 
 type SearchParams=Record<string,string|string[]|undefined>;
@@ -17,6 +18,8 @@ export function parseBrowseQuery(values:SearchParams):CatalogQuery{
 
 /** Home's Default pins featured auctions, then uses manual order and closing time. */
 export function parseHomeQuery(values:SearchParams):CatalogQuery{
-  const sort=Array.isArray(values.sort)?values.sort[0]:values.sort;
-  return parseBrowseQuery({...values,status:'live',sort:!sort||sort==='code'?'featured':sort,page:'1'});
+  return homeFilterQuery({get:key=>{
+    const value=values[key];
+    return (Array.isArray(value)?value[0]:value)??null;
+  }});
 }
