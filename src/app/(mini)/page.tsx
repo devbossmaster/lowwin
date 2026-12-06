@@ -4,7 +4,7 @@ import {homeAuctionHref} from '@/lib/home-filter-query';
 import {publicHomeContent,publicHomeExperience} from '@/modules/admin/public-content';
 import {parseHomeQuery} from '@/modules/auctions/browse-query';
 import {resolveLearnMoreMedia} from '@/lib/learn-more-media';
-import {listAuctions,listCategories,serverNow,type CatalogQuery} from '@/modules/auctions/catalog';
+import {listHomeAuctions,listCategories,serverNow,type CatalogQuery} from '@/modules/auctions/catalog';
 import {databaseErrorSummary} from '@/lib/database-error';
 import {catalogProductPreview} from '@/lib/catalog-preview';
 import {HomeAuctionImagePreload} from '@/components/catalog-image';
@@ -26,7 +26,7 @@ async function HomeShellData({clock}:{clock:Promise<Date>}){
 async function HomeAuctionData({clock,query}:{clock:Promise<Date>;query:CatalogQuery}){
  const href=homeAuctionHref(query);
  try{
-  const auctions=await listAuctions(query,await clock,10);
+  const auctions=await listHomeAuctions(query,await clock);
   return <><HomeAuctionImagePreload src={auctions.items[0]?.product.images[0]?.path}/><HomeDataSeed data={{batch:{href,auctions:{...auctions,items:auctions.items.map(catalogProductPreview)}}}}/></>;
  }catch(error){
   console.warn('home_auctions_unavailable',databaseErrorSummary(error));

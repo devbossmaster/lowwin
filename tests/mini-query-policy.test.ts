@@ -1,21 +1,16 @@
-import {describe,expect,it,vi} from 'vitest';
+import {describe,expect,it} from 'vitest';
 import {MINI_QUERY_POLICIES,miniQueryPolicy,matchesPrivateResource} from '../src/components/mini-query-policy';
-import {catalogBatchUrl,winnersQueryUrl} from '../src/lib/catalog-query';
-import {quickAuctionResource} from '../src/components/quick-auction-query';
-import {setPrivateQueryIdentity} from '../src/components/private-query-cache';
-import {seedPublicQuery} from '../src/components/public-query-cache';
+import {catalogBatchUrl,catalogFeedUrl,quickAuctionListUrl,winnersQueryUrl} from '../src/lib/catalog-query';
 
 describe('Mini App resource contracts',()=>{
- it('reuses public Home batches across login while preserving filter and page identity',()=>{
-  vi.stubGlobal('window',{});setPrivateQueryIdentity('a');
-  try{
-   const query={status:'live',sort:'newest',page:1,q:''} as const,url=catalogBatchUrl(query);
-   seedPublicQuery(catalogBatchUrl({...query,sort:'code'}),{items:[]});expect(quickAuctionResource('a','live')).toContain('view=quick');
-   seedPublicQuery(catalogBatchUrl({...query,q:'phone'}),{items:[]});expect(quickAuctionResource('a','live')).toContain('view=quick');
-   seedPublicQuery(url,{items:[]});expect(quickAuctionResource('a','live')).toBe(url);
-   expect(quickAuctionResource('a','live',2)).toContain('view=quick');expect(quickAuctionResource('a','upcoming')).toContain('view=quick');
-   setPrivateQueryIdentity('b');expect(quickAuctionResource('b','live')).toBe(url);
-  }finally{setPrivateQueryIdentity(null);vi.unstubAllGlobals()}
+ it('uses distinct public cache keys for full feeds, the compact list, and legacy batches',()=>{
+  const query={status:'live',sort:'newest',page:1,q:''} as const;
+  expect(catalogFeedUrl(query)).toBe(catalogFeedUrl({...query,page:2}));
+  expect(catalogFeedUrl({...query,q:'phone'})).not.toBe(catalogFeedUrl(query));
+  expect(catalogFeedUrl({...query,status:'upcoming'})).not.toBe(catalogFeedUrl(query));
+  expect(catalogFeedUrl(query)).not.toBe(catalogBatchUrl(query));
+  expect(quickAuctionListUrl('live')).toBe('/api/catalog/auctions?view=quick&status=live&all=1');
+  expect(quickAuctionListUrl('upcoming')).not.toBe(quickAuctionListUrl('live'));
  });
  it('gives live financial data shorter finite freshness than immutable results',()=>{
   expect(miniQueryPolicy('/api/wallet').staleMs).toBeLessThan(miniQueryPolicy('/api/results/42/breakdown?page=1').staleMs);

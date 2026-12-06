@@ -28,7 +28,7 @@ test('homepage, final results, nested Back, live batches and Winners navigation'
   await page.goto('/telegram?next='+encodeURIComponent('/?q='+encodeURIComponent(marker)));
   const navigation=page.getByRole('navigation',{name:'Your navigation'});await expect(navigation).toBeVisible();await expect(navigation.getByRole('link')).toHaveCount(4);await expect(navigation.getByRole('link',{name:'Me',exact:true})).toHaveAttribute('href','/profile');await expect(navigation.getByRole('button',{name:/^Browse auctions/})).toHaveCount(1);
   await expect(navigation.getByRole('link',{name:'Home',exact:true})).toHaveAttribute('aria-current','page');
-  const cards=page.locator('#discover-auctions .auction-card');await expect(cards).toHaveCount(10);
+  const cards=page.locator('#discover-auctions .auction-card');await expect(cards).toHaveCount(12);
   const sortNav=page.getByRole('navigation',{name:'Auction sorting'}),sortLinks=sortNav.getByRole('link');await expect(sortLinks).toHaveCount(5);
   const checkSortFit=async(language:'en'|'am'='en')=>{
    expect(await sortNav.evaluate(node=>getComputedStyle(node).overflowX)).toMatch(/auto|scroll/);
@@ -37,13 +37,13 @@ test('homepage, final results, nested Back, live batches and Winners navigation'
    const canScroll=await sortNav.evaluate(node=>node.scrollWidth>node.clientWidth+1);await sortLinks.last().scrollIntoViewIfNeeded();await expect(sortLinks.last()).toBeInViewport({ratio:1});if(canScroll)expect(await sortNav.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);await sortNav.locator('a[aria-current="page"]').scrollIntoViewIfNeeded();await sortNav.screenshot({path:`${root}/sorts-${info.project.name}-${language}.png`});
   };await checkSortFit();
   const categoryBeforeSort=new URL(page.url()).searchParams.get('category');await sortLinks.last().click();await expect(page).toHaveURL(/sort=fee-high/);await expect(sortLinks.last()).toHaveAttribute('aria-current','page');await expect(sortLinks.last()).toBeInViewport({ratio:1});expect(new URL(page.url()).searchParams.get('q')).toBe(marker);expect(new URL(page.url()).searchParams.get('category')).toBe(categoryBeforeSort);
-  await sortLinks.first().click();await expect(sortLinks.first()).toHaveAttribute('aria-current','page');await expect(cards).toHaveCount(10);
+  await sortLinks.first().click();await expect(sortLinks.first()).toHaveAttribute('aria-current','page');await expect(cards).toHaveCount(12);
   const firstCard=cards.first(),art=await firstCard.locator('.auction-card-art').boundingBox();expect(art!.width/art!.height).toBeCloseTo(2.3,1);await expect(firstCard.locator('.auction-card-win')).toHaveText('Win');
   const firstTitle=(await firstCard.locator('h3').innerText()).trim(),firstIndex=Number(firstTitle.slice(`${marker} item `.length));expect(Number.isInteger(firstIndex)).toBe(true);expect(firstIndex).toBeGreaterThanOrEqual(1);expect(firstIndex).toBeLessThanOrEqual(12);expect(firstTitle).toBe(`${marker} item ${firstIndex}`);
   const bidAction=firstCard.getByRole('button',{name:'Place a bid',exact:true});expect((await bidAction.boundingBox())!.height).toBeGreaterThanOrEqual(46);await bidAction.click();await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
   const selection=await page.locator('#recent-winners,nav[aria-label="Auction categories"],#discover-auctions,#how-lowwin-works').evaluateAll(nodes=>nodes.map(node=>node.id||node.getAttribute('aria-label')));expect(selection).toEqual(['Auction categories','discover-auctions','recent-winners','how-lowwin-works']);
-  await page.getByRole('button',{name:'Load more',exact:true}).click();await expect(cards).toHaveCount(12);expect(new Set(await cards.locator('h3').allTextContents()).size).toBe(12);
-  await page.getByRole('navigation',{name:'Auction sorting'}).getByRole('link',{name:'Lowest fee',exact:true}).click();await expect(cards).toHaveCount(10);await expect(page).toHaveURL(/sort=fee-low/);expect(new URL(page.url()).searchParams.get('q')).toBe(marker);
+  await expect(page.getByRole('button',{name:'Load more',exact:true})).toHaveCount(0);expect(new Set(await cards.locator('h3').allTextContents()).size).toBe(12);
+  await page.getByRole('navigation',{name:'Auction sorting'}).getByRole('link',{name:'Lowest fee',exact:true}).click();await expect(cards).toHaveCount(12);await expect(page).toHaveURL(/sort=fee-low/);expect(new URL(page.url()).searchParams.get('q')).toBe(marker);
   await page.locator('#home-headline').scrollIntoViewIfNeeded();await page.screenshot({path:`${root}/home-${info.project.name}-en.png`});
   await cards.first().scrollIntoViewIfNeeded();await page.screenshot({path:`${root}/auction-card-${info.project.name}-en.png`});
   const guide=page.locator('#how-lowwin-works');

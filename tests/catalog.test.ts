@@ -3,6 +3,7 @@ import { afterAll,beforeAll,describe,expect,it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { execFileSync } from 'node:child_process';
 import { seedCatalog } from '../scripts/seed-catalog';
+import { bidAuction } from './bid-fixtures';
 
 const testUrl=process.env.CATALOG_TEST_DATABASE_URL??process.env.TEST_DATABASE_URL;
 describe.skipIf(!testUrl)('public catalog on disposable PostgreSQL',()=>{
@@ -110,5 +111,26 @@ describe.skipIf(!testUrl)('public catalog on disposable PostgreSQL',()=>{
     expect(results.items.every(item=>item.result?.isDemo&&item.result.explanation.includes('DEMO'))).toBe(true);
     expect(await catalog.getResult('DEMO-WAT-002')).not.toBeNull();
     expect(await catalog.getResult('DEMO-FUR-001')).toBeNull();
+  });
+  it('returns the full live and upcoming inventory with server-side ordering',async()=>{
+    await Promise.all([
+      ...Array.from({length:5},(_,index)=>bidAuction(client,{fee:index+1,ruleVersion:'lowest-unique-v5',isDemo:false})),
+      ...Array.from({length:10},(_,index)=>bidAuction(client,{fee:index+1,ruleVersion:'lowest-unique-v5',isDemo:false,startOffsetMs:60_000+index*1000})),
+    ]);
+    const now=await catalog.serverNow();
+    for(const status of ['live','upcoming'] as const){
+      const [home,quick]=await Promise.all([
+        catalog.listHomeAuctions({status,sort:'fee-low',q:'',page:1},now),
+        catalog.listQuickAuctions(status,null,now),
+      ]);
+      expect(home.total).toBe(13);
+      expect(home.items.every(item=>item.status===status)).toBe(true);
+      expect(new Set(home.items.map(item=>item.code)).size).toBe(13);
+      const fees=home.items.map(item=>Number(item.terms.entryFeePoints));
+      expect(fees).toEqual([...fees].sort((a,b)=>a-b));
+      expect(new Set(quick.items.map(item=>item.code))).toEqual(new Set(home.items.map(item=>item.code)));
+      const schedules=quick.items.map(item=>status==='live'?item.endsAt:item.startsAt);
+      expect(schedules).toEqual([...schedules].sort());
+    }
   });
 });

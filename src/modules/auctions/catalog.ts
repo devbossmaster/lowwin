@@ -121,11 +121,15 @@ export async function countAuctions(input:CatalogQuery,now?:Date){
   return db.auction.count({where:catalogWhere(query,at)});
  });
 }
-export async function listAuctions(input: CatalogQuery, now?: Date, pageSize = 6) {
+export async function listAuctions(input: CatalogQuery, now?: Date, pageSize: number|null = 6) {
   const query = catalogQuerySchema.parse(input);
   return cachedPublicData(`auctions:${pageSize}:${JSON.stringify(query)}:${now?.toISOString()??'current'}`,3000,async()=>{
   const at=now??await serverNow();
   const where=catalogWhere(query,at);
+  const offset=pageSize===null?0:(query.page-1)*pageSize;
+  const pagination:Pick<Prisma.AuctionFindManyArgs,'skip'|'take'>=pageSize===null?{}:{skip:offset,take:pageSize};
+  const sqlWindow=pageSize===null?Prisma.empty:Prisma.sql`LIMIT ${pageSize} OFFSET ${offset}`;
+  const count=()=>pageSize===null?undefined:db.auction.count({where});
   // Prisma timestamps are UTC without a zone. Bind ISO text explicitly so
   // a non-UTC database session cannot shift raw SQL deadlines by hours.
   const sqlAt=at.toISOString();
@@ -143,7 +147,7 @@ export async function listAuctions(input: CatalogQuery, now?: Date, pageSize = 6
     : query.status==='upcoming' ? [{startsAt:'asc'},{id:'asc'}]
     : [{endsAt:'asc'},{id:'asc'}];
   let rows: AuctionRow[];
-  let total: number;
+  let total: number|undefined;
   if(query.sort==='fee-low'||query.sort==='fee-high'){
     const category=query.category?Prisma.sql`AND c.slug=${query.category}`:Prisma.empty;
     const status=query.status==='live'?Prisma.sql`AND a.status IN ('SCHEDULED','LIVE') AND a."startsAt"<=${sqlAt}::timestamp AND a."endsAt">${sqlAt}::timestamp`
@@ -157,7 +161,7 @@ export async function listAuctions(input: CatalogQuery, now?: Date, pageSize = 6
     const direction=query.sort==='fee-low'?Prisma.sql`ASC`:Prisma.sql`DESC`;
     // Sort the exact fee displayed by the public DTO, including its latest
     // published revision, before pagination. No private bid/ledger fields enter.
-    const [ids,count]=await Promise.all([db.$queryRaw<{id:string}[]>`
+    const [ids,matched]=await Promise.all([db.$queryRaw<{id:string}[]>`
       SELECT a.id FROM "Auction" a
       JOIN "Product" p ON p.id=a."productId"
       JOIN "Category" pc ON pc.id=p."categoryId"
@@ -169,11 +173,11 @@ export async function listAuctions(input: CatalogQuery, now?: Date, pageSize = 6
         AND ${publicTestRunSql()} AND a.slug IS NOT NULL AND p.visible AND pc.visible AND c.visible
         ${category} ${status} ${search}
       ORDER BY COALESCE(fee."feePoints",t."entryFeePoints") ${direction},a.id ASC
-      LIMIT ${pageSize} OFFSET ${(query.page-1)*pageSize}`,db.auction.count({where})]);
+      ${sqlWindow}`,count()]);
     const found=ids.length?await db.auction.findMany({where:{id:{in:ids.map(item=>item.id)}},select:{...publicAuctionSelect,id:true}}):[];
     const byId=new Map(found.map(item=>[item.id,item]));
     rows=ids.map(item=>byId.get(item.id)!).filter(Boolean);
-    total=count;
+    total=matched;
   }else if (query.status==='all' && query.sort==='ending') {
     // One database-ordered page: active end times, future start times, then recent closes.
     const categoryFilter=query.category?Prisma.sql`AND c.slug = ${query.category}`:Prisma.empty;
@@ -192,14 +196,19 @@ export async function listAuctions(input: CatalogQuery, now?: Date, pageSize = 6
                CASE WHEN a."startsAt" > ${sqlAt}::timestamp THEN a."startsAt" END ASC,
                CASE WHEN a.status IN ('CLOSED','CANCELLED') OR a."endsAt" <= ${sqlAt}::timestamp THEN a."endsAt" END DESC,
                a.id ASC
-      LIMIT ${pageSize} OFFSET ${(query.page-1)*pageSize}`;
+      ${sqlWindow}`;
     const found=ids.length?await db.auction.findMany({where:{id:{in:ids.map(item=>item.id)}},select:{...publicAuctionSelect,id:true}}):[];
     const byId=new Map(found.map(item=>[item.id,item]));
     rows=ids.map(item=>byId.get(item.id)!).filter(Boolean);
-    total=await db.auction.count({where});
-  } else [rows,total] = await Promise.all([db.auction.findMany({where,select:publicAuctionSelect,orderBy,skip:(query.page-1)*pageSize,take:pageSize}),db.auction.count({where})]);
-  return {items:rows.map(row=>toPublicAuction(row,at)),total,page:query.page,pageSize,totalPages:Math.ceil(total/pageSize),serverNow:at.toISOString()};
+    total=await count();
+  } else [rows,total] = await Promise.all([db.auction.findMany({where,select:publicAuctionSelect,orderBy,...pagination}),count()]);
+  const matched=total??rows.length;
+  return {items:rows.map(row=>toPublicAuction(row,at)),total:matched,page:pageSize===null?1:query.page,pageSize:pageSize??matched,totalPages:pageSize===null?Number(matched>0):Math.ceil(matched/pageSize),serverNow:at.toISOString()};
   });
+}
+export async function listHomeAuctions(input:CatalogQuery,now?:Date){
+  const {items,total,serverNow}=await listAuctions({...input,status:input.status==='upcoming'?'upcoming':'live',page:1},now,null);
+  return {items,total,serverNow};
 }
 export async function getAuction(slug: string, now?: Date) {
   return cachedPublicData(`auction:${slug}:${now?.toISOString()??'current'}`,3000,async()=>{
@@ -213,27 +222,28 @@ export async function getAuction(slug: string, now?: Date) {
 export type QuickAuctionStatus='live'|'upcoming';
 // The header needs a thumbnail, actual schedule and displayed fee, not full
 // descriptions, rule snapshots, settlement relations or any submitted amounts.
-export async function listQuickAuctions(status:QuickAuctionStatus='live',page=1,now?:Date) {
+export async function listQuickAuctions(status:QuickAuctionStatus='live',page:number|null=1,now?:Date) {
   return cachedPublicData(`quick-auctions:nearest:${status}:${page}:${now?.toISOString()??'current'}`,3000,async()=>{
   const at=now??await serverNow(),pageSize=10;
-  const where=catalogWhere(catalogQuerySchema.parse({status,page}),at);
+  const where=catalogWhere(catalogQuerySchema.parse({status,page:page??1}),at);
   const orderBy:Prisma.AuctionOrderByWithRelationInput[]=status==='upcoming'
     ?[{startsAt:'asc'},{id:'asc'}]
     :[{endsAt:'asc'},{id:'asc'}];
-  const [rows,total]=await Promise.all([
-    db.auction.findMany({where,orderBy,skip:(page-1)*pageSize,take:pageSize,
+  const [rows,count]=await Promise.all([
+    db.auction.findMany({where,orderBy,...(page===null?{}:{skip:(page-1)*pageSize,take:pageSize}),
       select:{slug:true,publicCode:true,status:true,startsAt:true,endsAt:true,isDemo:true,acceptedBidCount:true,presentation:true,
         product:{select:{title:true,titleAm:true,images:{orderBy:{sortOrder:'asc'},take:1,select:{path:true,alt:true}}}},
         terms:{select:{version:true,ruleVersion:true,entryFeePoints:true}},
         feeRevisions:{orderBy:[{effectiveAt:'desc'},{version:'desc'}],take:1,select:{version:true,feePoints:true}},
       }}),
-    db.auction.count({where})
+    page===null?undefined:db.auction.count({where})
   ]);
+  const total=count??rows.length;
   return {items:rows.map(row=>{const override=readAuctionPresentation(row.presentation);return {
     slug:row.slug!,code:String(row.publicCode),status:effectiveStatus(row,at),startsAt:row.startsAt!.toISOString(),endsAt:row.endsAt!.toISOString(),isDemo:row.isDemo,bidCount:row.acceptedBidCount,
     product:override?{title:override.title,titleAm:override.titleAm??null,images:override.images.slice(0,1).map(image=>({path:image.path,alt:image.alt}))}:row.product!,
     terms:{version:row.feeRevisions[0]?.version??row.terms!.version,ruleVersion:row.terms!.ruleVersion,entryFeePoints:(row.feeRevisions[0]?.feePoints??row.terms!.entryFeePoints).toString()},
-  }}),total,page,pageSize,totalPages:Math.ceil(total/pageSize),serverNow:at.toISOString()};
+  }}),total,page:page??1,pageSize:page===null?total:pageSize,totalPages:page===null?Number(total>0):Math.ceil(total/pageSize),serverNow:at.toISOString()};
   });
 }
 // Keep existing callers compatible while the header moves to Live / Upcoming.
