@@ -20,9 +20,16 @@ test('account header: real balance, wallet sheet, profile avatar, language and u
   await page.addInitScript(({data})=>{window.Telegram={WebApp:{initData:data,ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){}}};},{data:signedLaunch({user:JSON.stringify({id,first_name:name,photo_url:'https://header-avatar.example.test/avatar.png'})},process.env.TELEGRAM_BOT_TOKEN)});
   await page.goto('/');await expect(page.locator('#home-headline')).toBeVisible();const header=page.getByRole('banner',{name:'Mini App header'}),balance=header.getByRole('link',{name:'Wallet, 0.00 ETB',exact:true});
   await expect(header.getByRole('button',{name:/^Browse auctions/})).toHaveCount(0);
-  const urgentTimer=page.locator('.auction-card').filter({has:page.locator(`a[href="/auctions/${finalHour.publicCode}"]`)}).locator('[data-countdown-final-hour]');
+  const urgentCard=page.locator('.auction-card').filter({has:page.locator(`a[href="/auctions/${finalHour.publicCode}"]`)});
+  const urgentTimer=urgentCard.locator('[data-countdown-final-hour]'),art=urgentCard.locator('.auction-card-art');
   await expect(urgentTimer).toHaveAccessibleName(/^Final hour\./);
-  await expect(urgentTimer.locator('[data-countdown-tile]').first()).toHaveCSS('color','rgb(143, 30, 34)');
+  await expect(urgentTimer.locator('[data-countdown-tile]').first()).toHaveCSS('color','rgb(255, 255, 255)');
+  await art.scrollIntoViewIfNeeded();
+  await expect.poll(()=>art.evaluate(node=>getComputedStyle(node,'::before').animationPlayState)).toBe('running');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  expect(await art.evaluate(node=>getComputedStyle(node,'::before').animationName)).toBe('none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('#home-headline').scrollIntoViewIfNeeded();
   await expect(header.locator('[data-header-balance]')).toHaveText('0.00ETB');await expect(balance).toHaveAttribute('href','/profile#wallet');await expect(balance).toHaveCSS('color','rgb(255, 255, 255)');
   const capsule=await balance.locator('..').evaluate(node=>{const shape=getComputedStyle(node,'::before'),box=node.getBoundingClientRect();return {height:box.height-parseFloat(shape.top)-parseFloat(shape.bottom),color:shape.backgroundColor}});expect(capsule.height).toBe(28);expect(capsule.color).toBe('rgb(37, 99, 235)');
   await header.screenshot({path:root+'/header-'+info.project.name+'-zero.png'});

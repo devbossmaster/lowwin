@@ -32,6 +32,7 @@ export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=tr
  const [{remaining,animate},setClock]=useState(()=>({remaining:clocks.initial(target,serverNow,observedAt,Date.now()),animate:false}));
  useEffect(()=>{
   const wallAt=Date.now(),monotonicAt=performance.now(),anchor=clocks.observe(serverNow,observedAt,wallAt);
+  const timer=element.current;
   let visible=true,id:ReturnType<typeof setTimeout>|undefined;
   const reduced=variant==='inline'?null:window.matchMedia('(prefers-reduced-motion: reduce)');
   // Keep the server receipt anchor even if the device's wall clock changes.
@@ -54,15 +55,16 @@ export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=tr
   };
   const schedule=()=>{
    clearTimeout(id);
+   if(highlightFinalHour)timer?.toggleAttribute('data-countdown-active',visible&&!document.hidden);
    if(document.hidden||!visible){setClock(current=>current.animate?{...current,animate:false}:current);return}
    tick();
   };
   schedule();
   const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;schedule()});
-  if(element.current)observer?.observe(element.current);
+  if(timer)observer?.observe((highlightFinalHour?timer.closest('[data-auction-status]'):null)??timer);
   document.addEventListener('visibilitychange',schedule);window.addEventListener('pageshow',schedule);window.addEventListener('focus',schedule);reduced?.addEventListener('change',schedule);
-  return()=>{clearTimeout(id);observer?.disconnect();document.removeEventListener('visibilitychange',schedule);window.removeEventListener('pageshow',schedule);window.removeEventListener('focus',schedule);reduced?.removeEventListener('change',schedule)};
- },[target,serverNow,observedAt,variant]);
+  return()=>{clearTimeout(id);observer?.disconnect();timer?.removeAttribute('data-countdown-active');document.removeEventListener('visibilitychange',schedule);window.removeEventListener('pageshow',schedule);window.removeEventListener('focus',schedule);reduced?.removeEventListener('change',schedule)};
+ },[target,serverNow,observedAt,variant,highlightFinalHour]);
  const units=countdownUnits(remaining);
  if(variant==='inline')return <span ref={element} className={`countdown ${styles.inline}`} data-countdown-inline role="timer" aria-live="off" aria-label={remaining===0?undefined:am?`${units[0]} ቀናት ${units[1]} ሰዓታት ${units[2]} ደቂቃዎች ${units[3]} ሰከንዶች`:`${label} in ${units[0]} days ${units[1]} hours ${units[2]} minutes ${units[3]} seconds`}>{remaining===0?(label==='Starts'?(am?'አሁን ይጀምራል':'Starting now'):(am?'ጨረታው አብቅቷል':'Auction ended')):inlineCountdown(remaining,am)}</span>;
  if(remaining===0)return <span ref={element} className="countdown" data-countdown-ended role="timer" aria-live="off">{label==='Starts'?(am?'አሁን ይጀምራል':'Starting now'):(am?'ጨረታው አብቅቷል':'Auction ended')}</span>;
