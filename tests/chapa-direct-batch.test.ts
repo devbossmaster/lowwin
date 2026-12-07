@@ -121,6 +121,17 @@ describe.skipIf(!database)('direct charges and atomic batches on isolated Postgr
   expect(await db.referralRedemption.count({where:{couponId:f.coupon!.id}})).toBe(1);expect(await balance(f.user)).toBe('0');
  });
  it('accepts contiguous amounts in any order while retaining duplicate and fee-version validation',async()=>{const f=await fixture({numbers:['2']});const contiguous=await quoteBidBatch(db,f.user,{key:randomUUID(),auctionSlug:f.auction.slug,numbers:['1.04','1.01','1.03','1.02'],feeVersion:1});expect(contiguous.entryCount).toBe(4);expect(contiguous.lines.map(line=>line.number)).toEqual(['1.04','1.01','1.03','1.02']);await expect(quoteBidBatch(db,f.user,{key:randomUUID(),auctionSlug:f.auction.slug,numbers:['2','2.00'],feeVersion:1})).rejects.toMatchObject({code:'OWN_DUPLICATE'});await expect(quoteBidBatch(db,f.user,{key:randomUUID(),auctionSlug:f.auction.slug,numbers:['3'],feeVersion:99})).rejects.toMatchObject({code:'TERMS_CHANGED'})});
+ it('accepts the reported Chapa fee on Direct verification but fulfills only the saved batch principal',async()=>{
+  const f=await fixture({fee:1,numbers:['6']}),order=await f.start();
+  expect(order.amountCents).toBe('100');
+  f.alter(data=>({...data,amount:103,service_fee:3}));
+  expect(await f.verify(order.id)).toMatchObject({status:'BID_ACCEPTED',amount:'1.00'});
+  expect(await db.bid.count({where:{userId:f.user,auctionId:f.auction.id}})).toBe(1);
+  expect((await db.bid.findFirstOrThrow({where:{userId:f.user,auctionId:f.auction.id}})).amount.toString()).toBe('6');
+  expect(await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id},select:{amountCents:true,serviceFeeCents:true}})).toEqual({amountCents:100n,serviceFeeCents:3n});
+  expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(1);
+  expect(await balance(f.user)).toBe('0');
+ });
  it('uses one external charge for three entries and settles duplicate concurrent verification once',async()=>{
   const f=await fixture(),order=await f.start();expect(order.chargeType).toBe('DIRECT');expect(f.direct).toHaveBeenCalledOnce();expect(f.direct.mock.calls[0][0].amountCents).toBe('15000');expect(await balance(f.user)).toBe('0');await due(order.id);const result=await Promise.all([verifyChapaCheckout(db,order.id,f.user,undefined,f.transport),verifyChapaCheckout(db,order.id,f.user,undefined,f.transport)]);expect(result.some(row=>row.status==='BID_ACCEPTED')).toBe(true);expect(await db.bid.count({where:{userId:f.user,auctionId:f.auction.id}})).toBe(3);expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(1);expect(await balance(f.user)).toBe('0');expect(await reconcileChapaReceipts(db)).toEqual([]);
  });

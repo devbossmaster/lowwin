@@ -3,16 +3,16 @@ import {PrismaClient} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {etbToCents} from '../src/lib/money';
+import {centsToEtb,etbToCents} from '../src/lib/money';
 import {chapaAmountDiagnostic} from '../src/modules/payments/chapa-amount-diagnostic';
-import {createChapaTransport,parseChapaEvidence,type ChapaDirectCreate,type ChapaTransport} from '../src/modules/payments/chapa-provider';
+import {chapaVerificationAmountMatch,createChapaTransport,parseChapaEvidence,type ChapaDirectCreate,type ChapaTransport} from '../src/modules/payments/chapa-provider';
 import {createDirectCheckout} from '../src/modules/payments/chapa-direct';
 import {verifyChapaCheckout} from '../src/modules/payments/chapa';
 import {verifiedReferralUser} from './referral-fixtures';
 import {TEST_TOKEN} from './helpers';
 
 const env={APP_ENV:'local',NODE_ENV:'test',DATABASE_URL:'postgresql://local_fixture@127.0.0.1:5432/chapa_fee_test',CHAPA_MODE:'test',CHAPA_SCHEMA_READY:'true',CHAPA_PRIVATE_KEY:'CHAPA_TEST_'+'a'.repeat(40),CHAPA_WEBHOOK_SECRET:'a'.repeat(64),CHAPA_ENABLED:'true',CHAPA_RECOVERY_ENABLED:'true',PAYMENT_GATEWAY:'CHAPA',MINI_APP_URL:'https://lowwin.test',BETTER_AUTH_URL:'https://lowwin.test'};
-const data=(amount=3500)=>({status:'success',data:{amount,service_fee:88,currency:'ETB',status:'SUCCESS',merchant_reference:'LW-fee-fixture',chapa_reference:'CH-fee-fixture',mode:'test',payment_method:'telebirr',customer:{phone_number:'251911000000'}}});
+const data=(amount=3500,serviceFee=88)=>({status:'success',data:{amount,service_fee:serviceFee,currency:'ETB',status:'SUCCESS',merchant_reference:'LW-fee-fixture',chapa_reference:'CH-fee-fixture',mode:'test',payment_method:'telebirr',customer:{phone_number:'251911000000'}}});
 afterEach(()=>vi.unstubAllEnvs());
 describe('35 ETB principal and independently reported provider fees',()=>{
  it('sends exactly3500integercents without fee gross-up or PIN fields and preserves the original key',async()=>{
@@ -30,6 +30,15 @@ describe('35 ETB principal and independently reported provider fees',()=>{
   expect(JSON.stringify(report)).not.toMatch(/251911000000|private|token/);
   expect(chapaAmountDiagnostic({amountCents:3500n,currency:'ETB',serviceFeeCents:null,initialization:{}},null)).toMatchObject({initializationPrincipal:{cents:null,matchesStored:null},provider:null});
  });
+ it('matches the saved principal or only the exact separately reported Direct fee sum',()=>{
+  expect(chapaVerificationAmountMatch({amountCents:'100',serviceFeeCents:'3'},100n,true)).toBe('EXACT');
+  expect(chapaVerificationAmountMatch({amountCents:'103',serviceFeeCents:'3'},100n,true)).toBe('AMOUNT_INCLUDES_REPORTED_FEE');
+  expect(chapaVerificationAmountMatch({amountCents:'103',serviceFeeCents:'3'},100n,false)).toBeNull();
+  expect(chapaVerificationAmountMatch({amountCents:'103'},100n,true)).toBeNull();
+  expect(chapaVerificationAmountMatch({amountCents:'100',serviceFeeCents:'0'},100n,true)).toBe('EXACT');
+  expect(chapaVerificationAmountMatch({amountCents:'104',serviceFeeCents:'3'},100n,true)).toBeNull();
+  expect(chapaVerificationAmountMatch({amountCents:'103',serviceFeeCents:'2'},100n,true)).toBeNull();
+ });
 });
 
 const database=process.env.TEST_DATABASE_URL;
@@ -41,12 +50,12 @@ describe.skipIf(!database)('fee-inclusive signals on isolated PostgreSQL',()=>{
   execFileSync(process.execPath,[createRequire(import.meta.url).resolve('prisma/build/index.js'),'migrate','deploy'],{env:process.env,stdio:'pipe'});db=new PrismaClient({datasourceUrl:database});
  },60000);
  afterAll(async()=>{await db?.$disconnect();const shared=await import('../src/lib/db');await shared.db.$disconnect()});
- async function fixture(amount=3500){
+ async function fixture(amount=3500,serviceFee=88,principal=3500){
   const user=(await verifiedReferralUser(db,'Fee evidence fixture')).id,reference='CH'+randomUUID().replaceAll('-','');let created:ChapaDirectCreate|null=null;
   const direct=vi.fn(async(value:ChapaDirectCreate)=>{created=value;return {status:'success',data:{auth_type:'USSD',chapa_reference:reference,request_id:'request-'+reference,payment_status:'PENDING',expires_at:new Date(Date.now()+300000).toISOString()}}});
-  const lookup=vi.fn(async()=>({...data(amount),data:{...data(amount).data,chapa_reference:reference,merchant_reference:created!.merchantReference}}));
+  const lookup=vi.fn(async()=>({...data(amount,serviceFee),data:{...data(amount,serviceFee).data,chapa_reference:reference,merchant_reference:created!.merchantReference}}));
   const transport:ChapaTransport={create:vi.fn(),direct,lookup,validate:vi.fn(),methods:vi.fn(async()=>({status:'success',data:[{name:'telebirr',slug:'telebirr',can_process_payments:true,can_process_direct_charge:true,supported_currencies:{ETB:{default_min:100,default_max:100000,countries:{ET:{is_enabled:true,min_amount:100,max_amount:100000}}}}}]}))};
-  const order=await createDirectCheckout(db,user,{key:randomUUID(),purpose:'TOP_UP',amount:'35.00',paymentMethod:'telebirr',phone:'0911000000'},undefined,transport);
+  const order=await createDirectCheckout(db,user,{key:randomUUID(),purpose:'TOP_UP',amount:centsToEtb(BigInt(principal)),paymentMethod:'telebirr',phone:'0911000000'},undefined,transport);
   await db.chapaCheckout.update({where:{id:order.id},data:{leaseUntil:null,nextCheckAt:new Date(0)}});
   return {user,order,transport,direct};
  }
@@ -58,8 +67,20 @@ describe.skipIf(!database)('fee-inclusive signals on isolated PostgreSQL',()=>{
   expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(1);
   expect(await db.chapaCheckout.findUnique({where:{id:f.order.id},select:{amountCents:true,serviceFeeCents:true}})).toEqual({amountCents:3500n,serviceFeeCents:88n});
  });
- it('rejects3588verificationprincipal for a3500intent instead of subtracting an inferred fee or crediting extra',async()=>{
-  const f=await fixture(3588),result=await verifyChapaCheckout(db,f.order.id,f.user,undefined,f.transport);
+ it('credits only the persisted principal when Direct Verify reports exactly principal plus its fee',async()=>{
+  const f=await fixture(103,3,100);
+  expect(f.order.amountCents).toBe(100n);
+  // Mirror the production saved principal of ETB 1.00 and Verify's 103c
+  // amount plus separately reported 3c fee without mutating a checkout.
+  const result=await verifyChapaCheckout(db,f.order.id,f.user,undefined,f.transport);
+  expect(result).toMatchObject({status:'CREDITED',amount:'1.00'});
+  expect((await db.ledgerAccount.findUniqueOrThrow({where:{name:`user:${f.user}:available`}})).balance.toString()).toBe('1');
+  expect(await db.chapaCheckout.findUnique({where:{id:f.order.id},select:{amountCents:true,serviceFeeCents:true}})).toEqual({amountCents:100n,serviceFeeCents:3n});
+  expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(1);
+ });
+ it('rejects an amount that does not equal principal or principal plus reported fee',async()=>{
+  const f=await fixture(103,2,100);
+  const result=await verifyChapaCheckout(db,f.order.id,f.user,undefined,f.transport);
   expect(result).toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',verificationState:'MISMATCH'});
   expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(0);
   expect((await db.ledgerAccount.findUnique({where:{name:`user:${f.user}:available`}}))?.balance.toString()??'0').toBe('0');

@@ -167,6 +167,25 @@ export function chapaWebhookAmountMatches(hint:{amountCents?:string;serviceFeeCe
  const amount=BigInt(hint.amountCents);return amount===expected||hint.serviceFeeCents!==undefined&&amount===expected+BigInt(hint.serviceFeeCents);
 }
 
+/**
+ * Chapa's V2 verification response reports `amount` and `service_fee` as
+ * separate integer-cent fields. In the supplied live Direct response,
+ * `amount` was the saved principal plus exactly that reported fee. Keep this
+ * observed compatibility rule opt-in to current V2 Direct charges and never
+ * accept an arbitrary amount delta.
+ */
+export function chapaVerificationAmountMatch(
+ evidence:{amountCents:string;serviceFeeCents?:string},
+ expectedPrincipalCents:bigint,
+ allowReportedServiceFee:boolean,
+):'EXACT'|'AMOUNT_INCLUDES_REPORTED_FEE'|null{
+ const amount=BigInt(evidence.amountCents);
+ if(amount===expectedPrincipalCents)return 'EXACT';
+ if(!allowReportedServiceFee||evidence.serviceFeeCents===undefined)return null;
+ const serviceFee=BigInt(evidence.serviceFeeCents);
+ return serviceFee>0n&&amount===expectedPrincipalCents+serviceFee?'AMOUNT_INCLUDES_REPORTED_FEE':null;
+}
+
 export type ChapaCreate={amountCents:string;merchantReference:string;idempotencyKey:string;returnUrl?:string;returnUrlVersion?:1;callbackUrl?:string;customer?:z.infer<typeof customerSchema>;meta?:Record<string,string>;preferredPaymentMethods?:string[];preferredPaymentMethodsVersion?:1;description?:string};
 export type ChapaDirectCreate={amountCents:string;merchantReference:string;idempotencyKey:string;paymentMethod:string;phone:string;metadata?:Record<string,string>};
 export type ChapaTransport={create:(input:ChapaCreate)=>Promise<unknown>;lookup:(paymentReference:string)=>Promise<unknown>;methods:()=>Promise<unknown>;direct?:(input:ChapaDirectCreate,operation?:'create'|'recover')=>Promise<unknown>;validate?:(input:{reference:string;paymentMethod:string;otp?:string})=>Promise<unknown>};
