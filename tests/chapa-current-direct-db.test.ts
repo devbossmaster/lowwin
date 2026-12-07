@@ -557,6 +557,23 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
   expect(f.lookup).toHaveBeenNthCalledWith(1,stored.authorizationReference);expect(f.lookup).toHaveBeenNthCalledWith(2,stored.merchantReference);
  });
+ it('privately verifies the saved Chapa reference when a normal poll finds the merchant reference unavailable',async()=>{
+  const f=await fixture('TOP_UP',undefined,'mpesa'),{order}=await f.start();f.setStatus('SUCCESS');
+  f.lookup.mockRejectedValueOnce(new ChapaProviderError(404,'PAYMENT_NOT_FOUND'));
+  await expect(f.verify()).resolves.toMatchObject({status:'CREDITED',providerStatus:'SUCCESS'});
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  expect(f.lookup).toHaveBeenCalledTimes(2);
+  expect(f.lookup).toHaveBeenNthCalledWith(1,stored.merchantReference);expect(f.lookup).toHaveBeenNthCalledWith(2,stored.authorizationReference);
+  expect(await balance(f.user)).toBe('40');
+ });
+ it('treats a 404 on both references as one bounded provider retry instead of crediting',async()=>{
+  const f=await fixture('TOP_UP',undefined,'mpesa'),{order}=await f.start();f.setStatus('SUCCESS');
+  f.lookup.mockRejectedValue(new ChapaProviderError(404,'PAYMENT_NOT_FOUND'));
+  await expect(f.verify()).resolves.toMatchObject({verificationUnavailable:true});
+  expect(f.lookup).toHaveBeenCalledTimes(2);expect(await balance(f.user)).toBe('0');
+  const row=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  expect(row.creditJournalId).toBeNull();expect(row.reason).toBe('PROVIDER_REFERENCE_UNAVAILABLE');
+ });
  it('checks a historical receipt with a private lookup and no wallet authorization mutation',async()=>{
   const f=await fixture(),{order}=await f.start();
   const read=async()=>(await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'receipt'))(async()=>{});

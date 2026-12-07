@@ -428,6 +428,9 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  // provider-reference lookup as an active checkout.
  const directReference=currentDirect&&(privateFirst||!recoveryBinding&&(retainedDirectCompletion||completionSignal==='SUCCESS'))?snapshot.authorizationReference:null;
  let verificationReference=directReference??snapshot.merchantReference;
+ // Remember a reference whose private lookup returned 404 so the single
+ // fallback attempt never repeats it within this verification.
+ const failedVerificationReferences=new Set<string>();
  const readPrivateProof=async()=>{
   const raw=await measureChapa('verify',()=>selectedTransport.lookup(verificationReference));
   return {raw,checkedAt:new Date()};
@@ -445,7 +448,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    // Keep the wallet refresh and the alternate private lookup available if
    // Chapa has not indexed this reference yet.
    if(!(error instanceof ChapaProviderError&&error.httpStatus===404&&selectedTransport.validate))throw error;
-   if(directReference)verificationReference=snapshot.merchantReference;
+   if(directReference){failedVerificationReferences.add(directReference);verificationReference=snapshot.merchantReference}
   }
   const firstStatus=privateProof&&parseChapaEvidence(privateProof.raw)?.status;
   const refreshAuthorization=source!=='receipt'&&(!privateProof||firstStatus==='PENDING'||firstStatus==='AUTH_NEEDED');
@@ -468,9 +471,14 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   if(!privateProof)try{
    privateProof=await readPrivateProof();
   }catch(error){
-   if(!directReference||directReference===snapshot.merchantReference||verificationReference!==directReference||!(error instanceof ChapaProviderError&&error.httpStatus===404))throw error;
-   verificationReference=snapshot.merchantReference;
-   privateProof=await readPrivateProof();
+   // The verify endpoint accepts either reference. When the reference we
+   // tried is not found, the saved authorization reference is one bounded
+   // fallback before treating this as a provider outage.
+   if(error instanceof ChapaProviderError&&error.httpStatus===404&&currentDirect&&!recoveryBinding&&snapshot.authorizationReference&&!failedVerificationReferences.has(snapshot.authorizationReference)&&verificationReference!==snapshot.authorizationReference){
+    failedVerificationReferences.add(verificationReference);
+    verificationReference=snapshot.authorizationReference;
+    privateProof=await readPrivateProof();
+   }else throw error;
   }
  }catch(error){
   const category=error instanceof ChapaProviderError?error.category:'temporary';
