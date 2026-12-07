@@ -51,14 +51,14 @@
  color:#5142a5;font-size:.5625rem;font-weight:700;line-height:1.4;text-transform:uppercase;
 }
 .homeCard:global(.auction-card) .homeFacts .homeClock [data-countdown-tile]{
- --flap-height:26px;--flap-radius:6px;--flap-fold-time:48ms;--flap-open-time:72ms;
- --flap-face-top:#eeedf5;--flap-face-bottom:#e3e1ec;
- width:100%;min-width:0;border-color:#c9c4d9;color:#1d192a;
+ --flap-height:26px;--flap-radius:6px;
+ --flap-face-top:#3b82f6;--flap-face-bottom:#2563eb;
+ width:100%;min-width:0;border-color:#1d4ed8;color:#fff;
  font-size:min(1rem,calc(3.125rem / var(--flap-digits,2)));font-weight:800;
 }
 .homeCard:global(.auction-card) .homeFacts.upcomingFacts .homeClock [data-countdown-tile]{--flap-height:29px}
 .homeClock [data-countdown-ended]{font-size:.8125rem}
-.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>.homeClock:global(.card-clock):has([data-countdown-final-hour]){
+.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>.homeClock:global(.card-clock):has([data-countdown-urgent]){
  background:#791d36;
  box-shadow:inset 0 0 0 1px #973550;
 }
@@ -75,7 +75,7 @@
  inherits:false;
  initial-value:0deg;
 }
-.homeCard[data-auction-status=live]:has([data-countdown-final-hour])>:global(.auction-card-art)::before{
+.homeCard[data-auction-status=live]:has([data-countdown-urgent])>:global(.auction-card-art)::before{
  content:'';
  position:absolute;
  inset:0;
@@ -85,15 +85,15 @@
  pointer-events:none;
 }
 @supports(mask-composite:exclude){
- .homeCard[data-auction-status=live]:has([data-countdown-final-hour])>:global(.auction-card-art)::before{
+ .homeCard[data-auction-status=live]:has([data-countdown-urgent])>:global(.auction-card-art)::before{
   background:conic-gradient(from var(--lowwin-auction-frame-angle,0deg),#4f7aff,#9457ff,#f04875,#ffb954,#43d899,#36cdfa,#4f7aff);
   mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
   mask-composite:exclude;
   box-shadow:none;
  }
  @media(prefers-reduced-motion:no-preference){
-  .homeCard[data-auction-status=live]:has([data-countdown-final-hour])>:global(.auction-card-art)::before{animation:auction-frame 8s linear infinite paused}
-  .homeCard[data-auction-status=live]:has([data-countdown-final-hour][data-countdown-active])>:global(.auction-card-art)::before{animation-play-state:running}
+  .homeCard[data-auction-status=live]:has([data-countdown-urgent])>:global(.auction-card-art)::before{animation:auction-frame 8s linear infinite paused}
+  .homeCard[data-auction-status=live]:has([data-countdown-urgent][data-countdown-active])>:global(.auction-card-art)::before{animation-play-state:running}
  }
 }
 @keyframes auction-frame{to{--lowwin-auction-frame-angle:360deg}}

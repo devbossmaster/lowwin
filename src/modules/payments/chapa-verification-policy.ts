@@ -7,6 +7,10 @@ export const CHAPA_VERIFICATION_LEASE_MS=45000;
 // delayed claim only while its original fence is still owned, before any HTTP.
 export const CHAPA_MIN_VERIFICATION_LEASE_REMAINING_MS=30000;
 export const CHAPA_PRIVATE_VERIFICATION_INTERVAL_MS=30000;
+// Keep an open Direct USSD authorization responsive for its full lifetime.
+// The validation endpoint is not idempotency-cached; the checkout lease keeps
+// concurrent workers from polling the same reference at the same time.
+export const CHAPA_DIRECT_USSD_VERIFICATION_INTERVAL_MS=4000;
 
 /** Inline pending is only a scheduling hint. A recent, successful private
  * lookup is required before saving a redundant GET, and events always bypass
@@ -23,9 +27,11 @@ export function shouldRefreshChapaAuthorization(order:AuthorizationState){
  return order.authType==='USSD'&&!!order.authorizationReference&&!(order.verificationState==='VERIFIED'&&terminal.has(order.providerStatus??''));
 }
 
-/** Faster refresh is limited to the first minute of an open authorization.
- * Later pending checks retain the existing cadence and recovery backoff. */
+/** Poll open Direct USSD authorizations at a steady short interval, even when
+ * customers need longer to approve the phone prompt. Other charge flows retain
+ * their existing cadence and recovery backoff. */
 export function chapaPendingVerificationDelay(order:AuthorizationState,authorizationFlow:boolean,now=Date.now()){
+ if(authorizationFlow&&order.chargeType==='DIRECT'&&order.authType==='USSD'&&!!order.authorizationReference&&order.expiresAt.getTime()>now)return CHAPA_DIRECT_USSD_VERIFICATION_INTERVAL_MS;
  if(authorizationFlow&&order.expiresAt.getTime()>now)return now-order.createdAt.getTime()<60000?5000:15000;
  return Math.min(300000,15000*Math.max(1,Math.floor(order.attempts/4)));
 }

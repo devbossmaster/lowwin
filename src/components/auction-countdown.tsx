@@ -2,7 +2,7 @@
 import {memo,useCallback,useEffect,useRef,useState,type CSSProperties} from 'react';
 import {useMiniLocale} from './mini-locale';
 import {AuctionClockAnchors} from '@/lib/auction-clock';
-import {countdownUnits,inlineCountdown} from '@/lib/countdown-units';
+import {countdownUnits} from '@/lib/countdown-units';
 import styles from './auction-countdown.module.css';
 const clocks=new AuctionClockAnchors();
 
@@ -12,7 +12,7 @@ const Flap=memo(function Flap({value,label,animate}:{value:string;label:string;a
  else if(!animate&&frame.previous!==null)setFrame({value,previous:null});
  const previous=animate&&frame.value===value?frame.previous:null;
  const finish=useCallback(()=>setFrame(current=>current===frame&&current.previous!==null?{value:current.value,previous:null}:current),[frame]);
- useEffect(()=>{if(previous===null)return;const timeout=setTimeout(finish,200);return()=>clearTimeout(timeout)},[finish,previous]);
+ useEffect(()=>{if(previous===null)return;const timeout=setTimeout(finish,340);return()=>clearTimeout(timeout)},[finish,previous]);
  return <span className={styles.unit} data-countdown-unit data-countdown-value={value} aria-hidden="true">
   <strong className={styles.tile} data-countdown-tile style={{'--flap-digits':value.length} as CSSProperties}>
    <span className={styles.digit}>{value}</span>
@@ -34,7 +34,7 @@ export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=tr
   const wallAt=Date.now(),monotonicAt=performance.now(),anchor=clocks.observe(serverNow,observedAt,wallAt);
   const timer=element.current;
   let visible=true,id:ReturnType<typeof setTimeout>|undefined;
-  const reduced=variant==='inline'?null:window.matchMedia('(prefers-reduced-motion: reduce)');
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   // Keep the server receipt anchor even if the device's wall clock changes.
   const tick=(live=false)=>{
    const next=clocks.remaining(target,serverNow,anchor,wallAt+performance.now()-monotonicAt);
@@ -66,13 +66,12 @@ export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=tr
   return()=>{clearTimeout(id);observer?.disconnect();timer?.removeAttribute('data-countdown-active');document.removeEventListener('visibilitychange',schedule);window.removeEventListener('pageshow',schedule);window.removeEventListener('focus',schedule);reduced?.removeEventListener('change',schedule)};
  },[target,serverNow,observedAt,variant,highlightFinalHour]);
  const units=countdownUnits(remaining);
- if(variant==='inline')return <span ref={element} className={`countdown ${styles.inline}`} data-countdown-inline role="timer" aria-live="off" aria-label={remaining===0?undefined:am?`${units[0]} ቀናት ${units[1]} ሰዓታት ${units[2]} ደቂቃዎች ${units[3]} ሰከንዶች`:`${label} in ${units[0]} days ${units[1]} hours ${units[2]} minutes ${units[3]} seconds`}>{remaining===0?(label==='Starts'?(am?'አሁን ይጀምራል':'Starting now'):(am?'ጨረታው አብቅቷል':'Auction ended')):inlineCountdown(remaining,am)}</span>;
  if(remaining===0)return <span ref={element} className="countdown" data-countdown-ended role="timer" aria-live="off">{label==='Starts'?(am?'አሁን ይጀምራል':'Starting now'):(am?'ጨረታው አብቅቷል':'Auction ended')}</span>;
  const unitLabels=am?['ቀን','ሰዓት','ደቂቃ','ሰከንድ']:['days','hrs','min','sec'];
- const finalHour=highlightFinalHour&&remaining<=3_600_000;
+ const finalHour=remaining<=3_600_000;
  const timeLabel=am?`${units[0]} ቀናት ${units[1]} ሰዓታት ${units[2]} ደቂቃዎች ${units[3]} ሰከንዶች`:`${label} in ${units[0]} days ${units[1]} hours ${units[2]} minutes ${units[3]} seconds`;
- return <span ref={element} lang={language} className={`countdown ${styles.countdown} ${tiles?styles.large:styles.compact}`} data-countdown-group data-countdown-final-hour={finalHour||undefined} data-countdown-large-values={units[0].length>3||undefined} role="timer" aria-live="off" aria-label={finalHour?`${am?'የመጨረሻ ሰዓት':'Final hour'}. ${timeLabel}`:timeLabel}>
-  {showLabel&&<span className={styles.label}>{am?(label==='Starts'?'ይጀምራል በ':'ያበቃል በ'):`${label} in`}</span>}
+ return <span ref={element} lang={language} className={`countdown ${styles.countdown} ${variant==='inline'?styles.inline:tiles?styles.large:styles.compact}`} data-countdown-group data-countdown-inline={variant==='inline'||undefined} data-countdown-final-hour={finalHour||undefined} data-countdown-urgent={highlightFinalHour&&finalHour||undefined} data-countdown-large-values={units[0].length>3||undefined} role="timer" aria-live="off" aria-label={finalHour?`${am?'የመጨረሻ ሰዓት':'Final hour'}. ${timeLabel}`:timeLabel}>
+  {showLabel&&variant!=='inline'&&<span className={styles.label}>{am?(label==='Starts'?'ይጀምራል በ':'ያበቃል በ'):`${label} in`}</span>}
   {units.map((value,index)=><Flap key={index} value={value} animate={animate} label={unitLabels[index]}/>)}
  </span>;
 }
