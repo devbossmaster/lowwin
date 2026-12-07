@@ -507,19 +507,35 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  }
  const {raw,checkedAt:privateCheckedAt}=privateProof;
  const evidence=legacy?parseLegacyChapaEvidence(raw):parseChapaEvidence(raw);
+ const currentV2Charge=currentV2&&['INLINE','DIRECT'].includes(snapshot.chargeType);
  let directBinding=true;
  if(snapshot.chargeType==='DIRECT'&&!currentDirect&&evidence){
   directBinding=(!snapshot.authorizationReference||!evidence.chapaReference||snapshot.authorizationReference===evidence.chapaReference)&&(!evidence.paymentMethod||snapshot.paymentMethod===evidence.paymentMethod);
   try{const expected=normalizePhone(decryptPhone(snapshot.payerPhoneCipher!,snapshot.phoneBotId!)),actual=evidence.customer?.phone_number?normalizePhone(evidence.customer.phone_number):null;directBinding=directBinding&&(!actual||actual===expected)&&(evidence.status!=='SUCCESS'||!!actual&&evidence.paymentMethod===snapshot.paymentMethod)}catch{directBinding=false}
  }
- if(currentV2&&['INLINE','DIRECT'].includes(snapshot.chargeType)&&evidence){
-  directBinding=(!snapshot.authorizationReference||!evidence.chapaReference||snapshot.authorizationReference===evidence.chapaReference)&&(!evidence.paymentMethod||snapshot.paymentMethod===evidence.paymentMethod)&&(evidence.status!=='SUCCESS'||!!snapshot.paymentMethod&&evidence.paymentMethod===snapshot.paymentMethod);
-  // Customer is optional in merchant verification. If supplied, its phone must
-  // match the frozen payer; amount/currency/merchant/reference remain mandatory.
-  if(evidence.customer?.phone_number)try{directBinding=directBinding&&normalizePhone(evidence.customer.phone_number)===normalizePhone(decryptPhone(snapshot.payerPhoneCipher!,snapshot.phoneBotId!))}catch{directBinding=false}
+ if(currentV2Charge&&evidence){
+  // Bind current Direct and Inline attempts to the exact reference Chapa
+  // returned at initialization. A successful private Verify response must
+  // include that same reference; optional method/customer echoes are not proof.
+  const expectedReferences=[snapshot.authorizationReference,snapshot.chapaReference].filter((value):value is string=>!!value);
+  const exactReferenceMatch=!!evidence.chapaReference&&expectedReferences.length>0&&expectedReferences.every(value=>value===evidence.chapaReference);
+  directBinding=evidence.status==='SUCCESS'
+   ?exactReferenceMatch
+   :!evidence.chapaReference||expectedReferences.length===0||expectedReferences.includes(evidence.chapaReference);
  }
- const matches=!!evidence&&directBinding&&evidence.merchantReference===snapshot.merchantReference&&evidence.amountCents===snapshot.amountCents.toString()&&evidence.currency===snapshot.currency&&(!evidence.chapaReference||!snapshot.chapaReference||snapshot.chapaReference===evidence.chapaReference||isChapaHostedSessionReference(snapshot.checkoutUrl,snapshot.chapaReference,snapshot.mode as 'test'|'live'))&&(!evidence.mode||evidence.mode===snapshot.mode)&&(!recoveryBinding||evidence.status==='SUCCESS'&&evidence.chapaReference===recoveryBinding.finalReference)&&matchesChapaMetadata(snapshot.initialization,evidence.meta,snapshot.id);
- if(!matches){await measureChapa('database',()=>client.chapaCheckout.updateMany({where:ownedVerification,data:{status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',verificationState:'MISMATCH',leaseUntil:null,nextCheckAt:after(60000)}}));return getChapaCheckout(client,snapshot.userId,id)}
+ const metadataMatches=matchesChapaMetadata(snapshot.initialization,evidence?.meta,snapshot.id);
+ const referenceMatches=currentV2Charge
+  ?true
+  :(!evidence?.chapaReference||!snapshot.chapaReference||snapshot.chapaReference===evidence.chapaReference||isChapaHostedSessionReference(snapshot.checkoutUrl,snapshot.chapaReference,snapshot.mode as 'test'|'live'));
+ const matches=!!evidence&&directBinding&&evidence.merchantReference===snapshot.merchantReference&&evidence.amountCents===snapshot.amountCents.toString()&&evidence.currency===snapshot.currency&&referenceMatches&&(!evidence.mode||evidence.mode===snapshot.mode)&&(!recoveryBinding||evidence.status==='SUCCESS'&&evidence.chapaReference===recoveryBinding.finalReference)&&(currentV2Charge||metadataMatches);
+ if(!matches){
+  // Log only comparison outcomes and an opaque attempt tag. Never log phone,
+  // raw references, credentials, or provider payloads.
+  const expectedReferences=[snapshot.authorizationReference,snapshot.chapaReference].filter((value):value is string=>!!value);
+  const exactReferenceMatch=!!evidence?.chapaReference&&expectedReferences.length>0&&expectedReferences.every(value=>value===evidence.chapaReference);
+  console.warn(JSON.stringify({event:'chapa_evidence_mismatch',attempt:chapaHash(snapshot.id).slice(0,12),protocol:currentV2?'v2':'legacy',purpose:snapshot.purpose,chargeType:snapshot.chargeType,providerResponseParsed:!!evidence,providerSuccess:evidence?.status==='SUCCESS',merchantReferenceMatch:evidence?.merchantReference===snapshot.merchantReference,amountMatch:evidence?.amountCents===snapshot.amountCents.toString(),currencyMatch:evidence?.currency===snapshot.currency,providerReferencePresent:!!evidence?.chapaReference,providerReferenceMatch:currentV2Charge?exactReferenceMatch:referenceMatches,modeMatch:!evidence?.mode||evidence.mode===snapshot.mode,methodEchoPresent:!!evidence?.paymentMethod,methodEchoMatch:!evidence?.paymentMethod||evidence.paymentMethod===snapshot.paymentMethod,metadataEchoPresent:!!evidence?.meta,optionalMetadataMatch:metadataMatches,optionalCustomerPhonePresent:!!evidence?.customer?.phone_number}));
+  await measureChapa('database',()=>client.chapaCheckout.updateMany({where:ownedVerification,data:{status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',verificationState:'MISMATCH',leaseUntil:null,nextCheckAt:after(60000)}}));return getChapaCheckout(client,snapshot.userId,id)
+ }
  const proof=evidence!;
  const webhookFeedback=legacy?{}:await measureChapa('database',()=>resolvedChapaWebhookReason(client,snapshot,proof));
  const verifiedFields=(order:ChapaCheckout,completionPending=false):Prisma.ChapaCheckoutUncheckedUpdateManyInput=>({
