@@ -568,6 +568,46 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect(await read()).toMatchObject({status:'CREDITED'});
   expect(f.validate).not.toHaveBeenCalled();expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');
  });
+ it.each([400,404])('verifies a Direct receipt by its saved Chapa reference when the merchant lookup returns %s NOT_FOUND',async httpStatus=>{
+  const f=await fixture(),{order}=await f.start();
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  f.setStatus('SUCCESS');
+  f.lookup.mockImplementation(async reference=>{
+   if(reference===stored.merchantReference)throw new ChapaProviderError(httpStatus,'NOT_FOUND');
+   return f.proof();
+  });
+  await f.due();
+  const check=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'receipt');
+  await expect(check(async()=>{})).resolves.toMatchObject({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED'});
+  await expect(check(async()=>{})).resolves.toMatchObject({status:'CREDITED'});
+  expect(f.lookup.mock.calls).toEqual([[stored.merchantReference],[stored.authorizationReference]]);
+  expect(f.validate).not.toHaveBeenCalled();
+  expect(await balance(f.user)).toBe('40');
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+ });
+ it('still checks the original merchant reference on alternate Chapa evidence',async()=>{
+  const f=await fixture(),{order}=await f.start();
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  f.setStatus('SUCCESS');
+  f.alter({merchant_reference:'DifferentPayment'});
+  f.lookup.mockRejectedValueOnce(new ChapaProviderError(404,'NOT_FOUND'));
+  await f.due();
+  const check=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'receipt');
+  await expect(check(async()=>{})).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',verificationState:'MISMATCH'});
+  expect(f.lookup.mock.calls).toEqual([[stored.merchantReference],[stored.authorizationReference]]);
+  expect(await balance(f.user)).toBe('0');
+ });
+ it('backs off on a Chapa rate limit without attempting the alternate reference',async()=>{
+  const f=await fixture(),{order}=await f.start();
+  f.lookup.mockRejectedValueOnce(new ChapaProviderError(429,'RATE_LIMITED'));
+  await f.due();
+  const check=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'receipt');
+  await expect(check(async()=>{})).resolves.toMatchObject({verificationUnavailable:true});
+  expect(f.lookup).toHaveBeenCalledExactlyOnceWith(f.proof().data.merchant_reference);
+  const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
+  expect(stored.verificationRetryAfter?.getTime()).toBeGreaterThan(Date.now());
+  expect(await balance(f.user)).toBe('0');
+ });
  it.each(['TOP_UP','BID'] as const)('only privately verifies a lost %s initialization after the authorization window closes',async purpose=>{
   const f=await fixture(purpose),initialize=f.direct.getMockImplementation()!;
   f.direct.mockImplementationOnce(async request=>{await initialize(request);throw new ChapaProviderError(503,'UNAVAILABLE')});

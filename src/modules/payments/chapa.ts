@@ -424,10 +424,16 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  // clear another verifier's lease or replace evidence recorded by its owner.
  const ownedVerification={id,creditJournalId:null,leaseUntil:verificationLease};
  const retainedDirectCompletion=currentDirect&&chapaCompletionStatus(snapshot.verificationCompletionStatus)!==null&&handledSignal>snapshot.verificationHandledSignalVersion;
- // Give completion events with the original configuration the same fast
- // provider-reference lookup as an active checkout.
+ // Prefer the saved Chapa reference for fast completion checks. If Chapa
+ // cannot find either reference, try the other once for the same checkout.
  const directReference=currentDirect&&(privateFirst||!recoveryBinding&&(retainedDirectCompletion||completionSignal==='SUCCESS'))?snapshot.authorizationReference:null;
+ const alternateReference=directReference?snapshot.merchantReference:currentDirect&&!recoveryBinding?snapshot.authorizationReference:null;
  let verificationReference=directReference??snapshot.merchantReference;
+ const useAlternateReference=(error:unknown)=>{
+  if(!(error instanceof ChapaProviderError)||error.category!=='reference'||!alternateReference||verificationReference===alternateReference)return false;
+  verificationReference=alternateReference;
+  return true;
+ };
  const readPrivateProof=async()=>{
   const raw=await measureChapa('verify',()=>selectedTransport.lookup(verificationReference));
   return {raw,checkedAt:new Date()};
@@ -444,8 +450,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   }catch(error){
    // Keep the wallet refresh and the alternate private lookup available if
    // Chapa has not indexed this reference yet.
-   if(!(error instanceof ChapaProviderError&&error.httpStatus===404&&selectedTransport.validate))throw error;
-   if(directReference)verificationReference=snapshot.merchantReference;
+   if(!useAlternateReference(error)&&!(error instanceof ChapaProviderError&&error.category==='reference'&&selectedTransport.validate))throw error;
   }
   const firstStatus=privateProof&&parseChapaEvidence(privateProof.raw)?.status;
   const refreshAuthorization=source!=='receipt'&&(!privateProof||firstStatus==='PENDING'||firstStatus==='AUTH_NEEDED');
@@ -468,8 +473,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   if(!privateProof)try{
    privateProof=await readPrivateProof();
   }catch(error){
-   if(!directReference||directReference===snapshot.merchantReference||verificationReference!==directReference||!(error instanceof ChapaProviderError&&error.httpStatus===404))throw error;
-   verificationReference=snapshot.merchantReference;
+   if(!useAlternateReference(error))throw error;
    privateProof=await readPrivateProof();
   }
  }catch(error){
