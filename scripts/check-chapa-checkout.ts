@@ -24,11 +24,16 @@ async function main(){
   if(rest.includes('--provider')&&unsupportedLegacy){
    report.provider={skipped:true,code:'LEGACY_PAYMENT_UNSUPPORTED'};
   }else if(rest.includes('--provider')){
-   try{
-    const raw=await chapaTransport.lookup(order.merchantReference),proof=parseChapaEvidence(raw);
-    report.amounts=chapaAmountDiagnostic(order,proof);
-    report.provider={evidenceValid:!!proof,...(proof?{status:proof.status,matches:{merchant:proof.merchantReference===order.merchantReference,amount:proof.amountCents===String(order.amountCents),currency:proof.currency===order.currency,mode:!proof.mode||proof.mode===order.mode,reference:!proof.chapaReference||!order.chapaReference||proof.chapaReference===order.chapaReference||isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,order.mode as 'test'|'live'),metadata:matchesChapaMetadata(order.initialization,proof.meta,order.id)}}:{})};
-   }catch(error){report.provider=error instanceof ChapaProviderError?{http:error.httpStatus,code:error.providerCode}:{unavailable:true}}
+   const references=new Map<string,string>();
+   if(order.authorizationReference)references.set(order.authorizationReference,'authorization');
+   references.set(order.merchantReference,references.has(order.merchantReference)?'authorization-and-merchant':'merchant');
+   const lookups:Record<string,unknown>={};
+   for(const [reference,label] of references)try{
+    const raw=await chapaTransport.lookup(reference),proof=parseChapaEvidence(raw);
+    if(proof)report.amounts=chapaAmountDiagnostic(order,proof);
+    lookups[label]={evidenceValid:!!proof,...(proof?{status:proof.status,matches:{merchant:proof.merchantReference===order.merchantReference,amount:proof.amountCents===String(order.amountCents),currency:proof.currency===order.currency,mode:!proof.mode||proof.mode===order.mode,reference:!proof.chapaReference||!order.chapaReference||proof.chapaReference===order.chapaReference||isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,order.mode as 'test'|'live'),metadata:matchesChapaMetadata(order.initialization,proof.meta,order.id)}}:{})};
+   }catch(error){lookups[label]=error instanceof ChapaProviderError?{http:error.httpStatus,code:error.providerCode}:{unavailable:true}}
+   report.provider={lookups};
   }
   console.log(JSON.stringify(report,null,2));
  }finally{await db.$disconnect()}

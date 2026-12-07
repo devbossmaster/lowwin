@@ -457,6 +457,12 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    authorizationFeedback=chapaAuthorizationFeedback(validation,snapshot);
    const validationProof=parseChapaEvidence(validation),completion=currentV2&&authorizationFeedback?chapaCompletionStatus(validationProof?.status):null;
    if(completion){
+    // A successful Direct authorization is bound to Chapa's saved transaction
+    // reference. Verify that reference immediately; the merchant-reference
+    // lookup can lag behind the USSD authorization result.
+    if(completion==='SUCCESS'&&currentDirect&&!recoveryBinding&&snapshot.authorizationReference){
+     verificationReference=snapshot.authorizationReference;
+    }
     // Only a new private lookup can confirm a terminal wallet refresh.
     privateProof=undefined;
     if(snapshot.verificationCompletionStatus!==completion||snapshot.verificationSignalVersion<=snapshot.verificationHandledSignalVersion)await recordChapaVerificationSignal(client,snapshot,authorizationFeedback,completion);
@@ -474,9 +480,11 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    // The verify endpoint accepts either reference. When the reference we
    // tried is not found, the saved authorization reference is one bounded
    // fallback before treating this as a provider outage.
-   if(error instanceof ChapaProviderError&&error.httpStatus===404&&currentDirect&&!recoveryBinding&&snapshot.authorizationReference&&!failedVerificationReferences.has(snapshot.authorizationReference)&&verificationReference!==snapshot.authorizationReference){
+   if(error instanceof ChapaProviderError&&error.httpStatus===404&&currentDirect&&!recoveryBinding&&snapshot.authorizationReference&&!failedVerificationReferences.has(verificationReference)){
+    const fallbackReference=verificationReference===snapshot.authorizationReference?snapshot.merchantReference:snapshot.authorizationReference;
+    if(!fallbackReference||fallbackReference===verificationReference||failedVerificationReferences.has(fallbackReference))throw error;
     failedVerificationReferences.add(verificationReference);
-    verificationReference=snapshot.authorizationReference;
+    verificationReference=fallbackReference;
     privateProof=await readPrivateProof();
    }else throw error;
   }
