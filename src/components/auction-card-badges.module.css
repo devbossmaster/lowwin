@@ -58,17 +58,13 @@
 }
 .homeCard:global(.auction-card) .homeFacts.upcomingFacts .homeClock [data-countdown-tile]{--flap-height:29px}
 .homeClock [data-countdown-ended]{font-size:.8125rem}
-.homeCard:global(.auction-card)>:global(.auction-card-body)>.homeFacts>.homeClock:global(.card-clock):has([data-countdown-urgent]){
- background:#791d36;
- box-shadow:inset 0 0 0 1px #973550;
-}
 .homeCard:global(.auction-card) .homeFacts .homeClock [data-countdown-final-hour] [data-countdown-tile]{
- --flap-face-top:#ac3450;
- --flap-face-bottom:#902640;
- border-color:#c7697d;
+ --flap-face-top:#3b82f6;
+ --flap-face-bottom:#2563eb;
+ border:0;
  color:#fff;
 }
-.homeClock [data-countdown-final-hour] [data-countdown-unit]>small{color:#fff}
+.homeClock [data-countdown-final-hour] [data-countdown-unit]>small{color:#536171}
 
 @property --lowwin-auction-frame-angle {
  syntax:'<angle>';

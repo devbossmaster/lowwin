@@ -7,10 +7,26 @@ import {AdminPhoto} from './admin-catalog';
 import {useAdminAccess} from './admin-shell';
 import {AdminHeading,Empty,ErrorNotice,Pagination,Status,eat,useAdminRead,useQueueParams} from './admin-ui';
 import {PageLoading} from './loading-spinner';
+import {formatAuctionBid} from '@/lib/money';
 type Row=Record<string,any>;
 export function AdminAuctionSummary({item}:{item:Row}){
  const access=useAdminAccess(),s=item.settlement,p=item.presentation??item.product;
  return <section className="admin-panel auction-summary"><div className="auction-summary-item"><AdminPhoto src={p?.images?.[0]?.path} alt={p?.title??'Auction item'}/><div><h2>{p?.title??item.code}</h2><p>{item.publicCode??item.code}{item.isDemo?' · DEMO':''} · <Status value={item.displayStatus??item.status}/></p>{s&&<p>Completed {eat(s.completedAt)}</p>}</div></div>{s&&<div className="auction-winner"><h3>{s.outcome==='WINNER'?s.winner?.name??'Winner':s.outcome==='CANCELLED'?'Auction cancelled':'No winner'}</h3>{s.winningPoints&&<strong>{s.winningPoints}{isSubmissionFeeOnly(s.ruleVersion)?'':' ETB'}</strong>}<p>{s.outcome==='WINNER'?'Winning bid':resultExplanation(s.outcome,s.decision,s.ruleVersion)}</p></div>}<dl className="admin-facts"><div><dt>Participants</dt><dd>{item.participants??0} people</dd></div><div><dt>Accepted bids</dt><dd>{item.acceptedBids??0}</dd></div><div><dt>Schedule</dt><dd>{eat(item.startsAt)} → {eat(item.endsAt)}</dd></div>{!s&&<><div><dt>{item.terms?.maxPoints==null?"Minimum bid":"Bid range"}</dt><dd>{item.terms?.minPoints}{item.terms?.maxPoints==null?"":`–${item.terms.maxPoints}`}{isSubmissionFeeOnly(item.terms?.ruleVersion)?'':' ETB'}</dd></div>{Number(item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints)>0&&<div><dt>Submission fee</dt><dd>{item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints} ETB</dd></div>}</>}</dl><div className="admin-actions"><Link className="admin-button secondary" href={`/auctions/${item.publicCode??item.slug}`}>Open player page</Link>{s?.outcome==='WINNER'&&access.permissions.includes('fulfillment')&&<Link className="admin-button" href={`/admin/fulfillment?q=${encodeURIComponent(item.code)}`}>Manage Winners banner</Link>}{s&&access.permissions.includes('audit')&&<Link className="admin-button secondary" href={`/admin/auctions/${item.id}/proof`}>Participants & result</Link>}</div>{!s&&<details className="admin-evidence"><summary>Delivery & bidding terms</summary><p>{item.fulfillmentSummary} · {item.fulfillmentRegion}</p><p>Minimum {item.terms?.minParticipants} participants · {item.terms?.stepPoints} bid step · 100 distinct amounts per player.</p></details>}</section>;
+}
+export function AdminNextUniqueBids({item}:{item:Row}){
+ const projection=item.nextUniqueBids as {currentAmount:string|null;participantCount:number;alternatives:string[]}|null;
+ if(!projection)return null;
+ const minParticipants=Number(item.terms?.minParticipants??2);
+ return <section className="admin-panel admin-next-unique">
+  <h2>Next unique bid numbers</h2>
+  <div className="admin-current-unique"><span>Current lowest unique bid</span><strong>{projection.currentAmount?formatAuctionBid(projection.currentAmount,'lowest-unique-v5'):'No eligible leader yet'}</strong></div>
+  <p>{projection.participantCount<minParticipants?`The auction needs ${minParticipants} participants before a leader is eligible. These are the unique numbers currently available.`:'If another bid matches the current lowest unique number, it loses uniqueness. These are the next unique numbers in ascending order.'}</p>
+  <ol className="admin-next-unique-list" aria-label="Next 15 unique bid numbers">
+   {projection.alternatives.map((amount:string,index:number)=><li key={amount}><span>{index+1}</span><strong>{formatAuctionBid(amount,'lowest-unique-v5')}</strong></li>)}
+  </ol>
+  {!projection.alternatives.length&&<p className="admin-group-note">No other unique bid numbers are available yet.</p>}
+  <small>Accepted bids checked {eat(item.serverNow)}.</small>
+ </section>;
 }
 export function AdminResults(){
  const queue=useQueueParams(),q=queue.params.get('q')??'',status=queue.params.get('status')??'',r=useAdminRead<Row>(`results?${new URLSearchParams({q,status,page:String(queue.page)})}`);

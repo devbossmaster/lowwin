@@ -53,7 +53,7 @@ export default function ResultBreakdownContent({code}:{code:string}){
   {!data&&query.status==='authenticated'&&!query.error?<ResultRowsSkeleton/>:<PrivateState query={query}/>}
   <div data-result-breakdown-ready={!!data&&!busy||undefined}>{data&&<>
    <dl className={styles.resultFacts}><div><dt><MiniPhrase en="Winning entry fee" am="የአሸናፊው ጨረታ ክፍያ"/></dt><dd>{formatEtb(data.entryFee)}</dd></div><div><dt><MiniPhrase en="Total bids" am="ጠቅላላ ጨረታዎች"/></dt><dd>{data.totalBids}</dd></div><div><dt><MiniPhrase en="Auction" am="ጨረታ"/></dt><dd>#{data.auction.code}</dd></div></dl>
-   {data.variableFees&&<p className={styles.note}><MiniPhrase en="Fees varied. The fee shown belongs to the winning entry." am="ክፍያዎች ይለያዩ ነበር። የሚታየው የአሸናፊው ጨረታ ክፍያ ነው።"/></p>}
+
    <h3 className={styles.subheading}><MiniPhrase en="Number breakdown" am="የቁጥሮች ዝርዝር"/></h3>
    <dl className={styles.breakdownTotals}>
     <div><dt><MiniPhrase en="Distinct numbers" am="የተለያዩ ቁጥሮች"/></dt><dd>{data.totalAmounts}</dd></div>

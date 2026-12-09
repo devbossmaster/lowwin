@@ -15,7 +15,7 @@ type DeliveryProgress={id:string;sent:bigint;pending:bigint;skipped:bigint;faile
 
 async function campaignRoot(tx:Prisma.TransactionClient,id:string){
  const row=await tx.outbox.findUnique({where:{id}}),p=row?.payload as CampaignPayload|undefined;
- if(!row||row.kind!=='GLOBAL_CAMPAIGN'||p?.deliveryKind!=='BROADCAST'||p.rootKey!==row.key||!row.key.startsWith('broadcast:'))throw new AdminError(404,'Broadcast not found.');
+ if(!row||row.kind!=='GLOBAL_CAMPAIGN'||p?.deliveryKind!=='BROADCAST'||p.rootKey!==row.key||(!row.key.startsWith('broadcast:')&&p.automaticPromotion!==true))throw new AdminError(404,'Broadcast not found.');
  return {row,p};
 }
 /** User-supplied paths and historical campaigns receive the same current
@@ -91,8 +91,8 @@ export async function broadcastHistory(client:PrismaClient,{
  const auctionTitle=Prisma.sql`COALESCE(r.payload->>'promotionTitle',a.presentation->>'title',product.title)`;
  const keyword='%'+q+'%';
  const matchingKinds=historyDeliveryKinds.filter(kind=>notificationHistoryLabel(kind).toLowerCase().includes(q.toLowerCase()));
- const sourceFilter=view==='active'?Prisma.sql`true`:source==='manual'?Prisma.sql`${historyKind}='BROADCAST'`
-  :source==='automatic'?Prisma.sql`${historyKind}<>'BROADCAST'`:Prisma.sql`true`;
+ const sourceFilter=view==='active'?Prisma.sql`true`:source==='manual'?Prisma.sql`${historyKind}='BROADCAST' AND COALESCE(r.payload->>'automaticPromotion','false')<>'true'`
+  :source==='automatic'?Prisma.sql`(${historyKind}<>'BROADCAST' OR (${historyKind}='BROADCAST' AND r.payload->>'automaticPromotion'='true'))`:Prisma.sql`true`;
  const where=Prisma.sql`${isNotificationHistoryRow} AND ${sourceFilter}
   ${q?Prisma.sql`AND (r.payload->>'body' ILIKE ${keyword} OR r.key ILIKE ${keyword}
    OR ${auctionTitle} ILIKE ${keyword} OR product."titleAm" ILIKE ${keyword}
@@ -155,7 +155,7 @@ export async function broadcastHistory(client:PrismaClient,{
   const counts=statsById.get(r.id)!;
   const sent=Number(counts.sent),pending=Number(counts.pending),skipped=Number(counts.skipped),failed=Number(counts.failed);
   const batches=Number(counts.batches),failedBatches=Number(counts.failedBatches??0),blocked=Number(counts.blocked??0),invalid=Number(counts.invalid??0),exhausted=Number(counts.exhausted??0);
-  const code=r.payload.href?.split('/')[2],manual=r.notificationKind==='BROADCAST';
+  const code=r.payload.href?.split('/')[2],broadcast=r.notificationKind==='BROADCAST',manual=broadcast&&r.payload.automaticPromotion!==true;
   let buttonLabel='Open Lowwin',miniAppPath='/';
   try{buttonLabel=broadcastButtonLabel(r.payload.buttonLabel);miniAppPath=broadcastMiniAppPath(r.payload.href??'/')}catch{/* Historical unsupported links are not copied into a new draft. */}
   const retrying=Number(counts.retrying??0),inFlight=Number(counts.inFlight??0),recipientCount=sent+pending+skipped+failed;
@@ -165,8 +165,8 @@ export async function broadcastHistory(client:PrismaClient,{
     :failed||failedBatches?'NEEDS_ATTENTION':!sent&&(skipped||r.state==='SKIPPED')?'SKIPPED':'COMPLETED';
   return {
    id:r.id,kind:r.notificationKind,source:manual?'manual' as const:'automatic' as const,
-   text:manual?r.payload.body??'':r.auctionTitle??'',imageId:manual?r.payload.imageId??null:null,
-   imagePath:manual?r.payload.imagePath??null:null,parentCampaignId:manual?r.payload.parentCampaignId??null:null,
+   text:manual||r.payload.automaticPromotion===true?r.payload.body??'':r.auctionTitle??'',imageId:broadcast?r.payload.imageId??null:null,
+   imagePath:broadcast?r.payload.imagePath??null:null,parentCampaignId:manual?r.payload.parentCampaignId??null:null,
    buttonLabel,miniAppPath,auctionCode:r.publicCode?String(r.publicCode):code&&/^\d+$/.test(code)?code:String(auctions.find(a=>a.slug===code)?.publicCode??''),
    createdAt:r.createdAt,lastSentAt:counts.lastSentAt??null,sent,pending,queued:Math.max(0,pending-retrying-inFlight),
    retrying,inFlight,skipped,failed,pendingBatches:batches,failedBatches,recipientCount,eligibleRecipients:recipientCount,

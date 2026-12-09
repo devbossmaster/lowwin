@@ -22,7 +22,8 @@ export const isNotificationHistoryRow = Prisma.sql`
 
 export const isManagedBroadcast = Prisma.sql`
   (r.kind='GLOBAL_CAMPAIGN' AND r.payload->>'deliveryKind'='BROADCAST'
-    AND r.payload->>'rootKey'=r.key AND starts_with(r.key,'broadcast:'))`;
+    AND r.payload->>'rootKey'=r.key
+    AND (starts_with(r.key,'broadcast:') OR r.payload->>'automaticPromotion'='true'))`;
 
 // Keep the indexed root lookup separate from the historical manual-broadcast
 // key fallback. Both History and deletion resolve the same set of deliveries.

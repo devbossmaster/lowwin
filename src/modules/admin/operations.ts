@@ -594,10 +594,38 @@ export async function adminRead(client:PrismaClient,headers:Headers,path:string[
       return asJson({settlement,journals,holds,wallets,participants});
     }
     if(path[2])throw new AdminError(404,'Admin resource not found.');
-    const auction=await client.auction.findUniqueOrThrow({where:{id:auctionId},select:{id:true,code:true,slug:true,status:true,isDemo:true,startsAt:true,endsAt:true,publishedAt:true,featured:true,homeOrder:true,controlVersion:true,presentation:true,fulfillmentSummary:true,fulfillmentSummaryAm:true,fulfillmentRegion:true,fulfillmentRegionAm:true,closeErrorCode:true,closeAttempts:true,nextCloseAttemptAt:true,product:{include:{images:true,category:true}},terms:true,feeRevisions:{orderBy:[{effectiveAt:'desc'},{version:'desc'}]},controlRevisions:{orderBy:[{createdAt:'desc'},{version:'desc'}]},draft:true,settlement:{select:{ruleVersion:true,outcome:true,completedAt:true,publication:{select:{publishedAt:true}},winningPoints:true,decision:true,winner:{select:{id:true,name:true}}}},result:{select:{outcome:true,isDemo:true}}}});
+    const auction=await client.auction.findUniqueOrThrow({where:{id:auctionId},select:{id:true,code:true,slug:true,status:true,isDemo:true,startsAt:true,endsAt:true,publishedAt:true,featured:true,homeOrder:true,controlVersion:true,presentation:true,fulfillmentSummary:true,fulfillmentSummaryAm:true,fulfillmentRegion:true,fulfillmentRegionAm:true,closeErrorCode:true,closeAttempts:true,nextCloseAttemptAt:true,product:{include:{images:true,category:true}},terms:true,broadcastPlan:true,feeRevisions:{orderBy:[{effectiveAt:'desc'},{version:'desc'}]},controlRevisions:{orderBy:[{createdAt:'desc'},{version:'desc'}]},draft:true,settlement:{select:{ruleVersion:true,outcome:true,completedAt:true,publication:{select:{publishedAt:true}},winningPoints:true,decision:true,winner:{select:{id:true,name:true}}}},result:{select:{outcome:true,isDemo:true}}}});
     const counts=await client.$queryRaw<{participants:bigint;bids:bigint}[]>`SELECT COUNT(DISTINCT "userId") AS participants, COUNT(*) AS bids FROM "Bid" WHERE "auctionId"=${auctionId}`;
     const settlement=auction.settlement?{...auction.settlement,winningPoints:bidNumbersPublished(auction,actor.now)?auction.settlement.winningPoints:null}:null;
-    return asJson({...auction,settlement,displayStatus:displayAuctionStatus(auction,actor.now),participants:Number(counts[0].participants),acceptedBids:Number(counts[0].bids),serverNow:actor.now.toISOString()});
+    const displayStatus=displayAuctionStatus(auction,actor.now);
+    const broadcastPlan=auction.broadcastPlan??{auctionId,enabled:true,intervalMinutes:null,dailyTimes:[],version:0,enabledAt:null,updatedAt:null};
+    let nextUniqueBids:null|{currentAmount:string|null;participantCount:number;alternatives:string[]} = null;
+    if(displayStatus==='LIVE'&&!auction.isDemo&&auction.terms?.ruleVersion===RULE_V5&&auction.endsAt){
+      const [projection]=await client.$queryRaw<{currentAmount:string|null;participantCount:number;alternatives:string[]}[]>`
+        WITH eligible AS MATERIALIZED (
+          SELECT amount,"userId" FROM "Bid"
+          WHERE "auctionId"=${auctionId}
+            AND "acceptedAt"<(${auction.endsAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+            AND "acceptedAt"<=(${actor.now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        ), frequencies AS (
+          SELECT amount,COUNT(*)::int AS bids FROM eligible GROUP BY amount
+        ), participation AS (
+          SELECT COUNT(DISTINCT "userId")::int AS count FROM eligible
+        ), leader AS (
+          SELECT MIN(f.amount) AS amount FROM frequencies f CROSS JOIN participation p
+          WHERE f.bids=1 AND p.count>=${auction.terms.minParticipants}
+        ), alternatives AS (
+          SELECT f.amount FROM frequencies f CROSS JOIN leader l
+          WHERE f.bids=1 AND (l.amount IS NULL OR f.amount>l.amount)
+          ORDER BY f.amount ASC LIMIT 15
+        )
+        SELECT (SELECT amount::text FROM leader) AS "currentAmount",
+          (SELECT count FROM participation) AS "participantCount",
+          COALESCE((SELECT array_agg(amount::text ORDER BY amount) FROM alternatives),ARRAY[]::text[]) AS alternatives
+      `;
+      nextUniqueBids=projection;
+    }
+    return asJson({...auction,broadcastPlan,settlement,nextUniqueBids,displayStatus,participants:Number(counts[0].participants),acceptedBids:Number(counts[0].bids),serverNow:actor.now.toISOString()});
   }
   throw new AdminError(404,'Admin resource not found.');
 }

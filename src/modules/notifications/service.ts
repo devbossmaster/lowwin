@@ -1,5 +1,5 @@
-import {campaignContent,scheduleGlobalAlerts,telegramKinds} from './campaigns';
-import {Prisma,type Outbox} from '@prisma/client';
+import {campaignContent,scheduleAutomaticAuctionBroadcasts,scheduleGlobalAlerts,telegramKinds} from './campaigns';
+import {Prisma,type Outbox,type PrismaClient} from '@prisma/client';
 import {InputFile} from 'grammy';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -53,7 +53,11 @@ export async function enqueueAlert(tx:DB,input:{key:string;kind:string;auctionId
  const row=await tx.outbox.create({data:{key:input.key,kind:input.kind,payload:{auctionId:input.auctionId,recipientUserId:input.userId,...(input.bidId?{bidId:input.bidId}:{}),...(input.batchId?{batchId:input.batchId}:{})},testRunId:auction?.testRunId}});
  await materializeAlert(tx,row);return row;
 }
-export const scheduleAlerts=scheduleGlobalAlerts;
+export async function scheduleAlerts(client:PrismaClient){
+ const standard=await scheduleGlobalAlerts(client);
+ const custom=await scheduleAutomaticAuctionBroadcasts(client);
+ return standard+custom;
+}
 export {dispatchOne,dispatchBatch,expandPendingCampaigns} from './dispatch';
 
 const endingKinds=[...endingReminders.map(reminder=>reminder.kind),...retiredEndingReminderKinds];

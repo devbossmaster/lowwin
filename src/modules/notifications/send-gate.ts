@@ -3,7 +3,7 @@ import {CAMPAIGN_STOPPED,campaignRootKey} from './campaign-control';
 import {recordNotificationTiming} from './diagnostics';
 import type {ClaimedNotification} from './leases';
 import {notificationDatabasePathReady,notificationSendCapacityReady} from './notification-db-path';
-import {endingReminder,notificationRetired,upcomingPublicationKind,upcomingReminder} from './policy';
+import {endingReminder,isAutomaticAuctionPromotionKind,notificationRetired,upcomingPublicationKind,upcomingReminder} from './policy';
 import type {TelegramSendGrant,TelegramSendReservation} from './telegram-rate';
 
 export type RecipientGate={telegramId:string;chatId:string;userId?:string;excludeStaff?:boolean};
@@ -24,15 +24,16 @@ function assertWorkerSending(row:ClaimedNotification,shouldContinue:()=>boolean)
 }
 
 function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:RecipientGate){
- const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string;scheduledStartAt?:string};
+ const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string;scheduledStartAt?:string;automaticPromotion?:boolean;autoPlanVersion?:number};
  const reminder=endingReminder(row.kind);
  const bidId=p.bidId??/^bid:([0-9a-f-]{36}):accepted$/i.exec(row.key)?.[1];
+ const automaticPromotion=p.automaticPromotion===true||isAutomaticAuctionPromotionKind(row.kind);
  const botId=process.env.TELEGRAM_BOT_TOKEN?.split(':')[0]??'';
  const chapaMode=process.env.CHAPA_MODE??'test',rootKey=campaignRootKey(row);
  const command={
   outboxId:row.id,leaseToken:row.leaseToken,kind:row.kind,logicalKey,rootKey,recipient,
   payloadUserId:p.recipientUserId,auctionId:p.auctionId,bidId,batchId:p.batchId,checkoutId:p.checkoutId,
-  intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,botId,chapaMode,
+  intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,botId,chapaMode,automaticPromotion,scheduledPromotion:p.automaticPromotion===true,autoPlanVersion:p.autoPlanVersion??0,
   scheduledStartAt:p.scheduledStartAt,upcomingLeadMs:upcomingReminder.leadMs,upcomingGraceMs:upcomingReminder.deliveryGraceMs,
   reminderMinMs:reminder?.minMs,reminderMaxMs:reminder?.maxMs,
  };
@@ -129,6 +130,10 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
       WHERE s.id=${p.settlementId??null} AND s."auctionId"=${p.auctionId??null} AND s.outcome='WINNER' AND s."winnerUserId"=${p.recipientUserId??null} AND b."userId"=s."winnerUserId" AND b."auctionId"=s."auctionId" AND b.amount=s."winningPoints" AND a.status='CLOSED' AND s.cutoff<=stamp.now AND s."completedAt"<=stamp.now AND pub."publishedAt"<=stamp.now
     ) THEN 'RESULT_NOT_PUBLISHED'
     WHEN ${row.kind==='AUCTION_ENDED'} AND NOT EXISTS(SELECT 1 FROM "Auction" a JOIN "AuctionSettlement" s ON s."auctionId"=a.id JOIN "ResultPublication" pub ON pub."settlementId"=s.id WHERE a.id=${p.auctionId??null} AND (${p.settlementId??null}::text IS NULL OR s.id=${p.settlementId??null}) AND a.status IN ('CLOSED','CANCELLED') AND s.cutoff<=stamp.now AND s."completedAt"<=stamp.now AND pub."publishedAt"<=stamp.now) THEN 'RESULT_NOT_PUBLISHED'
+    WHEN ${command.automaticPromotion} AND (
+     EXISTS(SELECT 1 FROM "AuctionBroadcastPlan" plan WHERE plan."auctionId"=${p.auctionId??null} AND (NOT plan.enabled OR ${command.scheduledPromotion} AND plan.version<>${command.autoPlanVersion}))
+     OR (${command.scheduledPromotion} AND ${command.autoPlanVersion}<>0 AND NOT EXISTS(SELECT 1 FROM "AuctionBroadcastPlan" plan WHERE plan."auctionId"=${p.auctionId??null}))
+    ) THEN 'AUTOMATIC_PROMOTION_DISABLED'
     WHEN ${!['AUCTION_ENDED','AUCTION_FEE_REFUNDED'].includes(row.kind)&&(row.kind==='BROADCAST'||row.kind.startsWith('AUCTION_'))&&!!p.auctionId} AND NOT EXISTS(SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" WHERE a.id=${p.auctionId??null} AND a.status IN ('LIVE','SCHEDULED') AND a."endsAt">stamp.now AND product.visible AND a."publishedAt"<=stamp.now AND NOT EXISTS(SELECT 1 FROM "AuctionSettlement" s WHERE s."auctionId"=a.id)) THEN 'AUCTION_RETIRED'
     WHEN ${(row.kind==='BROADCAST'||row.kind==='AUCTION_PUBLISHED')&&!!p.auctionId} AND NOT EXISTS(
      SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" JOIN "Category" pc ON pc.id=product."categoryId" LEFT JOIN "Category" ac ON ac.id=a."categoryId"

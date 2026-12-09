@@ -17,11 +17,12 @@ type Confirmation={campaign:Campaign;action:'resend'|'delete'|'stop';resendId:st
 const image=(c:Campaign)=>c.imagePath||(c.imageId?`/api/media/${c.imageId}`:null);
 const managed=(c:Campaign)=>c.canResend??(c.source!=='automatic');
 const historySource=(value:string|null)=>value==='manual'||value==='automatic'?value:'all';
+const historyLabel=(c:Campaign)=>c.kind==='BROADCAST'&&c.source==='automatic'?'Automatic auction promotion':notificationHistoryLabel(c.kind??'');
 
 function HistoryMessage({campaign:c,canResend,busy,onResend}:{campaign:Campaign;canResend:boolean;busy:boolean;onResend:()=>void}){
  const source=image(c),deletion=c.deletion;
  return <>
-  {c.kind&&<strong className={styles.notificationType}>{notificationHistoryLabel(c.kind)}</strong>}
+  {c.kind&&<strong className={styles.notificationType}>{historyLabel(c)}</strong>}
   {source&&(canResend?<button className={styles.historyImage} aria-label="Resend this broadcast image and message" disabled={busy} onClick={onResend}><img src={source} alt="Original broadcast image" loading="lazy"/></button>
     :<img className={styles.readonlyImage} src={source} alt="Original broadcast image" loading="lazy"/>)}
   {c.text&&<p className="master-message-excerpt">{c.text}</p>}
@@ -45,7 +46,7 @@ function ConfirmBroadcast({value,busy,error,onNo,onYes}:{value:Confirmation;busy
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null,node=dialog.current;node?.showModal();cancel.current?.focus();return()=>{node?.close();if(previous?.isConnected)previous.focus({preventScroll:true})}},[]);
  return <dialog ref={dialog} className={styles.confirmDialog} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={e=>{e.preventDefault();if(!busy)onNo()}}>
   <h2 id={titleId}>{title}</h2><p id={descriptionId}>{action==='resend'?'Yes queues a new campaign with this original image, message and button. Eligible recipients and linked auction availability are checked again.':action==='delete'?(managed(c)?'Yes stops remaining sends and queues deletion of recorded Telegram messages sent within 48 hours.':'Yes queues deletion of the recorded Telegram messages sent within 48 hours.'): 'Yes stops queued messages. Any send already in progress can still finish.'}</p>
-  {c.kind&&<strong>{notificationHistoryLabel(c.kind)}</strong>}{source&&<img src={source} alt="Original broadcast image"/>}
+  {c.kind&&<strong>{historyLabel(c)}</strong>}{source&&<img src={source} alt="Original broadcast image"/>}
   {c.text&&<p className={styles.originalCaption}>{c.text}</p>}
   {managed(c)&&<p className={styles.help}>{c.buttonLabel??'Open Lowwin'} opens {c.miniAppPath??'/'}</p>}
   {action==='resend'&&<p className={styles.help} lang="am">{TELEGRAM_CHANNEL_BUTTON.text}</p>}

@@ -26,6 +26,7 @@ import {clearPublicDataCache} from '../cache/public-data';
 import {measureAdmin} from './timing';
 import {resultPublishSchema,readResultReview} from './result-publication';
 import {auctionBroadcastDraft} from './auction-broadcast';
+import {readAuctionPromotion} from '../notifications/auction-promotion';
 import {centsToEtb,etbToCents} from '@/lib/admin-money';
 
 const key=z.string().uuid(),reason=z.string().trim().min(5).max(500),uid=z.string().min(1).max(128);
@@ -35,6 +36,7 @@ const purchaseCostEtb=z.string().trim().regex(/^\d{1,9}(\.\d{1,2})?$/,'Enter a p
 const deliveryInput={key,auctionId:z.string().uuid(),version:z.number().int().min(0),reason};
 const schemas={
  auctionBroadcast:z.object({key,reason,auctionId:z.string().uuid(),draftHash:z.string().length(64),text:broadcastText.optional(),buttonLabel:broadcastLabel.optional(),imageId:z.string().uuid().nullable().optional(),confirmation:z.literal('SEND')}).strict(),
+ auctionBroadcastSchedule:z.object({key,reason,auctionId:z.string().uuid(),version:z.number().int().min(0),enabled:z.boolean(),intervalMinutes:z.number().int().min(15).max(1440).nullable(),dailyTimes:z.array(z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)).max(12)}).strict().refine(value=>new Set(value.dailyTimes).size===value.dailyTimes.length,'Remove duplicate broadcast times.'),
  broadcast:z.object({key,reason,text:broadcastText,auctionCode:z.string().regex(/^[1-9]\d{0,8}$/).optional(),imageId:z.string().uuid().optional(),buttonLabel:broadcastLabel.optional(),miniAppPath:z.string().max(100).refine(v=>{try{broadcastMiniAppPath(v);return true}catch{return false}},'Choose a supported Mini App page.').optional(),confirmation:z.literal('SEND')}).strict(),
  suspend:z.object({key,userId:uid,suspended:z.boolean(),reason}).strict(),
  deliveryDone:z.object({...deliveryInput,purchaseCostEtb}).strict(),
@@ -53,7 +55,7 @@ const schemas={
  testClean:z.object({key,id:z.string().uuid(),confirmation:z.literal('CLEAN TEST RUN'),reason}).strict(),
 };
 export type OpsAction=keyof typeof schemas;
-const commandPermission:Record<OpsAction,Permission>={auctionBroadcast:'jobs',resultPublish:'audit',deliveryDone:'fulfillment',winnerPurchaseCost:'fulfillment',winnerPhoto:'fulfillment',winnerBanner:'fulfillment',broadcastStop:'jobs',broadcastResend:'jobs',broadcastDelete:'jobs',notificationDelete:'jobs',broadcast:'jobs',suspend:'support',fulfillment:'fulfillment',retry:'jobs',testStart:'settings',testFinish:'settings',testClean:'settings'};
+const commandPermission:Record<OpsAction,Permission>={auctionBroadcast:'jobs',auctionBroadcastSchedule:'jobs',resultPublish:'audit',deliveryDone:'fulfillment',winnerPurchaseCost:'fulfillment',winnerPhoto:'fulfillment',winnerBanner:'fulfillment',broadcastStop:'jobs',broadcastResend:'jobs',broadcastDelete:'jobs',notificationDelete:'jobs',broadcast:'jobs',suspend:'support',fulfillment:'fulfillment',retry:'jobs',testStart:'settings',testFinish:'settings',testClean:'settings'};
 export const sectionPermission:Record<string,Permission>={users:'support',results:'audit',fulfillment:'fulfillment',wallets:'wallets',notifications:'jobs',jobs:'jobs',analytics:'audit',audit:'audit',team:'team',settings:'settings'};
 export const serialize=(v:unknown)=>JSON.parse(JSON.stringify(v,(_,x)=>typeof x==='bigint'?x.toString():x));
 export function pageInput(params:URLSearchParams){return z.object({page:z.coerce.number().int().min(1).max(100000).default(1),q:z.string().trim().max(100).default(''),status:z.string().max(40).default(''),category:z.union([z.literal(''),z.string().uuid()]).default('')}).parse(Object.fromEntries(params))}
@@ -69,7 +71,7 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
  if(action==='suspend'&&actor.role!=='OWNER')throw new AdminError(403,'Only the Owner can change bidding access.');
  const result=await measureAdmin('transaction',()=>client.$transaction(async tx=>{
   // Auction -> wallet (for bidding policy) -> staff. Team lock serializes grants.
-  if(action==='auctionBroadcast'||action==='fulfillment'||action==='deliveryDone'||action==='winnerPurchaseCost'||action==='winnerBanner')await tx.$queryRaw`SELECT id FROM "Auction" WHERE id=${(input as {auctionId:string}).auctionId} FOR UPDATE`;
+  if(action==='auctionBroadcast'||action==='auctionBroadcastSchedule'||action==='fulfillment'||action==='deliveryDone'||action==='winnerPurchaseCost'||action==='winnerBanner')await tx.$queryRaw`SELECT id FROM "Auction" WHERE id=${(input as {auctionId:string}).auctionId} FOR UPDATE`;
   if('userId' in input)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wallet:${input.userId}`},0))`;
   const owner=await requireAdmin(tx,headers,{permission:commandPermission[action],lock:true});
   const operationKey=`${actor.id}:${input.key}`;await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`admin:${operationKey}`},0))`;
@@ -87,6 +89,17 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
     ...(d.imageId===undefined?{imagePath:preview.imagePath}:d.imageId?{imageId:d.imageId}:{}),
    });
    receipt={id:job.id,state:'PENDING'};target=job.id;
+  }else if(action==='auctionBroadcastSchedule'){
+   const d=schemas.auctionBroadcastSchedule.parse(input);if(owner.role!=='OWNER')throw new AdminError(403,'Only the Owner can change automatic auction broadcasts.');
+   const {issue}=await readAuctionPromotion(tx,d.auctionId,owner.now);if(issue)throw new AdminError(422,issue);
+   const current=await tx.auctionBroadcastPlan.findUnique({where:{auctionId:d.auctionId},select:{version:true}});
+   if((current?.version??0)!==d.version)throw new AdminError(409,'Automatic broadcast settings changed. Reload before saving.');
+   const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT date_trunc('minute',clock_timestamp() AT TIME ZONE 'UTC') AS now`;
+   const plan=await tx.auctionBroadcastPlan.upsert({where:{auctionId:d.auctionId},
+    create:{auctionId:d.auctionId,enabled:d.enabled,intervalMinutes:d.intervalMinutes,dailyTimes:[...d.dailyTimes].sort(),enabledAt:d.enabled?now:null,updatedAt:now,version:1},
+    update:{enabled:d.enabled,intervalMinutes:d.intervalMinutes,dailyTimes:[...d.dailyTimes].sort(),enabledAt:d.enabled?now:null,updatedAt:now,version:{increment:1}},
+   });
+   receipt={auctionId:plan.auctionId,enabled:plan.enabled,intervalMinutes:plan.intervalMinutes,dailyTimes:plan.dailyTimes,version:plan.version,enabledAt:plan.enabledAt};target=plan.auctionId;
   }else if(action==='broadcast'){
    const d=schemas.broadcast.parse(input);if(owner.role!=='OWNER')throw new AdminError(403,'Only the Owner can broadcast.');
    let href=broadcastMiniAppPath(d.miniAppPath??'/');

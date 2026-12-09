@@ -3,13 +3,14 @@ import {demoBidAllowed} from '../auctions/bids';
 import {stagingDemoEnabled} from '../auctions/staging-demo';
 import {formatEtb} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
-import {auctionMaintenanceHalted,lockAuctionMaintenance} from '../auctions/maintenance';
+import {auctionMaintenanceHalted,lockAuctionMaintenance,readAuctionMaintenance} from '../auctions/maintenance';
 import {broadcastMiniAppPath,broadcastButtonLabel} from '@/lib/broadcast-link';
 import {resultRecipientIds} from './result-audience';
 import {promotionNow,readAuctionPromotion} from './auction-promotion';
-import {auctionOpeningScanGraceMs,endingReminders,endingReminder,endingReminderCurrent,notificationRetired,upcomingPublicationKind,upcomingReminder,upcomingReminderCurrent} from './policy';
+import {auctionOpeningScanGraceMs,endingReminders,endingReminder,endingReminderCurrent,isAutomaticAuctionPromotionKind,notificationRetired,upcomingPublicationKind,upcomingReminder,upcomingReminderCurrent} from './policy';
 import {auctionPromotionText} from './amharic-copy';
 import {CAMPAIGN_STOPPED,campaignLockKey,campaignRootKey,campaignStopped} from './campaign-control';
+import {dueAuctionBroadcastMinute} from './auction-broadcast-schedule';
 
 type Tx=Prisma.TransactionClient;
 export const telegramKinds=['AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,...endingReminders.map(r=>r.kind),'AUCTION_ENDED','DEPOSIT_CREDITED','BROADCAST'];
@@ -23,17 +24,26 @@ export function auctionNotificationImagePath(presentation:unknown,productPath?:s
 export function auctionNotificationImageId(presentation:unknown,productPath?:string){
  return /^\/api\/media\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(auctionNotificationImagePath(presentation,productPath)??'')?.[1];
 }
-export type CampaignPayload={auctionId?:string;settlementId?:string;recipientUserId?:string;intentId?:string;body?:string;promotionTitle?:string;imageId?:string;imagePath?:string;href?:string;buttonLabel?:string;telegramOnly?:boolean;parentCampaignId?:string;cursor?:string;audienceBefore?:string;rootKey?:string;deliveryKind?:string;scheduledStartAt?:string};
+export type CampaignPayload={auctionId?:string;settlementId?:string;recipientUserId?:string;intentId?:string;body?:string;promotionTitle?:string;imageId?:string;imagePath?:string;href?:string;buttonLabel?:string;telegramOnly?:boolean;parentCampaignId?:string;cursor?:string;audienceBefore?:string;rootKey?:string;deliveryKind?:string;scheduledStartAt?:string;automaticPromotion?:boolean;planVersion?:number;autoPlanVersion?:number};
 export async function queueGlobal(tx:Tx,key:string,kind:string,payload:CampaignPayload){
  const now=await promotionNow(tx);
- const auction=payload.auctionId?await tx.auction.findUnique({where:{id:payload.auctionId},select:{testRunId:true}}):null;
- return tx.outbox.upsert({where:{key},create:{key,kind:'GLOBAL_CAMPAIGN',payload:{...payload,deliveryKind:kind,audienceBefore:now.toISOString(),rootKey:key},testRunId:auction?.testRunId},update:{}});
+ const auction=payload.auctionId?await tx.auction.findUnique({where:{id:payload.auctionId},select:{testRunId:true,broadcastPlan:{select:{version:true}}}}):null;
+ const automatic=payload.automaticPromotion===true||isAutomaticAuctionPromotionKind(kind);
+ const autoPlanVersion=automatic?(payload.planVersion??auction?.broadcastPlan?.version??0):undefined;
+ return tx.outbox.upsert({where:{key},create:{key,kind:'GLOBAL_CAMPAIGN',payload:{...payload,...(autoPlanVersion===undefined?{}:{autoPlanVersion}),deliveryKind:kind,audienceBefore:now.toISOString(),rootKey:key},...(auction?.testRunId?{testRun:{connect:{id:auction.testRunId}}}:{})},update:{}});
 }
 /** Each immutable batch records its cursor in a NEW intent. Recipients are
  * bounded by the event time; retrying a page cannot add duplicate deliveries. */
 export async function expandCampaign(tx:Tx,row:Outbox,campaignLockHeld=false){
  const p=row.payload as CampaignPayload;
  if(notificationRetired(p.deliveryKind??row.kind)){await tx.outbox.update({where:{id:row.id},data:{state:'SKIPPED',lastError:'NOTIFICATION_RETIRED'}});return 0}
+ const deliveryKind=p.deliveryKind??row.kind;
+ if(p.auctionId&&(p.automaticPromotion===true||isAutomaticAuctionPromotionKind(deliveryKind))){
+  const plan=await tx.auctionBroadcastPlan.findUnique({where:{auctionId:p.auctionId},select:{enabled:true,version:true}});
+  if((plan&&!plan.enabled)||(p.automaticPromotion===true&&((plan&&plan.version!==(p.autoPlanVersion??0))||(!plan&&(p.autoPlanVersion??0)!==0)))){
+   await tx.outbox.update({where:{id:row.id},data:{state:'SKIPPED',lastError:'AUTOMATIC_PROMOTION_DISABLED'}});return 0;
+  }
+ }
  let rootKey=p.rootKey??row.key,before=new Date(p.audienceBefore??row.createdAt.toISOString()),resultSettlementId:string|undefined;
  const campaignKey=campaignRootKey(row);
  if(campaignKey){
@@ -73,20 +83,22 @@ export async function scheduleGlobalAlerts(client:PrismaClient){
     SELECT date_trunc('milliseconds',clock_timestamp() AT TIME ZONE 'UTC') AS now
     WHERE NOT ${auctionMaintenanceHalted}
    ), available AS NOT MATERIALIZED (
-    SELECT a.id,a."startsAt",a."endsAt",a."publishedAt",a."controlVersion",a.slug,a."publicCode",a."categoryId",a."isDemo",p."categoryId" AS "productCategoryId",stamp.now
+    SELECT a.id,a."startsAt",a."endsAt",a."publishedAt",a."controlVersion",a.slug,a."publicCode",a."categoryId",a."isDemo",p."categoryId" AS "productCategoryId",COALESCE(plan.version,0) AS "autoPlanVersion",stamp.now
     FROM stamp JOIN "Auction" a ON a."publishedAt"<=stamp.now
     JOIN "Product" p ON p.id=a."productId" AND p.visible
+    LEFT JOIN "AuctionBroadcastPlan" plan ON plan."auctionId"=a.id
     WHERE a.status IN ('LIVE','SCHEDULED') AND a."testRunId" IS NULL
+     AND COALESCE(plan.enabled,true)
      AND (NOT a."isDemo" OR (a."isSettlementFixture" AND ${demoBidAllowed()||stagingDemoEnabled()}))
      AND NOT EXISTS(SELECT 1 FROM "AuctionSettlement" s WHERE s."auctionId"=a.id)
      AND NOT EXISTS(SELECT 1 FROM "PublicAuctionResult" r WHERE r."auctionId"=a.id)
    ), due AS (
-    SELECT a.id,a.now,r.kind,'global:'||r.prefix||':'||a.id||':v'||a."controlVersion" AS key,NULL::timestamp AS "scheduledStartAt"
+    SELECT a.id,a.now,a."autoPlanVersion",r.kind,'global:'||r.prefix||':'||a.id||':v'||a."controlVersion" AS key,NULL::timestamp AS "scheduledStartAt"
     FROM available a JOIN (VALUES ${endingWindows}) r(kind,prefix,minimum,maximum)
       ON a."endsAt">a.now+r.minimum*INTERVAL '1 millisecond' AND a."endsAt"<=a.now+r.maximum*INTERVAL '1 millisecond'
     WHERE a."startsAt"<=a.now
     UNION ALL
-    SELECT a.id,a.now,'AUCTION_PUBLISHED','global:published:'||a.id,NULL::timestamp
+    SELECT a.id,a.now,a."autoPlanVersion",'AUCTION_PUBLISHED','global:published:'||a.id,NULL::timestamp
     FROM available a JOIN "Category" pc ON pc.id=a."productCategoryId" AND pc.visible
     LEFT JOIN "Category" ac ON ac.id=a."categoryId"
     WHERE a."publishedAt"<a."startsAt" AND a."startsAt"<=a.now
@@ -94,7 +106,7 @@ export async function scheduleGlobalAlerts(client:PrismaClient){
       AND a."endsAt">a.now AND a.slug IS NOT NULL AND a."publicCode">0
       AND COALESCE(ac.visible,true)
     UNION ALL
-    SELECT a.id,a.now,${upcomingReminder.kind}::text,${upcomingReminder.keyPrefix}||a.id,a."startsAt"
+    SELECT a.id,a.now,a."autoPlanVersion",${upcomingReminder.kind}::text,${upcomingReminder.keyPrefix}||a.id,a."startsAt"
     FROM available a JOIN "Category" pc ON pc.id=a."productCategoryId" AND pc.visible
     LEFT JOIN "Category" ac ON ac.id=a."categoryId"
     WHERE NOT a."isDemo" AND a."endsAt">a."startsAt" AND a.slug IS NOT NULL AND a."publicCode">0
@@ -109,7 +121,7 @@ export async function scheduleGlobalAlerts(client:PrismaClient){
    )
    INSERT INTO "Outbox" (id,key,kind,payload,"createdAt","nextAttemptAt")
    SELECT gen_random_uuid()::text,due.key,'GLOBAL_CAMPAIGN',jsonb_strip_nulls(jsonb_build_object(
-    'auctionId',due.id,'deliveryKind',due.kind,'rootKey',due.key,
+    'auctionId',due.id,'deliveryKind',due.kind,'rootKey',due.key,'autoPlanVersion',due."autoPlanVersion",
     'audienceBefore',to_char(due.now,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
     'scheduledStartAt',to_char(due."scheduledStartAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
    )),due.now,due.now
@@ -118,6 +130,60 @@ export async function scheduleGlobalAlerts(client:PrismaClient){
   `;
  },{maxWait:5000,timeout:30000});
 }
+
+function promotionTitle(value:unknown){
+ if(typeof value!=='string')return '';
+ const title=value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
+ return /\p{Script=Ethiopic}/u.test(title)?title:'';
+}
+
+/** Queue a due per-auction promotion as a durable Telegram campaign root. */
+export async function scheduleAutomaticAuctionBroadcasts(client:PrismaClient){
+ return client.$transaction(async tx=>{
+  await lockAuctionMaintenance(tx);
+  if((await readAuctionMaintenance(tx)).halted)return 0;
+  const now=await promotionNow(tx);
+  const where:Prisma.AuctionBroadcastPlanWhereInput={
+   enabled:true,enabledAt:{not:null},
+   OR:[{intervalMinutes:{not:null}},{dailyTimes:{isEmpty:false}}],
+   auction:{is:{status:{in:['LIVE','SCHEDULED']},publishedAt:{not:null},endsAt:{gt:now},isDemo:false,testRunId:null,settlement:{is:null},result:{is:null}}},
+  };
+  let queued=0,cursor:string|undefined;
+  for(;;){
+   const plans=await tx.auctionBroadcastPlan.findMany({
+    where:cursor?{...where,auctionId:{gt:cursor}}:where,
+    select:{auctionId:true,enabled:true,intervalMinutes:true,dailyTimes:true,version:true,enabledAt:true},
+    orderBy:{auctionId:'asc'},take:250,
+   });
+   if(!plans.length)break;
+   cursor=plans.at(-1)!.auctionId;
+   for(const plan of plans){
+    const scheduledAt=dueAuctionBroadcastMinute(plan,now);
+    if(!scheduledAt)continue;
+    const {auction,issue,now:at}=await readAuctionPromotion(tx,plan.auctionId,now);
+    if(issue||!auction?.startsAt||!auction.endsAt)continue;
+    const presentation=auction.presentation as {titleAm?:unknown}|null;
+    const title=promotionTitle(presentation?.titleAm)||promotionTitle(auction.product?.titleAm)||'LowWin';
+    const imagePath=auctionNotificationImagePath(auction.presentation,auction.product?.images[0]?.path);
+    const upcoming=auction.startsAt>at;
+    const target=upcoming?auction.startsAt:auction.endsAt;
+    const href=`/auctions/${auction.slug}`;
+    const buttonLabel='View auction';
+    const body=auctionPromotionText(title,target,at,upcoming?'starts':'ends');
+    const key=`auto-auction-broadcast:${plan.auctionId}:v${plan.version}:${scheduledAt.toISOString()}`;
+    if(await tx.outbox.findUnique({where:{key},select:{id:true}}))continue;
+    await queueGlobal(tx,key,'BROADCAST',{
+     auctionId:plan.auctionId,body,promotionTitle:title,...(imagePath?{imagePath}:{}),href,buttonLabel,telegramOnly:true,
+     automaticPromotion:true,planVersion:plan.version,
+    });
+    queued++;
+   }
+   if(plans.length<250)break;
+  }
+  return queued;
+ },{maxWait:5000,timeout:30000});
+}
+
 export async function campaignContent(tx:Tx,row:Pick<Outbox,'kind'|'payload'>){
  const p=row.payload as CampaignPayload;if(!p.recipientUserId||!telegramKinds.includes(row.kind))return null;
  const base={userId:p.recipientUserId,kind:row.kind,imageId:undefined as string|undefined,imagePath:undefined as string|undefined,fallbackImagePath:undefined as string|undefined};

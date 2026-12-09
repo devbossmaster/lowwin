@@ -367,6 +367,7 @@ model Auction {
   fulfillmentRegion   String?
   fulfillmentRegionAm String?
   terms               AuctionTerms?
+  broadcastPlan       AuctionBroadcastPlan?
   result              PublicAuctionResult?
   settlement          AuctionSettlement?
   winnerPresentation  WinnerPresentation?
@@ -414,6 +415,21 @@ model AuctionTerms {
   allowPaidShortening  Boolean   @default(false)
   shortenNoticeMinutes Int       @default(1440)
   createdAt            DateTime  @default(now())
+}
+
+// Staff-controlled Telegram promotion schedule. Missing rows preserve the
+// existing automatic start and closing notices; custom cadence is opt-in.
+model AuctionBroadcastPlan {
+  auctionId       String   @id
+  auction         Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(true)
+  intervalMinutes Int?
+  dailyTimes      String[] @default([])
+  version         Int      @default(1)
+  enabledAt       DateTime? @db.Timestamp(6)
+  updatedAt       DateTime @default(dbgenerated("(clock_timestamp() AT TIME ZONE 'UTC')")) @db.Timestamp(6)
+
+  @@index([enabled, updatedAt])
 }
 
 // Immutable fee schedule. Existing bids retain the revision and exact fee that

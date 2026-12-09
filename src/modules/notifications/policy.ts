@@ -21,6 +21,14 @@ export const endingReminders=[
  {kind:'AUCTION_ENDING_30_MINUTES',key:'ending-30-minutes',minMs:0,maxMs:30*minute,thresholdAm:'30 ደቂቃዎች'},
 ] as const;
 
+export const automaticAuctionPromotionKinds=[
+ 'AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,
+ ...endingReminders.map(reminder=>reminder.kind),
+] as const;
+export function isAutomaticAuctionPromotionKind(kind:string){
+ return (automaticAuctionPromotionKinds as readonly string[]).includes(kind);
+}
+
 const activeAutomaticNotificationKinds=[
  'DEPOSIT_CREDITED',
  ...endingReminders.map(reminder=>reminder.kind),

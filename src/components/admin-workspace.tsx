@@ -1,7 +1,7 @@
 'use client';
 import {adminRequest,useAdminQuery} from './admin-query';
 import {isSubmissionFeeOnly} from '@/modules/auctions/rules';
-import {AdminAuctionSummary} from './admin-results';
+import {AdminAuctionSummary,AdminNextUniqueBids} from './admin-results';
 import {AdminAuctionDraft,AdminAuctionHomeOrderField,readAuctionHomeOrder} from './admin-auction-draft';
 import {AdminAuctionProductReplacement,type AuctionProductReplacement} from './admin-auction-product-replacement';
 import type {AdminAuctionProduct} from './admin-auction-product-picker';
@@ -75,9 +75,10 @@ export function AdminWorkspace({path}:{path:string[]}){
   const canAdvanceStart=['SCHEDULED','LIVE'].includes(item.status)&&item.displayStatus==='UPCOMING'&&!!item.startsAt&&!!item.endsAt&&!item.result&&item.acceptedBids===0;
   const canDeleteUpcoming=canAdvanceStart&&access.permissions.includes('cancel');
   const canReplaceProduct=!!item.product&&['LIVE','UPCOMING'].includes(item.displayStatus)&&!item.result&&!item.settlement;
-  const manageTab=(selectedManageTab==='startTime'&&!canAdvanceStart)||(selectedManageTab==='replaceProduct'&&!canReplaceProduct)?'deadline':selectedManageTab;
+  const canConfigureBroadcast=access.role==='OWNER'&&['LIVE','UPCOMING'].includes(item.displayStatus)&&!item.isDemo&&!item.settlement;
+  const manageTab=(selectedManageTab==='startTime'&&!canAdvanceStart)||(selectedManageTab==='replaceProduct'&&!canReplaceProduct)||(selectedManageTab==='broadcastSchedule'&&!canConfigureBroadcast)?'deadline':selectedManageTab;
   const replacementLabel=phrase('Change product','ምርት ቀይር');
-  const managementTools=[...(showFeeTab?[['fee','Submission fee']]:[]),...(canAdvanceStart?[['startTime','Start time']]:[]),['deadline','Deadline'],['presentation','Photos & description'],...(canReplaceProduct?[['replaceProduct',replacementLabel]]:[]),['homeOrder','Home order']];
+  const managementTools=[...(showFeeTab?[['fee','Submission fee']]:[]),...(canAdvanceStart?[['startTime','Start time']]:[]),['deadline','Deadline'],['presentation','Photos & description'],...(canReplaceProduct?[['replaceProduct',replacementLabel]]:[]),['homeOrder','Home order'],...(canConfigureBroadcast?[['broadcastSchedule','Automatic broadcasts']]:[])];
   const homeOrderEditable=['LIVE','UPCOMING'].includes(item.displayStatus);
   function replaceProduct(selection:AuctionProductReplacement){
     if(!auctionId||!canReplaceProduct||presentationDirty||uploading)return;
@@ -108,7 +109,7 @@ export function AdminWorkspace({path}:{path:string[]}){
     {data&&['products','auctions'].includes(section)&&!path[1]&&<><form className="admin-queue-filter" onSubmit={e=>{e.preventDefault();setQ(String(new FormData(e.currentTarget).get('q')));setPage(1)}}><label>Search<input name="q" defaultValue={q}/></label><label>Status<select value={filter} onChange={e=>{setFilter(e.target.value);setPage(1)}}><option value="">All</option>{(section==='auctions'?['DRAFT','SCHEDULED','PENDING','CLOSED','CANCELLED']:['VISIBLE','HIDDEN']).map(s=><option key={s}>{s}</option>)}</select></label><button>Search</button></form><p>{item.total} records</p><nav className="admin-pagination"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page}</span><button disabled={page>=item.totalPages} onClick={()=>setPage(p=>p+1)}>Next page</button></nav></>}
     {data&&section==='auctions'&&!path[1]&&<DataTable rows={list} columns={[["Auction",r=><Link href={`/admin/auctions/${r.id}`}>{r.code}<small>{r.product?.title??'Untitled draft'}{r.isDemo?' · DEMO':''}</small></Link>],['Status',r=>r.publishedAt&&!r.settlement&&r.status!=='CANCELLED'&&new Date(r.endsAt)<new Date()?'Closing / result pending':r.status],['Start',r=>date(r.startsAt)],['End',r=>date(r.endsAt)]]}/>}
     {data&&section==='auctions'&&(path[1]==='new'||auctionId)&&<>
-      {item.publishedAt?<><nav className="admin-local-tabs" aria-label="Auction workspace">{['details',...(!item.settlement||item.status==='CANCELLED'?['manage']:[]),'history'].map(tab=><button key={tab} aria-current={auctionTab===tab?'page':undefined} onClick={()=>setAuctionTab(tab)}>{tab==='details'?(item.settlement?'Result':'Details'):tab==='manage'?'Manage':'History'}</button>)}</nav>{auctionTab==='details'&&<AdminAuctionSummary item={item}/>}
+      {item.publishedAt?<><nav className="admin-local-tabs" aria-label="Auction workspace">{['details',...(!item.settlement||item.status==='CANCELLED'?['manage']:[]),'history'].map(tab=><button key={tab} aria-current={auctionTab===tab?'page':undefined} onClick={()=>setAuctionTab(tab)}>{tab==='details'?(item.settlement?'Result':'Details'):tab==='manage'?'Manage':'History'}</button>)}</nav>{auctionTab==='details'&&<><AdminAuctionSummary item={item}/><AdminNextUniqueBids item={item}/></>}
       {auctionTab==='manage'&&!item.settlement&&access.role==='OWNER'&&<section id="auction-manage" className="admin-panel"><h2>Manage auction</h2><p>Changes require your current staff permissions and the latest control version. Previous bid receipts remain unchanged.</p><nav className="admin-local-tabs" aria-label="Management tools">{managementTools.map(([tab,label])=><button key={tab} aria-current={manageTab===tab?'page':undefined} onClick={()=>setManageTab(tab)}>{label}</button>)}</nav>
       {manageTab==='replaceProduct'&&canReplaceProduct&&(
         presentationDirty?<p role="status" className="admin-group-note">{phrase('Save your public corrections before replacing the product.','ምርቱን ከመቀየርዎ በፊት ያስተካከሉትን የጨረታ መረጃ ያስቀምጡ።')}</p>:
@@ -149,6 +150,32 @@ export function AdminWorkspace({path}:{path:string[]}){
           <button type="submit" disabled={busy||!homeOrderEditable} aria-busy={pendingAction==='homeOrder'}>{pendingAction==='homeOrder'?'Saving…':'Save Home order'}</button>
         </form>
       </div>
+      {canConfigureBroadcast&&<div className="auction-manage-form" hidden={manageTab!=='broadcastSchedule'}>
+        <form key={`broadcast-plan:${item.broadcastPlan?.version??0}`} className="admin-form admin-auto-broadcast-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{
+          event.preventDefault();
+          const fields=new FormData(event.currentTarget),rawInterval=String(fields.get('intervalMinutes')??'').trim();
+          const intervalMinutes=rawInterval?Number(rawInterval):null;
+          const dailyTimes=String(fields.get('dailyTimes')??'').split(',').map(value=>value.trim()).filter(Boolean);
+          run('auctionBroadcastSchedule',async()=>{
+            if(rawInterval&&!Number.isInteger(intervalMinutes))throw Error('Enter the repeat interval as a whole number of minutes.');
+            await save('auctionBroadcastSchedule',{
+              auctionId,version:item.broadcastPlan?.version??0,enabled:fields.get('enabled')==='on',intervalMinutes,dailyTimes,reason:fields.get('reason'),
+            },'Automatic broadcast settings saved.');
+            void primary.reload();
+          });
+        }}>
+          <h3>Automatic auction broadcasts</h3>
+          <p id="auto-broadcast-help">Enable or pause automatic promotional messages for this auction. The regular start and closing notices follow this switch; result announcements are unchanged. Repeat intervals and daily times add more promotions.</p>
+          <label className="admin-auto-broadcast-toggle"><input type="checkbox" name="enabled" defaultChecked={item.broadcastPlan?.enabled??true}/><span>Send automatic promotional broadcasts</span></label>
+          <div className="admin-auto-broadcast-fields">
+            <label>Repeat every (minutes)<input type="number" name="intervalMinutes" min={15} max={1440} step={1} defaultValue={item.broadcastPlan?.intervalMinutes??''} placeholder="Optional"/></label>
+            <label>Also send at daily times (EAT)<input type="text" name="dailyTimes" defaultValue={(item.broadcastPlan?.dailyTimes??[]).join(', ')} placeholder="09:00, 18:30"/></label>
+          </div>
+          <small>Times use Ethiopia time (UTC+03:00), in 24-hour format. Repeat intervals can be 15–1,440 minutes. Leave both schedule fields blank to keep only the regular start and closing notices.</small>
+          <label>Reason<textarea name="reason" required minLength={5} maxLength={500}/></label>
+          <button type="submit" disabled={busy} aria-busy={pendingAction==='auctionBroadcastSchedule'}>{pendingAction==='auctionBroadcastSchedule'?'Saving…':'Save broadcast settings'}</button>
+        </form>
+      </div>}
       <div className="auction-manage-form"><form hidden={manageTab!=='fee'} className="admin-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{event.preventDefault();const f=new FormData(event.currentTarget);run('fee',async()=>{await save('fee',{auctionId,version:item.controlVersion,feePoints:f.get('feePoints'),reason:f.get('reason')})})}}><h3>Submission fee</h3>{isSubmissionFeeOnly(item.terms?.ruleVersion)?<label>Fee per accepted bid (ETB)<input name="feePoints" inputMode="decimal" pattern="(0|[1-9][0-9]{0,8})([.][0-9]{1,2})?" defaultValue={item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints} required/></label>:<><p>This auction uses its original bid-hold rules. Only removal of its extra fee is supported.</p><input type="hidden" name="feePoints" value="0"/></>}<label>Reason<textarea name="reason" required maxLength={1000}/></label><button disabled={busy} aria-busy={pendingAction==='fee'}>{pendingAction==='fee'?'Updating fee…':'Apply to future bids'}</button></form><form hidden={manageTab!=='deadline'} className="admin-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{
         event.preventDefault();
         const fields=new FormData(event.currentTarget);
