@@ -125,8 +125,8 @@ async function dispatchClaim(client:PrismaClient,bot:BotApi,row:ClaimedNotificat
   if(link.protocol!=='https:'){await skip();return}
   const name=safeResultIdentity(user).displayName??'ተጫዋች',paymentReceipt=row.kind===chapaReceiptKind||row.kind==='AUCTION_FEE_REFUNDED';
   const body=content.body.includes('{name}')?content.body.replaceAll('{name}',name):`${name},\n${content.body}`;
-  const broadcastBody=content.body.replace(/^\s*Hi\s+\{name\}\s*[,!:]?\s*/i,'').replaceAll('{name}',name).trimStart();
-  const text=paymentReceipt?content.body:row.kind==='BROADCAST'?`Hi ${name},\n\n${broadcastBody}`:'telegramCaption' in content&&typeof content.telegramCaption==='string'?content.telegramCaption.replaceAll('{name}',name):telegramCampaignText(row.kind,content.title,body);
+  const broadcastBody=content.body.replace(/^\s*(?:Hi\s+\{name\}\s*[,!:]?|ሰላም\s+\{name\}\s*[,!:፣]?)\s*/i,'').replaceAll('{name}',name).trimStart();
+  const text=paymentReceipt?content.body:row.kind==='BROADCAST'?`ሰላም ${name}፣\n\n${broadcastBody}`:'telegramCaption' in content&&typeof content.telegramCaption==='string'?content.telegramCaption.replaceAll('{name}',name):telegramCampaignText(row.kind,content.title,body);
   const button='buttonLabel' in content?String(content.buttonLabel):row.kind==='DEPOSIT_CREDITED'?'ዋሌቴን ልይ':row.kind==='BID_ACCEPTED'?'ጨረታዎቼን ልይ':row.kind==='WINNER_CONGRATULATIONS'?'ሽልማቴን ልይ':row.kind==='AUCTION_ENDED'?'ውጤቱን ልይ':'ጨረታውን ልይ';
   const options={reply_markup:withTelegramChannelButton([[merchantAlert?{text:button,url:link.href}:{text:button,web_app:{url:link.href}}]])};
   const auctionImage=(row.kind.startsWith('AUCTION_')||row.kind==='BROADCAST'||row.kind==='BID_ACCEPTED'||row.kind==='WINNER_CONGRATULATIONS')&&'imagePath' in content&&typeof content.imagePath==='string'?content.imagePath:null;
