@@ -74,7 +74,7 @@
   font-weight:700;
   box-shadow:none;
 }
-.clock [data-countdown-group] [data-countdown-tile] :global(span){color:#fff}
+.clock [data-countdown-group] [data-countdown-tile] :global(span){color:#fff!important;-webkit-text-fill-color:#fff;text-shadow:none}
 .clock [data-countdown-group][data-countdown-final-hour] [data-countdown-tile]{--flap-face-top:#3b82f6;--flap-face-bottom:#2563eb;border:0;color:#fff}
 .clock [data-countdown-group][data-countdown-large-values] [data-countdown-tile]{font-size:min(1.375rem,calc(7rem / var(--flap-digits,2)))}
 .schedule{color:var(--brand-muted);font-size:.6875rem;font-weight:550;line-height:1.5;font-variant-numeric:tabular-nums;text-align:end}
