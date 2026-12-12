@@ -7,6 +7,8 @@ import {AdminAuctionProductPicker,type AdminAuctionProduct} from './admin-auctio
 import {AdminAuctionDateTimeField,AdminAuctionSchedulePreview,parseAuctionScheduleTime} from './admin-auction-schedule-preview';
 import {eat} from './admin-ui';
 import {ADDIS_ABABA_TIME_LABEL,formatAddisDateTimeLocal} from '@/lib/addis-time';
+import {V5_MAX_BID_NUMBER,V5_MAX_DISTINCT_BIDS} from '@/modules/auctions/rules';
+import {formatBidFee} from '@/lib/money';
 
 type Row=Record<string,any>;
 type Props={item:Row;products:AdminAuctionProduct[];auctionId:string|null;busy:boolean;owner:boolean;dirty:boolean;preflight:Row|null;onChange:()=>void;onFind:(query:string)=>Promise<void>;onSave:(body:Row)=>void;onReview:()=>void;onPublish:()=>void};
@@ -63,7 +65,7 @@ export function AdminAuctionDraft({item,products,auctionId,busy,owner,dirty,pref
      <div className={startOnPublish?undefined:'admin-two'}>{!startOnPublish&&<AdminAuctionDateTimeField label="Starts" name="startsAt" value={start} onChange={setStart}/>}<AdminAuctionDateTimeField label="Ends" name="endsAt" value={end} after={previewStart} onChange={setEnd}/></div>
      <div className="auction-duration" role="group" aria-label="Auction duration"><span>Run for</span>{[7,14,21].map(days=><button type="button" className="secondary" key={days} disabled={!startTime} aria-pressed={duration===days} onClick={()=>preset(days)}>{days} days</button>)}</div>
      {step===1&&<AdminAuctionSchedulePreview start={previewStart} end={end}/>}
-     <label>Submission fee (ETB)<input name="entryFeePoints" inputMode="decimal" pattern="(0|[1-9][0-9]{0,8})([.][0-9]{1,2})?" value={fee} onChange={event=>setFee(event.target.value)} placeholder="Set the fee for this auction" required/><small>Charged per accepted bid. On cancellation, actual paid cash fees return to wallet cash; bonus returns as bonus, never cash.</small></label><div className="auction-fixed-rules"><Check size={18}/><p><strong>Numbers from 1.00 · 0.01 steps</strong><span>No maximum. Players pay only the submission fee.</span></p></div>
+     <label>Submission fee (ETB)<input name="entryFeePoints" inputMode="decimal" pattern="(0|[1-9][0-9]{0,8})([.][0-9]{1,2})?" value={fee} onChange={event=>setFee(event.target.value)} placeholder="Set the fee for this auction" required/><small>Charged per accepted bid. On cancellation, actual paid cash fees return to wallet cash; bonus returns as bonus, never cash.</small></label><div className="auction-fixed-rules"><Check size={18}/><p><strong>Numbers from 1.00 to {V5_MAX_BID_NUMBER} · 0.01 steps</strong><span>Players pay only the submission fee.</span></p></div>
      <details className="auction-deadline-options"><summary>Deadline change settings</summary><p>These limits apply after publication.</p><div className="admin-two"><label>Maximum extension (minutes)<input type="number" name="maxExtensionMinutes" min="0" max="43200" step="1" defaultValue={body.maxExtensionMinutes??10080} required/><small>10,080 minutes = 7 days</small></label><label>Shortening notice (minutes)<input type="number" name="shortenNoticeMinutes" min="5" max="10080" step="1" defaultValue={body.shortenNoticeMinutes??1440} required/><small>1,440 minutes = 24 hours</small></label></div><label className="admin-check"><input name="allowPaidShortening" type="checkbox" defaultChecked={body.allowPaidShortening??false}/>Allow shortening after bids with this notice</label></details>
     </fieldset>
     <fieldset data-step="2" hidden={step!==2} disabled={busy}>
@@ -82,8 +84,8 @@ export function AdminAuctionDraft({item,products,auctionId,busy,owner,dirty,pref
    <p className="auction-draft-status">{dirty?'Unsaved changes':auctionId?'Saved draft':'Not published'}</p>
    <div id={summaryId} className={`auction-summary-content ${summaryExpanded?'is-expanded':''}`}>
     <AdminPhoto src={product?.images?.[0]?.path} alt={product?.title??'Product preview'}/><h3>{product?.title??'Your product appears here'}</h3>{product?.isDemo&&<span className="admin-tag">DEMO</span>}
-    <dl><div><dt>Starts</dt><dd>{startOnPublish?'When published':dateLabel(startTime)}</dd></div><div><dt>Ends</dt><dd>{dateLabel(endTime)}</dd></div>{duration>0&&<div><dt>Duration</dt><dd>{Number(duration.toFixed(2))} days</dd></div>}<div><dt>Minimum bid</dt><dd>1.00</dd></div><div><dt>Submission fee</dt><dd>{fee?`${fee} ETB`:'Set a fee'}</dd></div></dl>
-    <p className="auction-draft-rule">lowest-unique-v5: lowest unique number wins. No unique number or fewer than 2 eligible players cancels the auction and returns actual paid fees. Up to 100 numbers per player.</p>
+    <dl><div><dt>Starts</dt><dd>{startOnPublish?'When published':dateLabel(startTime)}</dd></div><div><dt>Ends</dt><dd>{dateLabel(endTime)}</dd></div>{duration>0&&<div><dt>Duration</dt><dd>{Number(duration.toFixed(2))} days</dd></div>}<div><dt>Bid range</dt><dd>1.00–{V5_MAX_BID_NUMBER}</dd></div><div><dt>Submission fee</dt><dd>{/^(0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(fee)?formatBidFee(fee):'Set a fee'}</dd></div></dl>
+    <p className="auction-draft-rule">lowest-unique-v5: lowest unique number wins. No unique number or fewer than 2 eligible players cancels the auction and returns actual paid fees. Up to {V5_MAX_DISTINCT_BIDS} numbers per player.</p>
    </div>
   </aside>
  </div>;

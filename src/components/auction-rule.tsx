@@ -1,13 +1,13 @@
 import {MiniPhrase} from './mini-locale';
-import {RULE_V2,RULE_V3,V3_AMOUNT_TERMS,resultExplanation,isSubmissionFeeOnly} from '@/modules/auctions/rules';
+import {RULE_V2,RULE_V3,V3_AMOUNT_TERMS,V5_MAX_BID_NUMBER,V5_MAX_DISTINCT_BIDS,resultExplanation,isSubmissionFeeOnly} from '@/modules/auctions/rules';
 
 /** Version-aware disclosure: never apply future rules to a legacy auction. */
-export function AuctionRule({ruleVersion,feePoints='0'}:{ruleVersion:string;feePoints?:string}){
+export function AuctionRule({ruleVersion,feePoints='0',maxDistinctBids=V5_MAX_DISTINCT_BIDS,maxPoints=V5_MAX_BID_NUMBER}:{ruleVersion:string;feePoints?:string;maxDistinctBids?:number;maxPoints?:string|null}){
  const hasFee=Number(feePoints)>0;
  if(ruleVersion==='lowest-unique-v5')return <div className="auction-rule" data-rule-version={ruleVersion}>
-  <p><MiniPhrase en="Choose a number from 1.00 in 0.01 steps. Your number is not money: pay only the displayed fee per accepted bid. The lowest unique eligible number wins; no repeated number can win." am="ከ1.00 ጀምሮ በ0.01 ልዩነት ቁጥር ይምረጡ። ቁጥርዎ ገንዘብ አይደለም፤ ለተቀበለ ጨረታ የታየውን ክፍያ ብቻ ይክፈሉ። ዝቅተኛው ብቸኛ ብቁ ቁጥር ያሸንፋል፤ የተደገመ ቁጥር አያሸንፍም።"/></p>
+  <p><MiniPhrase en={`Choose a number from 1.00${maxPoints?` to ${maxPoints}`:''} in 0.01 steps. Your number is not money: pay only the displayed fee per accepted bid. The lowest unique eligible number wins; no repeated number can win.`} am={`ከ1.00 ${maxPoints?`እስከ ${maxPoints}`:'ጀምሮ'} በ0.01 ልዩነት ቁጥር ይምረጡ። ቁጥርዎ ገንዘብ አይደለም፤ ለተቀበለ ጨረታ የታየውን ክፍያ ብቻ ይክፈሉ። ዝቅተኛው ብቸኛ ብቁ ቁጥር ያሸንፋል፤ የተደገመ ቁጥር አያሸንፍም።`}/></p>
   <p><MiniPhrase en="At least two eligible participants are required. With fewer than two, or no unique number, the auction is cancelled. Actual paid submission fees return automatically to your wallet. Paid cash returns as cash; promotional credit returns as promotional credit with its original expiry." am="ቢያንስ ሁለት ብቁ ተሳታፊዎች ያስፈልጋሉ። ከሁለት በታች ከሆኑ ወይም ብቸኛ ቁጥር ከሌለ ጨረታው ይሰረዛል። በእውነት የተከፈሉ የማቅረቢያ ክፍያዎች በራስ ሰር ወደ ዋሌትዎ ይመለሳሉ። ጥሬ ገንዘብ እንደ ጥሬ ገንዘብ፣ ጉርሻ በቀድሞው የማብቂያ ጊዜ እንደ ጉርሻ ይመለሳል።"/></p>
-  <p><MiniPhrase en="Up to 100 different numbers per player. Consecutive numbers are allowed; do not repeat your own number. Rejected submissions are not charged." am="ለአንድ ተሳታፊ እስከ 100 የተለያዩ ቁጥሮች። ተከታታይ ቁጥሮች ይፈቀዳሉ፤ የራስዎን ቁጥር አይድገሙ። ውድቅ የሆኑ ጨረታዎች አይከፈሉም።"/></p>
+  <p><MiniPhrase en={`Up to ${maxDistinctBids} different numbers per player. Consecutive numbers are allowed; do not repeat your own number. Rejected submissions are not charged.`} am={`ለአንድ ተሳታፊ እስከ ${maxDistinctBids} የተለያዩ ቁጥሮች። ተከታታይ ቁጥሮች ይፈቀዳሉ፤ የራስዎን ቁጥር አይድገሙ። ውድቅ የሆኑ ጨረታዎች አይከፈሉም።`}/></p>
  </div>;
  if(isSubmissionFeeOnly(ruleVersion))return <div className="auction-rule" data-rule-version={ruleVersion}>
   <p><MiniPhrase en="Your bid is a number, not money. Minimum 1.00, in 0.01 steps, with no configured maximum. Pay only the displayed submission fee per accepted bid; there is no hold or winning-number charge." am="ጨረታዎ ቁጥር ነው፤ ገንዘብ አይደለም። ከ1.00 ጀምሮ በ0.01 ልዩነት ይምረጡ፤ የተወሰነ ከፍተኛ ቁጥር የለም። ለእያንዳንዱ የተቀበለ ጨረታ የታየውን የማቅረቢያ ክፍያ ብቻ ይከፍላሉ፤ ለቁጥሩ ገንዘብ አይያዝም ወይም ሲያሸንፍ አይቀነስም።"/></p>

@@ -6,7 +6,7 @@ import {useMiniLocale,MiniPhrase} from './mini-locale';
 import {PrivateState,usePrivateQuery} from './private-query';
 import {miniNavigationState} from './mini-navigation-state';
 import {useTelegram} from './telegram-provider';
-import {formatAuctionBid,formatEtb} from '@/lib/money';
+import {formatAuctionBid,formatBidFee} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
 import {maskPhoneDisplay} from '@/lib/phone-mask';
 import type {ResultBreakdown} from '@/modules/auctions/result-breakdown';
@@ -52,7 +52,7 @@ export default function ResultBreakdownContent({code}:{code:string}){
  return <>
   {!data&&query.status==='authenticated'&&!query.error?<ResultRowsSkeleton/>:<PrivateState query={query}/>}
   <div data-result-breakdown-ready={!!data&&!busy||undefined}>{data&&<>
-   <dl className={styles.resultFacts}><div><dt><MiniPhrase en="Winning entry fee" am="የአሸናፊው ጨረታ ክፍያ"/></dt><dd>{formatEtb(data.entryFee)}</dd></div><div><dt><MiniPhrase en="Total bids" am="ጠቅላላ ጨረታዎች"/></dt><dd>{data.totalBids}</dd></div><div><dt><MiniPhrase en="Auction" am="ጨረታ"/></dt><dd>#{data.auction.code}</dd></div></dl>
+   <dl className={styles.resultFacts}><div><dt><MiniPhrase en="Winning entry fee" am="የአሸናፊው ጨረታ ክፍያ"/></dt><dd>{formatBidFee(data.entryFee)}</dd></div><div><dt><MiniPhrase en="Total bids" am="ጠቅላላ ጨረታዎች"/></dt><dd>{data.totalBids}</dd></div><div><dt><MiniPhrase en="Auction" am="ጨረታ"/></dt><dd>#{data.auction.code}</dd></div></dl>
 
    <h3 className={styles.subheading}><MiniPhrase en="Number breakdown" am="የቁጥሮች ዝርዝር"/></h3>
    <dl className={styles.breakdownTotals}>

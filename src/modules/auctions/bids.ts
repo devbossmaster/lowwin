@@ -92,7 +92,7 @@ export async function submitBidInTransaction(tx:Prisma.TransactionClient,input:B
 
   const own=await tx.bid.findMany({where:{userId,auctionId:auction.id},orderBy:[{acceptedAt:'asc'},{id:'asc'}],select:{id:true,amount:true,acceptedAt:true}});
   if(own.some(bid=>bid.amount.eq(amount)))fail('OWN_DUPLICATE',409,'You already submitted this bid number for this auction.');
-  if(own.length>=terms.maxDistinctBids)fail('CAP_REACHED',409,'You have reached the 100 distinct-bid limit for this auction.');
+  if(own.length>=terms.maxDistinctBids)fail('CAP_REACHED',409,`You have reached the ${terms.maxDistinctBids} distinct-bid limit for this auction.`);
 
   return recordBidInTransaction(tx,command,auction,own,raw,options);
 }
@@ -209,7 +209,7 @@ export async function submitBid(client:PrismaClient,input:BidInput,raw:Record<st
     const message=error instanceof Error?error.message:'';
     if(message.includes('Referral redemption')||message.includes('Referral coupon'))fail('COUPON_UNAVAILABLE',409,'This earned discount changed or expired. Review the fee and retry.');
     if(message.includes('Auction is not open for bids'))fail('AUCTION_CLOSED',409,'This auction closed before your bid was accepted.');
-    if(message.includes('Distinct bid limit reached'))fail('CAP_REACHED',409,'You have reached the 100 distinct-bid limit for this auction.');
+    if(message.includes('Distinct bid limit reached'))fail('CAP_REACHED',409,'You have reached the distinct-bid limit for this auction.');
     if(message.includes('stale')||message.includes('current fee revision'))fail('RETRYABLE_CONFLICT',409,'Bidding terms changed. Review the current amount and confirm again.');
     if(message.includes('Bid does not match published terms'))fail('INVALID_AMOUNT',422,'The published ETB terms changed or this amount is invalid.');
     if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2034','P2028'].includes(error.code))

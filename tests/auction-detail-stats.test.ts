@@ -38,7 +38,7 @@ describe('public auction total accepted bids',()=>{
  it('shows the published fee, code and bid action without the standalone disclosure',()=>{
   const html=render();
   expect(html).toContain('<h1>Power bank</h1>');expect(html).toContain('data-share-options');
-  expect(html).toContain('Fee per bid');expect(html).toContain('ETB 50.00');expect(html).toContain('Auction code');
+  expect(html).toContain('Fee per bid');expect(html).toContain('ETB 50</dd>');expect(html).toContain('Auction code');
   expect(html).toContain('data-auction-bid');expect(html).toContain('Place a bid');expect(html).not.toContain('Pay ETB 50.00 &amp; bid');
   expect(html).not.toContain('Chosen numbers stay private until the result is published.');
   expect(html).not.toContain('Frozen terms');expect(html).not.toContain('Collect the prize');

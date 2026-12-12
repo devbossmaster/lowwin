@@ -9,7 +9,7 @@ import {PAYMENT_TRANSACTION_OPTIONS} from '../payments/timing';
 import {BidError,recordValidatedSubmissionFeeBidInTransaction,type BidReceipt} from './bids';
 import {parseBidCents} from './consecutive-bids';
 import {auctionMaintenance,lockAuctionMaintenance,readAuctionMaintenance} from './maintenance';
-import {isSubmissionFeeOnly} from './rules';
+import {V5_MAX_DISTINCT_BIDS,isSubmissionFeeOnly} from './rules';
 import {walletBidsEnabled} from '../wallet/policy';
 import {readWalletProjection} from '../wallet/balance';
 import {measureChapa} from '../payments/chapa-timing';
@@ -19,7 +19,7 @@ import {materializeAlert} from '../notifications/service';
 import type {PaymentSessionAuthorizer as Authorize} from '../payments/session';
 
 type Tx=Prisma.TransactionClient;
-const command=z.object({key:z.string().uuid(),auctionSlug:z.string().regex(/^[a-z0-9-]{1,120}$/),numbers:z.array(z.string().regex(/^(0|[1-9]\d{0,15})(?:\.\d{1,2})?$/)).min(1).max(100),feeVersion:z.number().int().min(1),couponId:z.string().uuid().optional()}).strict();
+const command=z.object({key:z.string().uuid(),auctionSlug:z.string().regex(/^[a-z0-9-]{1,120}$/),numbers:z.array(z.string().regex(/^(0|[1-9]\d{0,15})(?:\.\d{1,2})?$/)).min(1).max(V5_MAX_DISTINCT_BIDS),feeVersion:z.number().int().min(1),couponId:z.string().uuid().optional()}).strict();
 const lineSchema=z.object({position:z.number().int().nonnegative(),number:z.string(),grossFee:z.string(),discount:z.string(),netFee:z.string(),couponId:z.string().uuid().optional()}).strict();
 export type BatchLine=z.infer<typeof lineSchema>;
 export function rejectRetiredCoupon(couponId?:string|null){
@@ -31,7 +31,7 @@ export function normalizeBatchNumbers(numbers:string[]){
  return normalized;
 }
 export function batchChildKey(batchId:string,position:number){const h=createHash('sha256').update(`lowwin:batch:${batchId}:${position}`).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`}
-export function batchLines(batch:Pick<BidBatchOrder,'lines'>){return z.array(lineSchema).min(1).max(100).parse(batch.lines)}
+export function batchLines(batch:Pick<BidBatchOrder,'lines'>){return z.array(lineSchema).min(1).max(V5_MAX_DISTINCT_BIDS).parse(batch.lines)}
 export function ownBatch(batch:BidBatchOrder){return {id:batch.id,quoteHash:batch.quoteHash,auctionSlug:batch.auctionSlug,ruleVersion:batch.ruleVersion,feeVersion:batch.feeVersion,lines:batchLines(batch),entryCount:batchLines(batch).length,total:centsToEtb(batch.totalCents),totalCents:String(batch.totalCents),grossTotal:centsToEtb(batch.grossCents),discountTotal:centsToEtb(batch.discountCents),status:batch.status}}
 function publicBatchReceipt(receipts:BidReceipt[]){return receipts.map(({bid,charge})=>({bid,charge}))}
 function walletBatchReceipt(batch:BidBatchOrder,receipt:BidReceipt&{receipts:BidReceipt[]},wallet:Awaited<ReturnType<typeof readWalletProjection>>){
@@ -182,7 +182,7 @@ export async function fulfillBatchInTransaction(tx:Tx,batch:BidBatchOrder,{valid
  const receipt={...receipts.at(-1)!,bid:receipts[0].bid,bids:receipts.map(item=>item.bid),receipts,batchId:batch.id,total:centsToEtb(batch.totalCents),charge:{feePoints:centsToEtb(batch.grossCents),discountPoints:centsToEtb(batch.discountCents),netFeePoints:centsToEtb(batch.totalCents),newlyUnavailable:centsToEtb(batch.totalCents)}};
  await tx.bidBatchOrder.update({where:{id:batch.id},data:{status:'ACCEPTED',receipt:JSON.parse(JSON.stringify(receipt))}});
  // One immutable notification intent for the committed complete purchase,
- // instead of up to 100 messages. Replay returns above without another intent.
+ // instead of a message per bid. Replay returns above without another intent.
  const alert=await tx.outbox.create({data:{key:`bid-batch:${batch.id}:accepted`,kind:'BID_ACCEPTED',payload:{auctionId:batch.auctionId,recipientUserId:batch.userId,batchId:batch.id,bidId:initial.bid.id}}});
  const snapshot=current.auction.presentation as {title?:string;titleAm?:string}|null;
  const copy=bidPurchaseNotificationCopy({productTitle:snapshot?.titleAm||current.auction.product?.titleAm||snapshot?.title||current.auction.product?.title||'',numbers:lines.map(line=>line.number),paidFee:centsToEtb(batch.totalCents),ruleVersion:batch.ruleVersion});

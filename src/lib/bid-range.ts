@@ -1,5 +1,6 @@
 import {normalizeBidDraft,validateBidDraft,type BidDraftError,type BidDraftRules} from './bid-batch-client';
 import {centsToEtb,etbToCents} from './money';
+import {V5_MAX_DISTINCT_BIDS} from '@/modules/auctions/rules';
 
 export type BidRangeError=BidDraftError|'step'|'alignment';
 export type BidRangePreview={complete:boolean;count:number;step:string|null;additions:string[];numbers:string[];error:BidRangeError|null};
@@ -22,10 +23,12 @@ export function previewBidRange(from:string,to:string,step:string,selected:reado
  const start=etbToCents(normalizedFrom),end=etbToCents(normalizedTo),increment=etbToCents(normalizedStep),auctionStep=etbToCents(rules.stepPoints);
  result.step=normalizedStep;
  if(increment<=0n||auctionStep<=0n||increment%auctionStep!==0n)return {...result,error:'step'};
- if(start>end)return {...result,error:'range'};
+ const min=etbToCents(rules.minPoints),max=rules.maxPoints===null?null:etbToCents(rules.maxPoints);
+ if(start>end||start<min||(max!==null&&end>max))return {...result,error:'range'};
  if((end-start)%increment!==0n)return {...result,error:'alignment'};
- const count=(end-start)/increment+1n,remaining=Math.max(0,rules.remainingSubmissions-selected.length);
- if(count>100n||count>BigInt(remaining))return {...result,error:'limit'};
+ const count=(end-start)/increment+1n;
+ const remaining=Math.max(0,Math.min(rules.remainingSubmissions,V5_MAX_DISTINCT_BIDS)-selected.length);
+ if(count>BigInt(remaining))return {...result,error:'limit'};
  result.count=Number(count);
  for(let amount=start;amount<=end;amount+=increment)result.additions.push(centsToEtb(amount));
  const checked=validateBidDraft([...selected,...result.additions],rules);

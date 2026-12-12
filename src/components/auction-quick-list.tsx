@@ -4,7 +4,7 @@ import {Suspense,useCallback,useEffect,useRef,useState,type MouseEvent} from 're
 import {usePathname,useSearchParams} from 'next/navigation';
 import {CalendarDays,ChevronRight,Clock3,Gavel,RefreshCw,Search,Ticket} from 'lucide-react';
 import type {getAuctionSummary,listQuickAuctions} from '@/modules/auctions/catalog';
-import {formatEtb} from '@/lib/money';
+import {formatBidFee} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
 import {auctionSummaryUrl,quickAuctionListUrl} from '@/lib/catalog-query';
 import {AccountSheet} from './account-sheet';
@@ -101,7 +101,7 @@ function PlayerAuctionBrowser({className,showLabel}:{className?:string;showLabel
          {item.isDemo&&<small>DEMO</small>}
         </span>
         <span className={styles.facts}>
-         <span className={styles.fee}>{formatEtb(item.terms.entryFeePoints)}</span>
+         <span className={styles.fee}>{formatBidFee(item.terms.entryFeePoints)}</span>
          {mode==='live'&&<span className={styles.bidCount}><Ticket size={12} aria-hidden="true"/>{item.bidCount.toLocaleString(am?'am-ET':'en-ET')} {text('bids','ጨረታዎች')}</span>}
          <span className={styles.timer}><Clock3 size={12} aria-hidden="true"/><AuctionCountdown target={date} serverNow={now} observedAt={query.updatedAt} label={mode==='upcoming'?'Starts':'Ends'} variant="inline" onElapsed={refreshElapsed}/></span>
         </span>

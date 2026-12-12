@@ -5,7 +5,7 @@ import type {CatalogAuction} from '@/modules/auctions/catalog';
 import {CatalogImage} from './catalog-image';
 import {homeAuctionImageSizes} from '@/lib/media-renditions';
 import {AuctionCountdown} from './auction-countdown';
-import {etbToCents,formatEtb} from '@/lib/money';
+import {etbToCents,formatBidFee} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
 import {isSubmissionFeeOnly} from '@/modules/auctions/rules';
 import {MiniPhrase,useMiniLocale} from './mini-locale';
@@ -29,7 +29,7 @@ export function AuctionCard({auction:initialAuction,serverNow,serverObservedAt,p
  const publishedResult=(auction.status==='closed'||auction.status==='cancelled')&&(activity?.resultReady||initialAuction.result);
  const detail=publishedResult?`/winners/${auction.code}`:`/auctions/${auction.code}`,title=am?(auction.product.titleAm?.trim()||auction.product.title):auction.product.title;
  const statusText={live:am?'ክፍት':'Live',upcoming:am?'የሚመጣ':'Upcoming',closing:am?'ውጤት በመጠባበቅ':'Result pending',closed:am?'ተጠናቋል':'Completed',cancelled:am?'ተሰርዟል':'Cancelled'}[auction.status];
- const fee=formatEtb(auction.terms.entryFeePoints),hasFee=etbToCents(auction.terms.entryFeePoints)>0n;
+ const fee=formatBidFee(auction.terms.entryFeePoints),hasFee=etbToCents(auction.terms.entryFeePoints)>0n;
  const bidCount=Number.isSafeInteger(auction.bidCount)&&auction.bidCount>=0?auction.bidCount:null;
  const bidLabel=bidCount===null?'—':bidCount.toLocaleString(am?'am-ET':'en-ET');
  const recordedViews=views??initialAuction.viewCount;

@@ -7,7 +7,7 @@ import {useRouter,useSearchParams} from 'next/navigation';
 import {chapaUuid} from '@/lib/chapa-client';
 import {ArrowRight,Clock3,Eye,Gavel,Hash,Ticket,Users} from 'lucide-react';
 import type {CatalogAuction} from '@/modules/auctions/catalog';
-import {formatEtb} from '@/lib/money';
+import {formatBidFee} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
 import {AuctionGallery} from './auction-gallery';
 import {AuctionResultDetail} from './auction-result-detail';
@@ -93,7 +93,7 @@ export function AuctionDetail({auction:initialAuction,serverNow,publishedResult=
    <div className={styles.bidOverview} data-upcoming={upcoming||undefined}>
     <dl className={styles.fee}>
      <dt><Ticket size={14} aria-hidden="true"/><MiniPhrase en="Fee per bid" am="የአንድ ጨረታ ክፍያ"/></dt>
-     <dd>{formatEtb(auction.terms.entryFeePoints)}</dd>
+     <dd>{formatBidFee(auction.terms.entryFeePoints)}</dd>
     </dl>
     {!ended&&<div className={styles.countdownPanel}>
      <p className={styles.timerLabel}><Clock3 size={14} aria-hidden="true"/><MiniPhrase en={upcoming?'Starts in':'Ends in'} am={upcoming?'የሚጀምረው በ':'ቀሪ ጊዜ'}/></p>

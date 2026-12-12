@@ -6,6 +6,7 @@ import {allowIdentityRequest} from '@/lib/rate-limit';
 import {decryptPhone,encryptPhone,normalizePhone,phoneHash,contactBotId} from '../auth/own-contact';
 import {batchLines,ownBatch,normalizeBatchNumbers,persistBidBatchQuoteInTransaction,rejectRetiredCoupon,validateBatchInTransaction} from '../auctions/batch';
 import {auctionMaintenance} from '../auctions/maintenance';
+import {V5_MAX_DISTINCT_BIDS} from '../auctions/rules';
 import {ChapaError,ChapaProviderError,chapaHash,chapaTransport,createdChapaDirect,requireChapa,type ChapaTransport} from './chapa-provider';
 import {createDirectMethodCatalog,directMethodCatalog} from './chapa-direct-methods';
 import {eligible,getChapaCheckout,ownChapaCheckout,reconcileDueChapaCheckouts,verifyChapaCheckout} from './chapa';
@@ -25,7 +26,7 @@ const common={key:z.string().uuid(),paymentMethod:z.enum(['telebirr','mpesa','cb
 const input=z.discriminatedUnion('purpose',[z.object({...common,purpose:z.literal('BID'),batchId:z.string().uuid(),quoteHash:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),z.object({...common,purpose:z.literal('TOP_UP'),amount:z.string().regex(/^(0|[1-9]\d{0,7})(?:\.\d{1,2})?$/)}).strict()]);
 export function normalizePaymentPhone(value:string){let normalized:string;try{const compact=value.trim().replace(/[ ()-]/g,'');normalized=normalizePhone(/^[79]\d{8}$/.test(compact)?`+251${compact}`:compact)}catch{throw new ChapaError(422,'INVALID_PHONE','Enter a valid Ethiopian payment phone number.')}if(!/^\+251[79]\d{8}$/.test(normalized))throw new ChapaError(422,'INVALID_PHONE','Enter a valid Ethiopian payment phone number.');return normalized.slice(1)}
 export async function directMethodsForUser(_client:PrismaClient,_userId:string,amountCents?:bigint){return {methods:await directMethodCatalog.get(amountCents)}}
-const bidInput=z.object({...common,purpose:z.literal('BID'),auctionSlug:z.string().regex(/^[a-z0-9-]{1,120}$/),numbers:z.array(z.string().regex(/^(0|[1-9]\d{0,15})(?:\.\d{1,2})?$/)).min(1).max(100),feeVersion:z.number().int().min(1),couponId:z.string().uuid().optional(),approvedTotal:z.string().regex(/^(0|[1-9]\d{0,7})(?:\.\d{1,2})?$/)}).strict();
+const bidInput=z.object({...common,purpose:z.literal('BID'),auctionSlug:z.string().regex(/^[a-z0-9-]{1,120}$/),numbers:z.array(z.string().regex(/^(0|[1-9]\d{0,15})(?:\.\d{1,2})?$/)).min(1).max(V5_MAX_DISTINCT_BIDS),feeVersion:z.number().int().min(1),couponId:z.string().uuid().optional(),approvedTotal:z.string().regex(/^(0|[1-9]\d{0,7})(?:\.\d{1,2})?$/)}).strict();
 type DirectInput=z.infer<typeof input>;
 const directRequestHash=(body:DirectInput,phone:string)=>chapaHash(JSON.stringify({...body,phone:phoneHash(`+${phone}`)}));
 function assertDirectPhone(phone:string,method:string){const problem=paymentPhoneProblem(phone,method);if(problem)throw new ChapaError(422,'INVALID_PHONE',paymentPhoneProblemMessage(problem))}

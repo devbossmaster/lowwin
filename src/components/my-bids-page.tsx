@@ -97,7 +97,7 @@ function BidAuctionCard({group,live,serverNow,observedAt,onChanged,onOpen,priori
  };
  return <article ref={element} className={styles.auctionCard} data-bid-auction={group.auction.code}>
   <button className={styles.row} type="button" onPointerEnter={live?prefetch:undefined} onPointerDown={live?undefined:prefetch} onFocus={prefetch} onClick={open} aria-label={(live?(am?'ጨረታውን ይክፈቱ':'Open auction'):(am?'ውጤቱን ይመልከቱ':'View result'))+': '+title}>
-   <span className={styles.thumbnail} data-bid-thumbnail><CatalogImage src={group.auction.image?.path} alt="" variant="thumbnail" sizes="72px" priority={priority}/></span>
+   <span className={styles.thumbnail} data-bid-thumbnail><CatalogImage src={group.auction.image?.path} alt="" sizes="(max-width:350px) 162px, 194px" priority={priority}/></span>
    <span className={styles.rowBody}><span className={styles.rowTitle}>{title}</span><span className={styles.status} data-outcome={outcome}>{myBidOutcomeLabel(outcome,am)}{group.auction.isDemo&&<> · DEMO</>}</span>{live&&target&&<span className={styles.clock}><Clock3 size={12} aria-hidden="true"/><AuctionCountdown target={target} serverNow={serverNow} observedAt={observedAt} label="Ends" showLabel={false} variant="inline" onElapsed={changed}/></span>}</span>
    <ChevronRight className={styles.chevron} size={16} aria-hidden="true"/>
   </button>

@@ -14,9 +14,9 @@ export async function GET(request:Request){
    select:{phoneCipher:true,botId:true,telegramId:true,revokedAt:true,user:{select:{telegramId:true}}},
   });
   if(!contact?.phoneCipher||contact.botId!==botId||contact.revokedAt||!contact.user||contact.telegramId!==contact.user.telegramId){
-   return Response.json({phone:null},{headers:privateHeaders});
+   return Response.json({userId,phone:null},{headers:privateHeaders});
   }
-  return Response.json({phone:normalizePhone(decryptPhone(contact.phoneCipher,contact.botId))},{headers:privateHeaders});
+  return Response.json({userId,phone:normalizePhone(decryptPhone(contact.phoneCipher,contact.botId))},{headers:privateHeaders});
  }catch(error){
   return privateError(error);
  }

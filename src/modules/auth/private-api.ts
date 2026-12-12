@@ -24,9 +24,9 @@ export function mutationRateError(){return new PrivateApiError(429,'Too many req
 export function requireMutationOrigin(request:Request) {
   if(!process.env.BETTER_AUTH_URL||request.headers.get('origin')!==new URL(process.env.BETTER_AUTH_URL).origin)throw new PrivateApiError(403,'Request origin is not allowed.');
 }
-export async function smallJson(request:Request):Promise<unknown> {
+export async function smallJson(request:Request,maxBytes=4096):Promise<unknown> {
   let body:string;
-  try {body=await readRequestText(request,4096)} catch(error) {if(error instanceof RequestBodyError)throw new PrivateApiError(error.status,error.message);throw error}
+  try {body=await readRequestText(request,maxBytes)} catch(error) {if(error instanceof RequestBodyError)throw new PrivateApiError(error.status,error.message);throw error}
   return JSON.parse(body);
 }
 export function privateError(error:unknown) {

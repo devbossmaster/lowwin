@@ -1,13 +1,24 @@
 .methods{display:block;min-width:0;margin:0;padding:12px;border:0;border-radius:16px;background:var(--brand-soft);color:var(--brand-ink)}
-.methods legend{float:left;display:flex;align-items:center;gap:7px;width:100%;padding:0;margin:0 0 12px;color:var(--brand-ink);font-size:13px;font-weight:650;line-height:1.5}
-.methods legend svg{color:var(--brand-primary);flex:none}
-.details{clear:both;margin:0 0 12px}.details>:first-child{margin-top:0}
+.methodHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin-bottom:12px}
+.methodTitle{display:flex;flex:1;align-items:center;gap:7px;min-width:0;color:var(--brand-ink);font-size:13px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.methodTitle svg{color:var(--brand-primary);flex:none}
+.details{margin:0 0 12px}.details>:first-child{margin-top:0}
 .phone{display:grid;gap:6px;min-width:0}
-.phone label{color:var(--brand-ink);font-size:13px;font-weight:650;line-height:1.5}
-.registeredNumber{display:inline-flex;align-items:center;justify-self:start;gap:7px;min-height:34px;padding:0 10px;border:1px solid #d6e1fc;border-radius:10px;background:#fff;color:var(--brand-primary);font:inherit;font-size:12px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer;touch-action:manipulation;transition:background .15s ease,color .15s ease,border-color .15s ease}
-.registeredNumber:hover:not(:disabled){border-color:var(--brand-primary);background:var(--brand-primary);color:var(--brand-on-primary)}
-.registeredNumber:focus-visible{outline:2px solid var(--brand-primary);outline-offset:3px}
-.registeredNumber:disabled{opacity:.68;cursor:wait}
+.phone label{min-width:0;color:var(--brand-ink);font-size:13px;font-weight:650;line-height:1.5}
+.registeredNumber{
+ display:inline-flex;flex:0 1 auto;align-items:center;justify-content:center;gap:6px;
+ max-inline-size:58%;min-inline-size:0;min-height:44px;padding:6px 11px;margin-inline-start:auto;
+ border:0;border-radius:999px;background:var(--action-primary,#2563eb);
+ color:var(--action-ink,#fff);--surface-ink:var(--action-ink,#fff);
+ font:inherit;font-size:12px;font-weight:700;line-height:1.25;text-align:center;
+ cursor:pointer;touch-action:manipulation;
+}
+.registeredNumber>span{min-width:0;overflow-wrap:anywhere}
+.registeredNumber:hover:not(:disabled){background:var(--action-hover,#1d4ed8)}
+.registeredNumber:active:not(:disabled){background:var(--action-pressed,#1e40af)}
+.registeredNumber:focus-visible{outline:2px solid var(--action-primary,#2563eb);outline-offset:3px}
+.registeredNumber:disabled{opacity:.7;cursor:default}
+.registeredNumber[aria-busy=true]{cursor:wait}
 .registeredNumber svg{flex:none}
 .phoneStatus{margin:0;color:var(--brand-muted);font-size:12px;line-height:1.45}
 .phoneStatus[data-state=error]{color:#a32a2a}

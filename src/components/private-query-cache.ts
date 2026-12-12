@@ -3,6 +3,7 @@ import {QueryClient} from '@tanstack/react-query';
 import {miniNavigationState} from './mini-navigation-state';
 import {matchesPrivateResource,miniQueryPolicy} from './mini-query-policy';
 import {chapaConfirmed,type ChapaCheckoutView} from '@/lib/chapa-client';
+import {REGISTERED_PAYMENT_PHONE_URL} from '@/lib/registered-payment-phone';
 
 export type CacheEvent={identity:string|null;kind:'session'|'stored'|'mutation'|'authorization';keys?:readonly string[]};
 type ReadValue<T>={value:T;fresh:boolean;updatedAt:number};
@@ -167,13 +168,19 @@ export async function prefetchPrivateQuery(identity:string|null,url:string):Prom
 
 export async function loadPrivateJson<T>(identity:string,url:string,{force=false,freshnessMs,language}:{force?:boolean;freshnessMs?:number;language?:string}={}):Promise<T>{
   return cache.load(identity,privateQueryKey(url,language),async signal=>{
+    const registeredPhone=url===REGISTERED_PAYMENT_PHONE_URL;
     const response=await fetch(url,{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)])});
     const body=await response.json().catch(()=>({}));
     if(!response.ok){
       const message=body&&typeof body.error==='string'?body.error:'Could not load this page.';
-      if(response.status===401||response.status===403)throw new PrivateAuthorizationError(message,response.status);
+      // Failure to preload an optional checkout field should not sign out
+      // the whole app. The endpoint still verifies ownership on every read.
+      if(!registeredPhone&&(response.status===401||response.status===403))throw new PrivateAuthorizationError(message,response.status);
       throw new PrivateQueryError(message,response.status);
     }
+    // A different tab may have replaced the cookie while this tab still
+    // holds its earlier account. Discard that response before storing it.
+    if(registeredPhone&&body?.userId!==identity.slice(0,identity.lastIndexOf(':')))throw new PrivateQueryError('Your account changed. Please try again.',409);
     return body as T;
   },{force,freshnessMs:freshnessMs??privateQueryFreshness(url),retentionMs:miniQueryPolicy(url).retainMs});
 }

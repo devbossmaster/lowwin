@@ -10,7 +10,7 @@ import {usePrivateQuery} from './private-query';
 import {maskedBidPaymentPhone} from '@/lib/bid-payment-progress';
 import {chapaPaymentReasonMessage,chapaRequestReasonMessage} from '@/lib/chapa-payment-reason';
 import {acceptChapaSnapshot,requestChapaJson,type ChapaCheckoutView} from '@/lib/chapa-client';
-import {formatEtb} from '@/lib/money';
+import {formatBidFee,formatEtb} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
 import {chapaTransactionRow,transactionReceiptSummary,transactionStatusLabel,type TransactionRow,type WalletTransactionDetail} from '@/lib/transactions';
 import styles from './transactions-page.module.css';
@@ -94,7 +94,7 @@ function WalletDetails({row,trigger,onClose}:Props){
  const [copied,setCopied]=useState(false);
  return <AccountSheet size="payment" title={t('Transaction details','የግብይት ዝርዝር')} onClose={onClose} returnFocusRef={trigger}><div className={styles.detail}>
   <div className={styles.detailHero} data-summary="done"><span className={styles.detailIcon}><Check size={23}/></span><p>{t('Bid submission fee','የጨረታ ማቅረቢያ ክፍያ')}</p><strong>{formatEtb(row.amount)}</strong><span className={styles.detailStatus}>{t('Done','ተጠናቋል')}</span></div>
-  <dl className={styles.information}><Info label={t('Amount','መጠን')} value={formatEtb(item?.amount??row.amount)}/><Info label={t('Payment method','የክፍያ መንገድ')} value={t('Lowwin Wallet','Lowwin ዋሌት')}/><Info label={t('Auction','ጨረታ')} value={am?row.titleAm||row.title:row.title}/>{item&&<Info label={t('Chosen number','የተመረጠ ቁጥር')} value={item.bidNumber}/>}<Info label={t('Created','የተጀመረበት')} value={formatDate(row.createdAt,am)}/>{item&&item.discountPoints!=='0'&&<><Info label={t('Submission fee','የማቅረቢያ ክፍያ')} value={formatEtb(item.grossFee)}/><Info label={t('Coupon discount','የኩፖን ቅናሽ')} value={formatEtb(item.discountPoints)}/></>}{item&&<Info label={t('Reference','ማጣቀሻ')} value={<button className={styles.copy} type="button" aria-label={t('Copy reference','ማጣቀሻውን ቅዳ')} onClick={()=>void navigator.clipboard.writeText(item.references.journalId).then(()=>setCopied(true))}><span>{item.references.journalId}</span>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}/>}</dl>
+  <dl className={styles.information}><Info label={t('Amount','መጠን')} value={formatEtb(item?.amount??row.amount)}/><Info label={t('Payment method','የክፍያ መንገድ')} value={t('Lowwin Wallet','Lowwin ዋሌት')}/><Info label={t('Auction','ጨረታ')} value={am?row.titleAm||row.title:row.title}/>{item&&<Info label={t('Chosen number','የተመረጠ ቁጥር')} value={item.bidNumber}/>}<Info label={t('Created','የተጀመረበት')} value={formatDate(row.createdAt,am)}/>{item&&item.discountPoints!=='0'&&<><Info label={t('Submission fee','የማቅረቢያ ክፍያ')} value={formatBidFee(item.grossFee)}/><Info label={t('Coupon discount','የኩፖን ቅናሽ')} value={formatEtb(item.discountPoints)}/></>}{item&&<Info label={t('Reference','ማጣቀሻ')} value={<button className={styles.copy} type="button" aria-label={t('Copy reference','ማጣቀሻውን ቅዳ')} onClick={()=>void navigator.clipboard.writeText(item.references.journalId).then(()=>setCopied(true))}><span>{item.references.journalId}</span>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}/>}</dl>
   {item?.auctionCode&&<AuctionRefundNotice code={item.auctionCode}/>}
   {query.error&&<p className={styles.notice}>{t('Extra details could not load.','ተጨማሪ ዝርዝሩን ማምጣት አልተቻለም።')} <button type="button" onClick={query.reload}>{t('Retry','እንደገና')}</button></p>}
   <button type="button" className={styles.primary} onClick={onClose}>{t('Done','ተጠናቋል')}</button>

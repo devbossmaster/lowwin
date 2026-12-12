@@ -2,6 +2,7 @@ import {Prisma,type ChapaCheckout,type Outbox} from '@prisma/client';
 import {centsToEtb,etbToCents} from '@/lib/money';
 import {ownDepositBonus} from '../wallet/deposit-bonus';
 import {demoBidAllowed} from '../auctions/bids';
+import {V5_MAX_DISTINCT_BIDS} from '../auctions/rules';
 import {stagingDemoEnabled} from '../auctions/staging-demo';
 import {auctionNotificationImageId,auctionNotificationImagePath} from './campaigns';
 import {bidPurchaseNotificationCopy,depositNotificationCopy,winnerNotificationCopy,type AmharicNotificationCopy} from './amharic-copy';
@@ -71,7 +72,7 @@ export async function privateNotificationContent(tx:Tx,row:Pick<Outbox,'kind'|'p
    const batch=await tx.bidBatchOrder.findUnique({where:{id:batchId},select:{id:true,userId:true,auctionId:true,status:true,lines:true,totalCents:true,ruleVersion:true,receipt:true}});
    if(!batch||batch.userId!==userId||batch.auctionId!==auctionId||batch.status!=='ACCEPTED'||batch.totalCents<0n)return null;
    const receipt=object(batch.receipt),charge=object(receipt?.charge),lines=Array.isArray(batch.lines)?batch.lines:[],bids=Array.isArray(receipt?.bids)?receipt.bids:[];
-   if(!lines.length||lines.length>100||bids.length!==lines.length||cents(charge?.netFeePoints)!==batch.totalCents)return null;
+   if(!lines.length||lines.length>V5_MAX_DISTINCT_BIDS||bids.length!==lines.length||cents(charge?.netFeePoints)!==batch.totalCents)return null;
    const numbers:string[]=[],ids:string[]=[];let fee=0n;
    for(let i=0;i<lines.length;i++){
     const line=object(lines[i]),bid=object(bids[i]),number=text(line?.number),id=text(bid?.id),net=cents(line?.netFee),numberCents=cents(number);
@@ -81,7 +82,7 @@ export async function privateNotificationContent(tx:Tx,row:Pick<Outbox,'kind'|'p
    if(fee!==batch.totalCents||new Set(ids).size!==ids.length)return null;
    // One bounded lookup verifies every receipt line; no per-number requests.
    const [accepted,auction]=await Promise.all([
-    tx.bid.findMany({where:{id:{in:ids},userId,auctionId},take:100,select:{id:true,amount:true}}),
+    tx.bid.findMany({where:{id:{in:ids},userId,auctionId},select:{id:true,amount:true}}),
     tx.auction.findUnique({where:{id:auctionId},select:auctionSelect}),
    ]);
    if(accepted.length!==ids.length||!usableAuction(auction))return null;

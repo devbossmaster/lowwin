@@ -7,7 +7,7 @@ import {useTelegram} from './telegram-provider';
 import {confirmedBidQueryScopes,invalidatePrivateQueries} from './private-query-cache';
 import type {DirectBidReceipt} from '@/modules/auctions/bids';
 import type {ArifPayCheckoutView} from '@/modules/payments/arifpay';
-import {formatEtb} from '@/lib/money';
+import {formatBidFee} from '@/lib/money';
 import {ArifPayClientError,arifPayPaymentPhone,arifPayRecoverable,clearArifPayAttempt,readArifPayAttempt,requestArifPayJson,writeArifPayAttempt,type ArifPayAttempt} from '@/lib/arifpay-recovery';
 
 type Props={slug:string;amount:string;feeVersion:number;fee:string;onAccepted:(receipt:DirectBidReceipt)=>void;initialOrder?:ArifPayCheckoutView};
@@ -122,7 +122,7 @@ function CheckoutForIdentity({slug,amount,feeVersion,fee,onAccepted,initialOrder
  const help=<p><Link href="/payments"><MiniPhrase en="Payment history" am="የክፍያ ታሪክ"/></Link> · <Link href="/profile/support"><MiniPhrase en="Get help" am="እርዳታ ያግኙ"/></Link></p>;
  if(order)return <section className="arif-checkout" aria-live="polite"><div className="arif-status">
   <strong><MiniPhrase en={order.status==='BID_ACCEPTED'?'Bid accepted':order.status==='NEEDS_REVIEW'?'Needs review':order.status==='FAILED'?'Payment failed':order.status==='CANCELLED'?'Payment cancelled':order.status==='EXPIRED'?'Payment expired':'Confirm on your phone'} am={order.status==='BID_ACCEPTED'?'ጨረታው ተቀብሏል':order.status==='NEEDS_REVIEW'?'ግምገማ ያስፈልጋል':order.status==='FAILED'?'ክፍያው አልተሳካም':order.status==='CANCELLED'?'ክፍያው ተሰርዟል':order.status==='EXPIRED'?'የክፍያ ጊዜው አልፏል':'በስልክዎ ያረጋግጡ'}/></strong>
-  <p>{formatEtb(order.fee)} · {order.channel==='MPESA'?'M-PESA':'Telebirr'}</p>
+  <p>{formatBidFee(order.fee)} · {order.channel==='MPESA'?'M-PESA':'Telebirr'}</p>
   {!terminal.has(order.status)&&<p><MiniPhrase en="Approve the request on your phone. Your bid is accepted only after payment verification. Do not pay again while this request is pending." am="በስልክዎ የመጣውን ጥያቄ ያረጋግጡ። ክፍያው ከተረጋገጠ በኋላ ጨረታዎ ይረጋገጣል። ጥያቄው በመጠባበቅ ላይ እያለ እንደገና አይክፈሉ።"/></p>}
   {order.status==='NEEDS_REVIEW'&&<p><MiniPhrase en={order.fundsPreserved?'Your payment was verified but the bid was not accepted. It needs payment support review. Keep this payment ID and do not pay again.':'We need to review this payment. This is not an accepted bid. Keep this payment ID and contact support.'} am={order.fundsPreserved?'ክፍያዎ ተረጋግጧል፣ ግን ጨረታዎ አልተቀበለም። የክፍያ ድጋፍ ግምገማ ይፈልጋል። ይህን የክፍያ መለያ ይያዙና እንደገና አይክፈሉ።':'ይህ ክፍያ ግምገማ ያስፈልገዋል። ጨረታዎ ገና አልተቀበለም። ድጋፍ ያግኙ።'}/></p>}
   <small style={{overflowWrap:'anywhere'}}>ID: {order.id}</small>
@@ -135,9 +135,9 @@ function CheckoutForIdentity({slug,amount,feeVersion,fee,onAccepted,initialOrder
   {loading?<LoadingSpinner/>:restoreId?<><p><MiniPhrase en="Check your earlier payment before starting another." am="ሌላ ክፍያ ከመጀመርዎ በፊት ያለፈውን ክፍያዎን ይፈትሹ።"/></p><button className="secondary-button" onClick={check}><MiniPhrase en="Retry status check" am="እንደገና ይፈትሹ"/></button></>:availability?.enabled?<>
    <div className="arif-channels">{(['TELEBIRR','MPESA'] as const).map(value=><button key={value} type="button" disabled={busy||locked} aria-pressed={channel===value} onClick={()=>setChannel(value)}><img alt="" src={value==='MPESA'?'/icons/payments/mpesa.png':'/icons/payments/telebirr.jpg'}/>{value==='MPESA'?'M-PESA':'Telebirr'}</button>)}</div>
    <label htmlFor="checkout-phone"><MiniPhrase en="Payment phone number" am="የክፍያ ስልክ ቁጥር"/></label><input id="checkout-phone" type="tel" inputMode="tel" autoComplete="off" value={phone} maxLength={16} disabled={busy||locked} placeholder={channel==='MPESA'?'07…':'09…'} onChange={event=>setPhone(event.target.value)}/>
-   <label className="arif-agreement"><input type="checkbox" checked={agreed} onChange={event=>setAgreed(event.target.checked)} disabled={busy||locked}/><span><MiniPhrase en={`I agree to pay the non-refundable ${formatEtb(shownFee)} fee for bid number ${amount}.`} am={`ለጨረታ ቁጥር ${amount} ተመላሽ የማይሆን ${formatEtb(shownFee)} ክፍያ ለመክፈል ተስማምቻለሁ።`}/></span></label>
+   <label className="arif-agreement"><input type="checkbox" checked={agreed} onChange={event=>setAgreed(event.target.checked)} disabled={busy||locked}/><span><MiniPhrase en={`I agree to pay the non-refundable ${formatBidFee(shownFee)} fee for bid number ${amount}.`} am={`ለጨረታ ቁጥር ${amount} ተመላሽ የማይሆን ${formatBidFee(shownFee)} ክፍያ ለመክፈል ተስማምቻለሁ።`}/></span></label>
    {attempt&&<p><MiniPhrase en="Your original request is saved. Retry uses the same number, payment method, phone and request key." am="የመጀመሪያ ጥያቄዎ ተቀምጧል። ድጋሚ ሲሞክሩ ተመሳሳይ መረጃ ይጠቀማል።"/></p>}
-   <button className="primary-bid-button" data-payment-action disabled={!agreed||busy||!phone.trim()} onClick={()=>void begin()}>{busy?<LoadingSpinner/>:<MiniPhrase en={attempt?'Retry original request':`Pay ${formatEtb(fee)} & bid`} am={attempt?'የመጀመሪያውን ጥያቄ እንደገና ይሞክሩ':`${formatEtb(fee)} ይክፈሉ እና ይጫረቱ`}/>}</button>
+   <button className="primary-bid-button" data-payment-action disabled={!agreed||busy||!phone.trim()} onClick={()=>void begin()}>{busy?<LoadingSpinner/>:<MiniPhrase en={attempt?'Retry original request':`Pay ${formatBidFee(fee)} & bid`} am={attempt?'የመጀመሪያውን ጥያቄ እንደገና ይሞክሩ':`${formatBidFee(fee)} ይክፈሉ እና ይጫረቱ`}/>}</button>
   </>:<p><MiniPhrase en="Direct checkout is not available yet. Try again later or contact support." am="ቀጥታ ክፍያ ገና አልተዘጋጀም። ቆይተው ይሞክሩ ወይም ድጋፍ ያግኙ።"/></p>}
   {error&&<p className="field-error" role="alert">{error}</p>}{!loading&&!availability&&<button className="secondary-button" onClick={check}><MiniPhrase en="Retry" am="እንደገና"/></button>}{locked&&help}
  </section>;

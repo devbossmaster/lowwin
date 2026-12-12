@@ -46,56 +46,39 @@ test('Home-only toolbar, compact headers, owned balance and in-app Back',async({
  }finally{if(releaseWallet)(releaseWallet as ()=>void)();await db.$disconnect()}
 });
 
-test('Home Affiliate callout uses the configured reward and remembers both dismissals',async({page})=>{
+test('Home tutorial opens from the first header icon and Affiliate stays accessible',async({page})=>{
  const f=await fixture(page,false);
- let policyReads=0,overviewReads=0,enabled=false;
+ let policyReads=0;
  try{
+  await page.addInitScript(()=>localStorage.setItem('lowwin:home-welcome:v1','seen'));
   await page.route('**/api/referrals**',route=>{
    if(new URL(route.request().url()).searchParams.get('view')==='policy'){
     policyReads++;
-    return route.fulfill({json:{configured:true,enabled,rewardEtb:'25.00'}});
+    return route.fulfill({json:{configured:true,enabled:true,rewardEtb:'25.00'}});
    }
-   overviewReads++;
    return route.fulfill({json:{configured:true,enabled:true,rewardEtb:'25.00',shareUrl:'https://t.me/LowWinBot?start=ref_sample',webShareUrl:'https://lowwin.shop/?ref=sample',counts:{signedUp:0,qualified:0,earned:0},totalEarnedEtb:'0.00',recentInvites:[]}});
   });
   const header=page.getByRole('banner',{name:'Mini App header'});
   const affiliate=header.getByRole('link',{name:'Affiliate',exact:true});
-  const promo=header.getByRole('complementary',{name:'Referral reward'});
-  const policyResponse=page.waitForResponse(response=>new URL(response.url()).searchParams.get('view')==='policy');
+  const tutorialButton=header.getByRole('button',{name:'Watch how LowWin works',exact:true});
+  const tutorialTip=header.getByRole('complementary',{name:'Video guide'});
   await page.goto('/telegram?next='+encodeURIComponent(f.home));
   await expect(affiliate).toHaveAttribute('href','/affiliate');
-  await policyResponse;
-  await expect(promo).toHaveCount(0);
-  enabled=true;
+  await expect(header.getByRole('navigation').getByRole('button').first()).toHaveAccessibleName('Watch how LowWin works');
+  await tutorialButton.click();
+  const tutorial=page.getByRole('dialog',{name:'How to play',exact:true});
+  await expect(tutorial).toBeVisible();
+  if(await tutorial.locator('[data-tutorial-video]').count()){
+   await expect(tutorial.getByRole('button',{name:'Watch how it works'})).toBeVisible();
+   await expect(tutorial.locator('video, iframe')).toHaveCount(0);
+  }else await expect(tutorial.locator('[data-tutorial-video-empty]')).toBeVisible();
+  await tutorial.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(tutorialButton).toBeFocused();
+  await expect(tutorialTip).toHaveCount(0);
   await page.reload();
-  await expect(promo).toContainText('ETB 25.00 in your wallet');
-  await expect(promo).toContainText('first accepted bid');
-  expect(policyReads).toBe(2);
-  expect(overviewReads).toBe(0);
-  const [headerBox,promoBox]=await Promise.all([header.boundingBox(),promo.boundingBox()]);
-  expect(promoBox!.x).toBeGreaterThanOrEqual(headerBox!.x);
-  expect(promoBox!.x+promoBox!.width).toBeLessThanOrEqual(headerBox!.x+headerBox!.width);
-  await promo.getByRole('button',{name:'Dismiss referral message'}).click();
-  await expect(promo).toHaveCount(0);
-  await page.reload();
-  await expect(affiliate).toBeVisible();
-  await expect(promo).toHaveCount(0);
-  expect(policyReads).toBe(2);
-
-  await page.evaluate(()=>sessionStorage.removeItem('lowwin-affiliate-promo-dismissed'));
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
-  await page.reload({waitUntil:'domcontentloaded'});
-  await expect(promo).toBeVisible();
-  await page.clock.runFor(2900);
-  await expect(promo).toBeVisible();
-  await page.clock.runFor(200);
-  await expect(promo).toHaveCount(0);
-  await page.clock.resume();
-  await page.reload();
-  await expect(affiliate).toBeVisible();
-  await expect(promo).toHaveCount(0);
-  expect(policyReads).toBe(3);
+  await expect(tutorialButton).toBeVisible();
+  await expect(tutorialTip).toHaveCount(0);
+  expect(policyReads).toBe(0);
   await affiliate.click();
   await expect(page).toHaveURL(/\/affiliate$/);
  }finally{await f.db.$disconnect()}

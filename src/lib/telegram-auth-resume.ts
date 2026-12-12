@@ -1,4 +1,5 @@
 import {miniReturnPath} from './mini-return';
+import {V5_MAX_DISTINCT_BIDS} from '@/modules/auctions/rules';
 
 export const TELEGRAM_AUTH_RESUME_TTL_MS=15*60_000;
 const storageKey='lowwin:telegram-auth-resume:v1';
@@ -28,7 +29,7 @@ export function telegramAuthResumeDestination(value:string){
 export function projectTelegramResumeDraft(value:unknown):TelegramResumeDraft|null{
  if(!value||typeof value!=='object')return null;
  const item=value as Record<string,unknown>;
- if(item.kind==='bid'&&typeof item.auctionSlug==='string'&&identifiers.test(item.auctionSlug)&&typeof item.auctionCode==='string'&&identifiers.test(item.auctionCode)&&Array.isArray(item.numbers)&&item.numbers.length<=50&&item.numbers.every(numberInput)&&numberInput(item.input)&&typeof item.multiple==='boolean'&&['individual','range'].includes(item.numberMode as string)&&numberInput(item.rangeFrom)&&numberInput(item.rangeTo)&&(item.rangeStep===null||numberInput(item.rangeStep))&&method(item.method))return {kind:'bid',auctionSlug:item.auctionSlug,auctionCode:item.auctionCode,numbers:[...item.numbers] as string[],input:item.input,multiple:item.multiple,numberMode:item.numberMode as 'individual'|'range',rangeFrom:item.rangeFrom,rangeTo:item.rangeTo,rangeStep:item.rangeStep as string|null,method:item.method};
+ if(item.kind==='bid'&&typeof item.auctionSlug==='string'&&identifiers.test(item.auctionSlug)&&typeof item.auctionCode==='string'&&identifiers.test(item.auctionCode)&&Array.isArray(item.numbers)&&item.numbers.length<=V5_MAX_DISTINCT_BIDS&&item.numbers.every(numberInput)&&numberInput(item.input)&&typeof item.multiple==='boolean'&&['individual','range'].includes(item.numberMode as string)&&numberInput(item.rangeFrom)&&numberInput(item.rangeTo)&&(item.rangeStep===null||numberInput(item.rangeStep))&&method(item.method))return {kind:'bid',auctionSlug:item.auctionSlug,auctionCode:item.auctionCode,numbers:[...item.numbers] as string[],input:item.input,multiple:item.multiple,numberMode:item.numberMode as 'individual'|'range',rangeFrom:item.rangeFrom,rangeTo:item.rangeTo,rangeStep:item.rangeStep as string|null,method:item.method};
  if(item.kind==='topup'&&numberInput(item.amount)&&method(item.method)&&item.method!=='wallet'&&['amount','bonus','payment'].includes(item.stage as string))return {kind:'topup',amount:item.amount,method:item.method,stage:item.stage as TelegramTopupResumeDraft['stage']};
  return null;
 }

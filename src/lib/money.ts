@@ -14,6 +14,11 @@ export function formatEtb(value:string|bigint|{toString():string}):string{
   return `${amount<0n?'-':''}ETB ${new Intl.NumberFormat('en-US').format(absolute/100n)}.${(absolute%100n).toString().padStart(2,'0')}`;
 }
 
+/** Whole fees omit .00. Nonzero cents remain visible. */
+export function formatBidFee(value:Parameters<typeof formatEtb>[0]):string{
+  return formatEtb(value).replace(/\.00$/,'');
+}
+
 /** Render immutable pre-conversion public terms without changing stored terms. */
 export function legacyTermsInEtb(value:string):string{
   return value.replace(/\b(\d+)\s+points?\b/gi,(_match,amount:string)=>formatEtb(amount))

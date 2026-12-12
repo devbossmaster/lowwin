@@ -8,6 +8,7 @@ import {telegramEnvironment,telegramMiniLaunchHint,type TelegramEnvironment} fro
 import {clearTelegramAuthResume} from '@/lib/telegram-auth-resume';
 import {chapaRecoveryStorage,clearChapaRecoveryPointers} from '@/lib/chapa-recovery-pointer';
 import {CURRENT_ACCOUNT_QUERY_KEY,type BrowserAccountBootstrap} from '@/lib/current-account';
+import {REGISTERED_PAYMENT_PHONE_URL,type RegisteredPaymentPhone} from '@/lib/registered-payment-phone';
 import {clearCurrentAccount,fetchCurrentAccount,loadCurrentAccount} from './current-account-query';
 import {invalidatePrivateQueries,loadPrivateJson,setPrivateQueryIdentity,subscribePrivateQueries} from './private-query-cache';
 type WebApp = TelegramViewportApp & { BackButton?:{isVisible?:boolean;show:()=>void;hide:()=>void;onClick:(handler:()=>void)=>void;offClick:(handler:()=>void)=>void};ready: () => void; close?:()=>void; openLink?:(url:string)=>void; openTelegramLink?:(url:string)=>void; requestContact?:(callback:(shared:boolean)=>void)=>void; setHeaderColor?: (color: string) => void; setBackgroundColor?: (color: string) => void };
@@ -75,6 +76,7 @@ export function TelegramProvider({children,devEnabled,botUrl,initialAccount}:{ch
     if(changedIdentity&&miniDetected.current)void loadPrivateJson(identity,'/api/wallet').catch(()=>{});
     setRegistrationOpen(false);
     if(profileChanged)invalidatePrivateQueries(identity,['/api/profile']);
+    if(changedIdentity||profileChanged)void loadPrivateJson<RegisteredPaymentPhone>(identity,REGISTERED_PAYMENT_PHONE_URL).catch(()=>{});
   },[client]);
   const refreshMe=useCallback(async()=>{
     const attempt=attemptSequence.current,sequence=++refreshSequence.current;

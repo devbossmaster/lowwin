@@ -54,7 +54,7 @@
 @media(max-width:389px){.header .brand{gap:5px;--brand-mark-size:28px}}
 @media(max-width:339px){.header .brand{gap:4px;--brand-mark-size:22px}.header .brandName{font-size:14px}}
 
-.actions{position:relative}
+.actions{position:relative;--tutorial-tip-background:#ffdc62;--tutorial-tip-border:#facb40}
 .affiliate{
  display:flex;
  align-items:center;
@@ -71,39 +71,69 @@
  line-height:1.15;
  touch-action:manipulation;
 }
-.affiliatePromo{
+.tutorialAnchor{position:relative;flex:none}
+.header .tutorialButton::before{inset:3px;border-color:var(--brand-line);border-radius:13px}
+.header .tutorialButton>svg{width:19px;height:19px;color:var(--brand-muted)}
+.playBadge{
  position:absolute;
- z-index:2;
- inset-block-start:calc(100% + 7px);
+ inset-block-start:0;
  inset-inline-end:0;
  display:grid;
- grid-template-columns:minmax(0,1fr) 44px;
- inline-size:min(264px,calc(100vw - 24px));
- padding:13px 3px 13px 14px;
- border-radius:14px;
- background:var(--action-hover);
- color:var(--action-ink);
- box-shadow:0 8px 22px #1736823d;
+ place-items:center;
+ width:19px;
+ height:19px;
+ border-radius:50%;
+ background:var(--brand-primary);
+ color:var(--brand-on-primary,#fff);
 }
-.affiliatePromo::before{
+.tutorialAnchor[data-tip-visible]::after{
  content:'';
  position:absolute;
- inset-block-start:-5px;
- inset-inline-end:61px;
- width:10px;
- height:10px;
+ inset-block-start:calc(100% + 5px);
+ inset-inline-start:calc(50% - 7px);
+ width:14px;
+ height:14px;
+ border:1px solid var(--tutorial-tip-border);
  border-radius:2px;
- background:var(--action-hover);
+ background:var(--tutorial-tip-background);
  transform:rotate(45deg);
+ pointer-events:none;
 }
-.affiliatePromoCopy strong{display:block;font-size:13px;line-height:1.35}
-.affiliatePromoCopy p{margin:4px 0 0;font-size:12px;line-height:1.45;color:inherit}
-.affiliatePromoClose{
+.tutorialTip{
+ position:absolute;
+ z-index:2;
+ inset-block-start:calc(100% + 12px);
+ inset-inline-end:0;
+ display:grid;
+ grid-template-columns:36px minmax(0,1fr) 44px;
+ align-items:center;
+ gap:8px;
+ box-sizing:border-box;
+ inline-size:min(344px,calc(100vw - 24px));
+ padding:14px 6px 14px 14px;
+ border:1px solid var(--tutorial-tip-border);
+ border-radius:22px;
+ background:var(--tutorial-tip-background);
+ color:#3f2a00;
+ box-shadow:0 7px 0 #ac761643,0 15px 24px #532f001e;
+}
+.tutorialTipIcon{
  display:grid;
  place-items:center;
+ width:36px;
+ height:36px;
+ border-radius:50%;
+ background:#ffed9c;
+ color:var(--brand-primary-strong,#5533be);
+}
+.tutorialTipCopy{margin:0;color:inherit;font-size:14px;font-weight:750;line-height:1.4;overflow-wrap:anywhere}
+.tutorialTipClose{
+ display:grid;
+ place-items:center;
+ align-self:start;
  width:44px;
  height:44px;
- margin-top:-9px;
+ margin-top:-6px;
  padding:0;
  border:0;
  border-radius:50%;
@@ -112,8 +142,8 @@
  cursor:pointer;
  touch-action:manipulation;
 }
-.header .affiliatePromoClose:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
-@media(hover:hover){.affiliate:hover{background:#eaf1ff}.affiliatePromoClose:hover{background:#ffffff26}}
+.header .tutorialTipClose:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
+@media(hover:hover){.affiliate:hover{background:#eaf1ff}.tutorialTipClose:hover{background:#7c4d0015}}
 @media(max-width:445px){
  .header .balance{padding-left:8px;gap:0}
  .header .balance>svg{display:none}
@@ -121,4 +151,7 @@
 @media(max-width:419px){
  .header .balance{padding-left:5px}
  .header .balanceAmount{font-size:12px}
+}
+@media(max-width:399px){
+ .header[data-registered] .brandName{display:none}
 }

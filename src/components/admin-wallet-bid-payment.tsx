@@ -1,6 +1,6 @@
 'use client';
 import type {readWalletBidPayment} from '@/modules/admin/wallet-bid-payment';
-import {formatEtb} from '@/lib/money';
+import {formatBidFee,formatEtb} from '@/lib/money';
 import {centsToEtb,eat,ErrorNotice,Status,useAdminRead} from './admin-ui';
 import {AdminPaymentSkeleton} from './admin-payment-state';
 
@@ -18,7 +18,7 @@ export function AdminWalletBidPayment({id}:{id:string}){
     <div><dt>Product</dt><dd>{item.title}</dd></div>
     <div><dt>Auction</dt><dd>{item.auctionCode}</dd></div>
     <div><dt>Accepted</dt><dd>{eat(item.createdAt)}</dd></div>
-    <div><dt>Submission fee</dt><dd>{formatEtb(item.grossFee)}</dd></div>
+    <div><dt>Submission fee</dt><dd>{formatBidFee(item.grossFee)}</dd></div>
     <div><dt>Coupon discount</dt><dd>{formatEtb(item.discountPoints)}</dd></div>
     <div><dt>Paid from wallet</dt><dd>{formatEtb(centsToEtb(item.amountCents))}</dd></div>
    </dl>

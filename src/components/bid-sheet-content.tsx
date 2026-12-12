@@ -5,12 +5,13 @@ import {ArrowLeft,ChevronDown,LoaderCircle,Plus,Ticket,Wallet,X} from 'lucide-re
 import type {CatalogAuction} from '@/modules/auctions/catalog';
 import type {getOwnBidState} from '@/modules/auctions/bids';
 import type {WalletBalance} from '@/modules/wallet/balance';
-import {isSubmissionFeeOnly} from '@/modules/auctions/rules';
-import {centsToEtb,etbToCents,formatEtb} from '@/lib/money';
+import {V5_MAX_DISTINCT_BIDS,isSubmissionFeeOnly} from '@/modules/auctions/rules';
+import {centsToEtb,etbToCents,formatBidFee,formatEtb} from '@/lib/money';
 import {normalizeBidDraft,normalizePaymentPhone,previewBidFees,validateBidDraft,type BidBatchQuote,type BidBatchReceipt,type BidDraftError} from '@/lib/bid-batch-client';
 import {ChapaClientError,requestChapaJson,type ChapaCheckoutConfig,type WalletPaymentShortfall} from '@/lib/chapa-client';
 import {bidQuoteAttemptFor,loadBidQuote,walletBidAttemptKey,type BidQuoteAttempt} from '@/lib/bid-quote-readiness';
 import {paymentPhoneProblem,paymentPhoneProblemMessage} from '@/lib/payment-phone';
+import {REGISTERED_PAYMENT_PHONE_URL,type RegisteredPaymentPhone} from '@/lib/registered-payment-phone';
 import {defaultBidRangeStep,previewBidRange,type BidRangeError} from '@/lib/bid-range';
 import {clearBidWalletRecovery,readBidWalletRecovery,retainBidWalletRecovery} from '@/lib/bid-wallet-recovery';
 import {clearWalletBidCommand,readWalletBidCommand,recoverWalletBidCommand,retainWalletBidCommand,submitWalletBidCommand,walletBidDefinitiveRejection,type WalletBidCommand,type WalletBidTarget} from '@/lib/wallet-bid-command';
@@ -36,7 +37,7 @@ import {publishWalletBidReceipt} from './wallet-bid-cache';
 import {auctionDetailUrl,isNewerAuction} from './auction-query';
 import styles from './bid-payment-sheet.module.css';
 import reference from './reference-bid-checkout.module.css';
-import {ReferencePaymentMethods,ReferencePaymentPhone,referencePaymentProviders as providers} from './reference-payment-methods';
+import {ReferencePaymentMethods,ReferencePaymentPhone,ReferenceRegisteredNumberButton,referencePaymentProviders as providers} from './reference-payment-methods';
 import {CatalogImage} from './catalog-image';
 const WalletTopUp=dynamic(()=>import('./wallet-top-up'),{ssr:false});
 type Method='wallet'|typeof providers[number]['slug'];
@@ -69,9 +70,8 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const [numberMode,setNumberMode]=useState<'individual'|'range'>('individual'),[rangeFrom,setRangeFrom]=useState(''),[rangeTo,setRangeTo]=useState(''),[rangeStep,setRangeStep]=useState<string|null>(null);
  const [method,setMethod]=useState<Method|null>(restoredMethod&&['wallet','telebirr','mpesa','cbebirr'].includes(restoredMethod)?restoredMethod as Method:null),[phone,setPhone]=useState(restoredPhone);
  const [quote,setQuote]=useState<BidBatchQuote|null>(initialChapaId?walletRecovery??originalQuote:null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [registeredPhoneStatus,setRegisteredPhoneStatus]=useState<'idle'|'loading'|'filled'|'unavailable'|'error'>('idle');
- const registeredPhoneRequest=useRef<AbortController|null>(null),queryIdentityRef=useRef(queryIdentity),previousQueryIdentity=useRef(queryIdentity);
- queryIdentityRef.current=queryIdentity;
+ const [usedRegisteredPhone,setUsedRegisteredPhone]=useState(false);
+ const previousQueryIdentity=useRef(queryIdentity);
  const [receipt,setReceipt]=useState<BidBatchReceipt|null>(null),[walletRetry,setWalletRetry]=useState(!!walletRecovery||!!savedWalletCommand),[quoteRetry,setQuoteRetry]=useState(0);
  const [walletCommand,setWalletCommand]=useState<WalletBidCommand|null>(savedWalletCommand),[walletObserving,setWalletObserving]=useState(false),[showProgress,setShowProgress]=useState(!!initialChapaId),showProgressRef=useRef(showProgress);showProgressRef.current=showProgress;
  const initialWalletRecovery=useRef<WalletBidTarget|null>(savedWalletCommand?{command:savedWalletCommand}:walletRecovery?{quote:walletRecovery}:null);
@@ -87,25 +87,6 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  // Dismissing the complete checkout clears its editable draft, never an unknown payment.
  useEffect(()=>()=>{if(queryIdentity)clearBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug)},[queryIdentity,auction.slug]);
  const authenticated=status==='authenticated'&&!!me?.user?.id&&!!queryIdentity,active=known.status==='live'&&(!state||state.open),current=isSubmissionFeeOnly(terms.ruleVersion);
- const fillRegisteredNumber=useCallback(async()=>{
-  if(!authenticated||!queryIdentity||registeredPhoneRequest.current)return;
-  const identity=queryIdentity,controller=new AbortController();registeredPhoneRequest.current=controller;
-  setRegisteredPhoneStatus('loading');
-  try{
-   const response=await fetch('/api/profile/registered-phone',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
-   const result=await response.json().catch(()=>({})) as {phone?:unknown};
-   if(!response.ok)throw new Error('Registered phone unavailable');
-   if(queryIdentityRef.current!==identity)return;
-   const normalized=typeof result.phone==='string'?normalizePaymentPhone(result.phone):null;
-   if(!normalized){setRegisteredPhoneStatus('unavailable');return}
-   setPhone('0'+normalized.slice(3));setError('');setRegisteredPhoneStatus('filled');
-  }catch{
-   if(controller.signal.aborted||queryIdentityRef.current!==identity)return;
-   setRegisteredPhoneStatus('error');
-  }finally{
-   if(registeredPhoneRequest.current===controller)registeredPhoneRequest.current=null;
-  }
- },[authenticated,queryIdentity]);
  const authResumeRestored=useRef(false),authResumeDraft=useRef<TelegramBidResumeDraft|null>(null);
  authResumeDraft.current=busy||payment.started||receipt||walletRetry?null:{kind:'bid',auctionSlug:auction.slug,auctionCode:auction.code,numbers,input,multiple:true,numberMode,rangeFrom,rangeTo,rangeStep,method:method&&['wallet','telebirr','cbebirr','mpesa'].includes(method)?method as TelegramBidResumeDraft['method']:null};
  useEffect(()=>registerTelegramResumeDraft(me?.user?.id??null,()=>authResumeDraft.current),[me?.user?.id,auction.slug]);
@@ -120,7 +101,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const savedSettings=queryIdentity?readPrivateQuery<ChapaCheckoutConfig>(queryIdentity,TOP_UP_CONFIG_URL,{freshnessMs:60000})?.value:null;
  const methods=usePrivateQuery<ChapaCheckoutConfig>(TOP_UP_CONFIG_URL,{enabled:authenticated&&active,freshnessMs:topUpConfigFreshness(savedSettings)});
  const enabledMethods=methods.data?.enabled?methods.data.methods.filter(item=>providers.some(provider=>provider.slug===item.slug)):[];
- const bounds=state?.terms??full?.terms,rules=bounds?{...bounds,remainingSubmissions:state?.remainingSubmissions??bounds.maxDistinctBids,ownBids:state?.ownBids??[]}:null;
+ const bounds=state?.terms??full?.terms,rules=bounds?{...bounds,remainingSubmissions:Math.min(state?.remainingSubmissions??bounds.maxDistinctBids,V5_MAX_DISTINCT_BIDS),ownBids:state?.ownBids??[]}:null;
  const selectedRangeStep=rangeStep??defaultBidRangeStep(bounds?.stepPoints??'0.01'),rangeDraft=rules?previewBidRange(rangeFrom,rangeTo,selectedRangeStep,numbers,rules):null;
  const values=editing===null?[...numbers,...(input?[input]:[])]:numbers.map((value,index)=>index===editing?input:value);
  const recoveryQuote=walletRetry&&showProgress?quoteAttempt.current?.quote:null;
@@ -130,6 +111,23 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const selectedNumbers=draft.error?(rules?validateBidDraft(numbers,rules).numbers:numbers):draft.numbers;
  const preview=previewBidFees(selectedNumbers.length,terms.entryFeePoints);
  const total=priced?.total??preview.total,totalCents=etbToCents(total),zero=totalCents===0n;
+ const showPaymentPhone=method!=='wallet'&&!zero;
+ // If the launch snapshot expired, refresh it while the player chooses bids.
+ const registeredPhone=usePrivateQuery<RegisteredPaymentPhone>(REGISTERED_PAYMENT_PHONE_URL,{
+  enabled:authenticated&&current&&active&&etbToCents(terms.entryFeePoints)>0n&&!showProgress&&!toppingUp,
+ });
+ const ownedPhone=typeof registeredPhone.data?.phone==='string'?normalizePaymentPhone(registeredPhone.data.phone):null;
+ const registeredPhoneStatus=registeredPhone.error?'error':ownedPhone
+  ?usedRegisteredPhone&&phone==='0'+ownedPhone.slice(3)?'filled':'ready'
+  :registeredPhone.data?'unavailable':'loading';
+ function fillRegisteredNumber(){
+  if(!authenticated||!isPrivateQueryIdentity(queryIdentity))return;
+  if(registeredPhone.error){registeredPhone.reload();return}
+  if(!ownedPhone)return;
+  setPhone('0'+ownedPhone.slice(3));
+  setUsedRegisteredPhone(true);
+  reportError('');
+ }
  const external=method!==null&&method!=='wallet';
  const phoneProblem=paymentPhoneProblem(phone,method??''),normalizedPhone=phoneProblem?null:normalizePaymentPhone(phone),frozen=busy;
  const methodAvailable=(slug:string)=>{
@@ -147,10 +145,9 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  useEffect(()=>{
   if(previousQueryIdentity.current!==queryIdentity){
    const previous=previousQueryIdentity.current;previousQueryIdentity.current=queryIdentity;
-   registeredPhoneRequest.current?.abort();registeredPhoneRequest.current=null;setRegisteredPhoneStatus('idle');
+   setUsedRegisteredPhone(false);
    if(previous!==null)setPhone('');
   }
-  return()=>registeredPhoneRequest.current?.abort();
  },[queryIdentity]);
  useEffect(()=>{if(!toppingUp)onPhaseChange(showProgress?'payment':step==='payment'?'checkout':step==='review'?'review':'entry')},[toppingUp,showProgress,step,onPhaseChange]);
  useEffect(()=>{setWalletFailure(null)},[wallet.updatedAt,fingerprint]);
@@ -371,8 +368,8 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    <ul className={reference.reviewNumbers} aria-label={text('Selected bid numbers','የተመረጡ የጨረታ ቁጥሮች')}>{selectedNumbers.map(number=><li key={number}>{number}</li>)}</ul>
    <dl className={reference.batchBreakdown}>
     <div><dt>{text('Bid count','የጨረታ ብዛት')}</dt><dd>{selectedNumbers.length}</dd></div>
-    <div><dt>{text('Fee per bid','የአንድ ጨረታ ክፍያ')}</dt><dd>{formatEtb(terms.entryFeePoints)}</dd></div>
-    <div><dt>{text('Submission fees','የማቅረቢያ ክፍያ')}</dt><dd>{formatEtb(priced?.grossTotal??preview.grossTotal)}</dd></div>
+    <div><dt>{text('Fee per bid','የአንድ ጨረታ ክፍያ')}</dt><dd>{formatBidFee(terms.entryFeePoints)}</dd></div>
+    <div><dt>{text('Submission fees','የማቅረቢያ ክፍያ')}</dt><dd>{formatBidFee(priced?.grossTotal??preview.grossTotal)}</dd></div>
    </dl>
    <p className={reference.reviewNote}>{text('Only submission fees are charged, not your chosen numbers.','የማቅረቢያ ክፍያ ብቻ ይከፈላል፤ የመረጡት ቁጥር አይከፈልም።')}</p>
   </section>
@@ -392,8 +389,9 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
     <p className={reference.paymentFeeNote}>{text('Only submission fees are charged.','የማቅረቢያ ክፍያ ብቻ ይከፈላል።')}</p>
    </section>
    {fundingNotice&&<p className={reference.notice} role="status" data-bid-funding-notice>{fundingNotice}</p>}
-   <ReferencePaymentMethods name={`${id}-method`} method={method} onChange={value=>{setMethod(value as Method);reportError('')}} available={enabledMethods.map(item=>item.slug)} allowed={methodAvailable} disabled={frozen} wallet={{enabled:walletEnabled&&(walletAvailable!==null||zero),balance:walletAvailable}}>
-    {method!=='wallet'&&!zero&&<ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onUseRegisteredNumber={authenticated?()=>void fillRegisteredNumber():undefined} registeredNumberStatus={registeredPhoneStatus} onChange={value=>{setPhone(value);setRegisteredPhoneStatus('idle');reportError('')}}/>}
+   <ReferencePaymentMethods name={`${id}-method`} method={method} onChange={value=>{setMethod(value as Method);reportError('')}} available={enabledMethods.map(item=>item.slug)} allowed={methodAvailable} disabled={frozen} wallet={{enabled:walletEnabled&&(walletAvailable!==null||zero),balance:walletAvailable}}
+    headerAction={authenticated&&showPaymentPhone?<ReferenceRegisteredNumberButton phoneId={`${id}-phone`} onClick={fillRegisteredNumber} status={registeredPhoneStatus}/>:undefined}>
+    {showPaymentPhone&&<ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} registeredNumberStatus={registeredPhoneStatus} onChange={value=>{setPhone(value);setUsedRegisteredPhone(false);reportError('')}}/>}
    </ReferencePaymentMethods>
    {method==='wallet'&&<div className={reference.balanceNote}><Wallet size={15} aria-hidden="true"/><p>{text('Pay from your LowWin balance.','ከLowWin ቀሪ ሂሳብዎ ይክፈሉ።')}</p><button type="button" onClick={openTopUp}>{text('Add funds','ገንዘብ ያስገቡ')}</button></div>}
    {method==='wallet'&&insufficient&&!zero&&<p className={reference.error} role="status" data-wallet-insufficient>{text(`${formatEtb(total)} is required. Add funds or choose another method.`,`${formatEtb(total)} ያስፈልጋል። ገንዘብ ያስገቡ ወይም ሌላ መንገድ ይምረጡ።`)}</p>}
@@ -412,7 +410,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    {description&&<details className={reference.description}><summary><span className={reference.excerpt}>{description}</span><b><span className={reference.more}>{text('Show more','ተጨማሪ ያሳዩ')}</span><span className={reference.less}>{text('Show less','ያሳንሱ')}</span><ChevronDown size={12} aria-hidden="true"/></b></summary><p>{description}</p></details>}
    <section className={reference.feeStrip} aria-label={text('Auction overview','የጨረታ ማጠቃለያ')} data-bid-fee-summary>
     <div className={reference.feeDetails}>
-     <div className={reference.fee} data-bid-fee><span>{text('Bid fee','የጨረታ ክፍያ')}</span><strong>{formatEtb(terms.entryFeePoints)}</strong></div>
+     <div className={reference.fee} data-bid-fee><span>{text('Bid fee','የጨረታ ክፍያ')}</span><strong>{formatBidFee(terms.entryFeePoints)}</strong></div>
      <span className={reference.bidCount} data-bid-count><Ticket size={13} aria-hidden="true"/><span><strong>{known.bidCount.toLocaleString(am?'am-ET':'en-ET')}</strong> {text('bids','ጨረታዎች')}</span></span>
     </div>
     <div className={reference.timer} data-bid-timer><AuctionCountdown target={known.endsAt} serverNow={serverNow} label="Ends" showLabel={false} onElapsed={()=>{detail.reload();if(authenticated)own.reload()}}/></div>
@@ -425,12 +423,12 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
     {<div className={reference.tabs} role="tablist" aria-label={text('Add bid amounts','የጨረታ መጠኖች ይጨምሩ')} data-bid-range-tabs><button type="button" role="tab" aria-selected={numberMode==='individual'} disabled={frozen} onClick={()=>{setNumberMode('individual');reportError('')}}>{text('One by one','አንድ በአንድ')}</button><button type="button" role="tab" aria-selected={numberMode==='range'} disabled={frozen} onClick={()=>{setNumberMode('range');setInput('');setEditing(null);reportError('')}}>{text('Range','ክልል')}</button></div>}
     {numberMode==='range'?<><div className={reference.rangeRow}>
      <label><span>{text('From','ከ')}</span><input aria-label={text('From amount','የመጀመሪያ መጠን')} data-bid-range-from inputMode="decimal" autoComplete="off" maxLength={19} value={rangeFrom} placeholder={bounds?.minPoints??'0.00'} disabled={frozen} onChange={event=>setDecimal(event.target.value,setRangeFrom)}/></label>
-     <label><span>{text('To','እስከ')}</span><input aria-label={text('To amount','የመጨረሻ መጠን')} data-bid-range-to inputMode="decimal" autoComplete="off" maxLength={19} value={rangeTo} placeholder="0.00" disabled={frozen} onChange={event=>setDecimal(event.target.value,setRangeTo)}/></label>
+     <label><span>{text('To','እስከ')}</span><input aria-label={text('To amount','የመጨረሻ መጠን')} aria-describedby={`${id}-help`} data-bid-range-to inputMode="decimal" autoComplete="off" maxLength={19} value={rangeTo} placeholder={bounds?.maxPoints??'0.00'} disabled={frozen} onChange={event=>setDecimal(event.target.value,setRangeTo)}/></label>
      <label><span>{text('Step','ልዩነት')}</span><input aria-label={text('Step amount','ልዩነት')} data-bid-range-step inputMode="decimal" autoComplete="off" maxLength={19} value={selectedRangeStep} disabled={frozen} onChange={event=>setDecimal(event.target.value,setRangeStep)} aria-invalid={rangeDraft?.error==='step'||undefined}/></label>
      <button type="button" className={reference.add} data-bid-add disabled={frozen||!rangeFrom&&!rangeTo} aria-label={text('Add bid range','የጨረታ ክልል ጨምር')} onClick={addRange}><Plus size={16} aria-hidden="true"/>{text('Add','ጨምር')}</button>
     </div>{rangePresentation}</>:<div className={reference.inputRow}><div className={reference.amountField}><span aria-hidden="true">#</span><input id={id} inputMode="decimal" autoComplete="off" maxLength={19} disabled={frozen} value={input} placeholder={text('Enter bid number','የጨረታ ቁጥር ያስገቡ')} onChange={event=>setDecimal(event.target.value,setInput)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();add()}}} aria-invalid={invalidDraft||undefined} aria-describedby={`${id}-help`}/></div>{<button className={reference.add} type="button" data-bid-add disabled={frozen||!input} aria-label={text(editing===null?'Add bid amount':'Save bid amount',editing===null?'የጨረታ መጠን ጨምር':'የጨረታ መጠን ያስቀምጡ')} onClick={add}><Plus size={16} aria-hidden="true"/>{text(editing===null?'Add':'Save',editing===null?'ጨምር':'አስቀምጥ')}</button>}</div>}
     <p id={`${id}-help`} className={reference.inputHint}>{fieldHelp}</p>
-    {!!numbers.length&&<><div className={reference.chips} aria-label={text('Selected bid amounts','የተመረጡ የጨረታ መጠኖች')}>{numbers.map((number,index)=><span key={number}><button disabled={frozen} type="button" aria-label={text(`Edit ${number}`,`${number} ያስተካክሉ`)} onClick={()=>{setEditing(index);setInput(number);setNumberMode('individual');reportError('')}}>{number}</button><button disabled={frozen} type="button" aria-label={text(`Remove ${number}`,`${number} ያስወግዱ`)} onClick={()=>{setNumbers(values=>values.filter((_,i)=>i!==index));if(editing===index){setEditing(null);setInput('')}else if(editing!==null&&editing>index)setEditing(editing-1);reportError('')}}><X size={12} aria-hidden="true"/></button></span>)}</div><div className={reference.selectionSummary}><span>{text(`${numbers.length} numbers × ${formatEtb(terms.entryFeePoints)}`,`${numbers.length} ቁጥሮች × ${formatEtb(terms.entryFeePoints)}`)}</span><button type="button" disabled={frozen} onClick={()=>{setNumbers([]);setInput('');setEditing(null);reportError('')}}>{text('Clear all','ሁሉንም አጽዳ')}</button></div></>}
+    {!!numbers.length&&<><div className={reference.chips} aria-label={text('Selected bid amounts','የተመረጡ የጨረታ መጠኖች')}>{numbers.map((number,index)=><span key={number}><button disabled={frozen} type="button" aria-label={text(`Edit ${number}`,`${number} ያስተካክሉ`)} onClick={()=>{setEditing(index);setInput(number);setNumberMode('individual');reportError('')}}>{number}</button><button disabled={frozen} type="button" aria-label={text(`Remove ${number}`,`${number} ያስወግዱ`)} onClick={()=>{setNumbers(values=>values.filter((_,i)=>i!==index));if(editing===index){setEditing(null);setInput('')}else if(editing!==null&&editing>index)setEditing(editing-1);reportError('')}}><X size={12} aria-hidden="true"/></button></span>)}</div><div className={reference.selectionSummary}><span>{text(`${numbers.length} numbers × ${formatBidFee(terms.entryFeePoints)}`,`${numbers.length} ቁጥሮች × ${formatBidFee(terms.entryFeePoints)}`)}</span><button type="button" disabled={frozen} onClick={()=>{setNumbers([]);setInput('');setEditing(null);reportError('')}}>{text('Clear all','ሁሉንም አጽዳ')}</button></div></>}
    </>:<p className={reference.notice}>{text('This auction is not open for new bids.','ይህ ጨረታ ለአዲስ ጨረታዎች ክፍት አይደለም።')}</p>}
 
    {own.error&&authenticated&&<p className={reference.error}>{text('Your bid limits could not load.','የጨረታ ገደቦችዎ መጫን አልተቻለም።')} <button type="button" onClick={own.reload}>{text('Retry','እንደገና')}</button></p>}

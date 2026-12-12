@@ -1,4 +1,5 @@
 import type {BilingualText,LegalDocument,FaqEntry} from './help';
+import {V5_MAX_BID_NUMBER,V5_MAX_DISTINCT_BIDS} from '@/modules/auctions/rules';
 const text=(en:string,am:string):BilingualText=>({en,am});
 const definitions=[
  text('LowWin is the digital auction platform operating through a Telegram Bot and/or mobile application.','ሎውዊን በቴሌግራም ቦት እና/ወይም በሞባይል መተግበሪያ የሚሠራ ዲጂታል የጨረታ መድረክ ነው።'),
@@ -12,7 +13,7 @@ const eligibility=[
 const winning=[
  text('The lowest number submitted by exactly one participant wins. A number submitted by two or more participants is not unique. For example, if two people choose 1.00 and one chooses 2.00, the 2.00 entry wins.','አንድ ተሳታፊ ብቻ ካቀረባቸው ቁጥሮች ዝቅተኛው ያሸንፋል። ሁለት ወይም ከዚያ በላይ ሰዎች ያቀረቡት ቁጥር ብቸኛ አይደለም። ለምሳሌ፣ ሁለት ሰዎች 1.00 እና አንድ ሰው 2.00 ከመረጡ፣ 2.00 ያቀረበው ያሸንፋል።'),
  text("If no eligible accepted number is unique at the authoritative deadline, the auction is cancelled with no winner. A repeated number never wins, regardless of submission order. Actual paid fees return automatically to participants’ wallets.","በትክክለኛው መዝጊያ ጊዜ ብቸኛ ብቁ የተቀበለ ቁጥር ከሌለ፣ ጨረታው ያለ አሸናፊ ይሰረዛል። የተደገመ ቁጥር መቼም አያሸንፍም፤ የማቅረቢያ ቅደም ተከተል ይህን አይለውጥም። በእውነት የተከፈሉ ክፍያዎች በራስ ሰር ወደ ተሳታፊዎች ዋሌት ይመለሳሉ።"),
- text('Choose a number from 1.00 with at most two decimals and no configured maximum. Up to 100 different numbers per participant are allowed. Consecutive numbers are allowed; do not repeat your own number.','ከ1.00 ጀምሮ እስከ ሁለት የአስርዮሽ ቦታዎች ያለው ቁጥር ይምረጡ፤ የተወሰነ ከፍተኛ ቁጥር የለም። በአንድ ተሳታፊ እስከ 100 የተለያዩ ቁጥሮች ይፈቀዳሉ። ተከታታይ ቁጥሮች ይፈቀዳሉ፤ የራስዎን ቁጥር አይድገሙ።'),
+ text(`Choose a number from 1.00 to ${V5_MAX_BID_NUMBER} with at most two decimal places. You may submit up to ${V5_MAX_DISTINCT_BIDS} different numbers per auction. Consecutive numbers are allowed; do not repeat your own number.`,`ከ1.00 እስከ ${V5_MAX_BID_NUMBER} ድረስ ቢበዛ ሁለት የአስርዮሽ ቦታዎች ያሉትን ቁጥር ይምረጡ። በአንድ ጨረታ እስከ ${V5_MAX_DISTINCT_BIDS} የተለያዩ ቁጥሮች ማቅረብ ይችላሉ። ተከታታይ ቁጥሮች ይፈቀዳሉ፤ የራስዎን ቁጥር አይድገሙ።`),
  text("At least two eligible participants must have accepted bids by the deadline. Otherwise the auction is cancelled with no prize, and actual paid submission fees return automatically to their wallets.","እስከ መዝጊያ ሰዓቱ ጨረታቸው የተቀበለላቸው ቢያንስ ሁለት ብቁ ተሳታፊዎች ያስፈልጋሉ። ካልተሟላ ጨረታው ያለ ሽልማት ይሰረዛል፤ በእውነት የተከፈሉ የማቅረቢያ ክፍያዎች በራስ ሰር ወደ ዋሌታቸው ይመለሳሉ።")
 ];
 const payment=[

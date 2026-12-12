@@ -5,6 +5,7 @@ import {PrivateApiError} from '../auth/private-api';
 import {ChapaError,chapaHash} from '../payments/chapa-provider';
 import {BidError,type BidReceipt} from './bids';
 import {batchChildKey,type BatchLine} from './batch';
+import {V5_MAX_DISTINCT_BIDS} from './rules';
 import {centsToEtb,etbToCents} from '@/lib/money';
 import {walletBidsEnabled} from '../wallet/policy';
 import {bidPurchaseNotificationCopy} from '../notifications/amharic-copy';
@@ -44,7 +45,7 @@ export async function runAtomicCashWalletCommand(client:PrismaClient,binding:Pay
  const totalCents=etbToCents(input.approvedTotal),count=BigInt(input.numbers.length);
  // This is an eligibility bound, not a second rejection policy: the original
  // command retains validation/error precedence for an out-of-bound draft.
- if(count<1n||count>100n||totalCents%count!==0n||input.numbers.some(number=>etbToCents(number)<100n))return null;
+ if(count<1n||count>BigInt(V5_MAX_DISTINCT_BIDS)||totalCents%count!==0n||input.numbers.some(number=>etbToCents(number)<100n))return null;
  const feeCents=totalCents/count,fee=centsToEtb(feeCents),batchId=randomUUID();
  const lines=input.numbers.map((number,position)=>({position,number,grossFee:fee,discount:'0.00',netFee:fee}));
  const quoteHashes=Object.fromEntries(['lowest-unique-v4','lowest-unique-v5'].map(ruleVersion=>[ruleVersion,chapaHash(JSON.stringify({id:batchId,userId,ruleVersion,feeVersion:input.feeVersion,lines,totalCents:String(totalCents)}))]));
