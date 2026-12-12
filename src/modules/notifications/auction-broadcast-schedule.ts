@@ -1,5 +1,8 @@
 const minuteMs=60_000;
 const addisOffsetMs=3*60*minuteMs;
+const dayMs=24*60*minuteMs;
+const scanGraceMs=2*minuteMs;
+export const automaticBroadcastLifetimeMs=30*minuteMs;
 
 export type AuctionBroadcastSchedulePlan={
  enabled:boolean;
@@ -9,22 +12,25 @@ export type AuctionBroadcastSchedulePlan={
  version:number;
 };
 
-/** Return the current minute only; the durable campaign key makes worker polls idempotent. */
+/** Recover a short missed scan by selecting only the latest eligible slot. */
 export function dueAuctionBroadcastMinute(plan:AuctionBroadcastSchedulePlan,now:Date){
  if(!plan.enabled||!plan.enabledAt)return null;
- const minute=Math.floor(now.getTime()/minuteMs)*minuteMs;
- if(minute<plan.enabledAt.getTime())return null;
-
+ const current=now.getTime();
+ const enabledAt=plan.enabledAt.getTime();
+ if(current<enabledAt)return null;
+ let latest=-Infinity;
  const interval=plan.intervalMinutes;
- if(interval){
-  const elapsedMinutes=Math.floor((minute-plan.enabledAt.getTime())/minuteMs);
-  if(elapsedMinutes>0&&elapsedMinutes%interval===0)return new Date(minute);
+ if(interval&&interval>0){
+  const span=interval*minuteMs,slots=Math.floor((current-enabledAt)/span);
+  if(slots>0)latest=enabledAt+slots*span;
  }
-
- if(plan.dailyTimes.length){
-  const addis=new Date(minute+addisOffsetMs);
-  const time=`${String(addis.getUTCHours()).padStart(2,'0')}:${String(addis.getUTCMinutes()).padStart(2,'0')}`;
-  if(plan.dailyTimes.includes(time))return new Date(minute);
+ const addisMidnight=Math.floor((current+addisOffsetMs)/dayMs)*dayMs-addisOffsetMs;
+ for(const time of plan.dailyTimes){
+  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))continue;
+  const [hours,minutes]=time.split(':').map(Number);
+  const today=addisMidnight+(hours*60+minutes)*minuteMs;
+  const slot=today<=current?today:today-dayMs;
+  if(slot>=enabledAt)latest=Math.max(latest,slot);
  }
- return null;
+ return current-latest<scanGraceMs?new Date(latest):null;
 }

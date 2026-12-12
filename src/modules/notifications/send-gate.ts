@@ -1,5 +1,5 @@
 import {Prisma,type PrismaClient} from '@prisma/client';
-import {CAMPAIGN_STOPPED,campaignRootKey} from './campaign-control';
+import {CAMPAIGN_STOPPED,DEADLINE_SUPERSEDED,campaignRootKey} from './campaign-control';
 import {recordNotificationTiming} from './diagnostics';
 import type {ClaimedNotification} from './leases';
 import {notificationDatabasePathReady,notificationSendCapacityReady} from './notification-db-path';
@@ -24,7 +24,7 @@ function assertWorkerSending(row:ClaimedNotification,shouldContinue:()=>boolean)
 }
 
 function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:RecipientGate){
- const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string;scheduledStartAt?:string;automaticPromotion?:boolean;autoPlanVersion?:number};
+ const p=row.payload as {recipientUserId?:string;auctionId?:string;botId?:string;telegramId?:string;bidId?:string;batchId?:string;checkoutId?:string;intentId?:string;settlementId?:string;refundId?:string;scheduledStartAt?:string;scheduledEndsAt?:string;scheduledExpiresAt?:string;automaticPromotion?:boolean;autoPlanVersion?:number};
  const reminder=endingReminder(row.kind);
  const bidId=p.bidId??/^bid:([0-9a-f-]{36}):accepted$/i.exec(row.key)?.[1];
  const automaticPromotion=p.automaticPromotion===true||isAutomaticAuctionPromotionKind(row.kind);
@@ -34,6 +34,7 @@ function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:Re
   outboxId:row.id,leaseToken:row.leaseToken,kind:row.kind,logicalKey,rootKey,recipient,
   payloadUserId:p.recipientUserId,auctionId:p.auctionId,bidId,batchId:p.batchId,checkoutId:p.checkoutId,
   intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,botId,chapaMode,automaticPromotion,scheduledPromotion:p.automaticPromotion===true,autoPlanVersion:p.autoPlanVersion??0,
+  scheduledEndsAt:p.scheduledEndsAt,scheduledExpiresAt:p.scheduledExpiresAt,
   scheduledStartAt:p.scheduledStartAt,upcomingLeadMs:upcomingReminder.leadMs,upcomingGraceMs:upcomingReminder.deliveryGraceMs,
   reminderMinMs:reminder?.minMs,reminderMaxMs:reminder?.maxMs,
  };
@@ -104,6 +105,7 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
     WHEN (SELECT action FROM "AdminAudit" WHERE action IN ('AUCTIONS_MAINTENANCE_HALTED','AUCTIONS_MAINTENANCE_RESUMED') ORDER BY "createdAt" DESC,id DESC LIMIT 1)='AUCTIONS_MAINTENANCE_HALTED' THEN 'MAINTENANCE_PAUSED'
     WHEN o.id IS NULL OR o.state<>'PENDING' OR o."leaseToken" IS DISTINCT FROM ${row.leaseToken} OR o."leaseUntil" IS NULL OR o."leaseUntil"<=stamp.now THEN 'CLAIM_REPLACED'
     WHEN EXISTS(SELECT 1 FROM "Outbox" root WHERE root.key=${rootKey} AND root."lastError"=${CAMPAIGN_STOPPED}) THEN ${CAMPAIGN_STOPPED}
+    WHEN EXISTS(SELECT 1 FROM "Outbox" root WHERE root.key=${rootKey} AND root."lastError"=${DEADLINE_SUPERSEDED}) THEN ${DEADLINE_SUPERSEDED}
     WHEN ${logicalKey??null}::text IS NOT NULL AND NOT EXISTS(SELECT 1 FROM "TelegramDeliveryLease" l WHERE l.key=${logicalKey??null} AND l."leaseToken"=${row.leaseToken} AND l."sentAt" IS NULL AND l."leaseUntil">stamp.now) THEN 'CLAIM_REPLACED'
     WHEN ${!!recipient} AND EXISTS(SELECT 1 FROM "BotChat" c WHERE c."telegramId"=${recipient?.telegramId??null} AND c.blocked) THEN 'CHAT_BLOCKED'
     WHEN ${!!recipient} AND NOT EXISTS(SELECT 1 FROM "BotChat" c WHERE c."telegramId"=${recipient?.telegramId??null} AND c."chatId"=${recipient?.chatId??null} AND NOT c.blocked) THEN 'CHAT_NOT_STARTED'
@@ -134,6 +136,8 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
      EXISTS(SELECT 1 FROM "AuctionBroadcastPlan" plan WHERE plan."auctionId"=${p.auctionId??null} AND (NOT plan.enabled OR ${command.scheduledPromotion} AND plan.version<>${command.autoPlanVersion}))
      OR (${command.scheduledPromotion} AND ${command.autoPlanVersion}<>0 AND NOT EXISTS(SELECT 1 FROM "AuctionBroadcastPlan" plan WHERE plan."auctionId"=${p.auctionId??null}))
     ) THEN 'AUTOMATIC_PROMOTION_DISABLED'
+    WHEN ${command.scheduledPromotion} AND ${command.scheduledExpiresAt??null}::text IS NOT NULL AND (${command.scheduledExpiresAt??null}::timestamptz AT TIME ZONE 'UTC')<=stamp.now THEN 'AUTOMATIC_PROMOTION_EXPIRED'
+    WHEN ${command.scheduledEndsAt??null}::text IS NOT NULL AND EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null} AND to_char(a."endsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') IS DISTINCT FROM ${command.scheduledEndsAt??null}) THEN 'SUPERSEDED_BY_DEADLINE_CHANGE'
     WHEN ${!['AUCTION_ENDED','AUCTION_FEE_REFUNDED'].includes(row.kind)&&(row.kind==='BROADCAST'||row.kind.startsWith('AUCTION_'))&&!!p.auctionId} AND NOT EXISTS(SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" WHERE a.id=${p.auctionId??null} AND a.status IN ('LIVE','SCHEDULED') AND a."endsAt">stamp.now AND product.visible AND a."publishedAt"<=stamp.now AND NOT EXISTS(SELECT 1 FROM "AuctionSettlement" s WHERE s."auctionId"=a.id)) THEN 'AUCTION_RETIRED'
     WHEN ${(row.kind==='BROADCAST'||row.kind==='AUCTION_PUBLISHED')&&!!p.auctionId} AND NOT EXISTS(
      SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" JOIN "Category" pc ON pc.id=product."categoryId" LEFT JOIN "Category" ac ON ac.id=a."categoryId"

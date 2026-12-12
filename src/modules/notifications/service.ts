@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import {notificationRetired,endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind,upcomingReminder} from './policy';
 import {privateNotificationContent} from './private-content';
 import {telegramPhotoFrame} from './telegram-photo-frame';
+import {CAMPAIGN_STOPPED,DEADLINE_SUPERSEDED} from './campaign-control';
 type DB=Prisma.TransactionClient;
 const notificationImage=resolve('public/notification.png');
 const preparedPhotos=new Map<string,Promise<Buffer|null>>();
@@ -54,8 +55,7 @@ export async function enqueueAlert(tx:DB,input:{key:string;kind:string;auctionId
  await materializeAlert(tx,row);return row;
 }
 export async function scheduleAlerts(client:PrismaClient){
- const standard=await scheduleGlobalAlerts(client);
- const custom=await scheduleAutomaticAuctionBroadcasts(client);
+ const [standard,custom]=await Promise.all([scheduleGlobalAlerts(client),scheduleAutomaticAuctionBroadcasts(client)]);
  return standard+custom;
 }
 export {dispatchOne,dispatchBatch,expandPendingCampaigns} from './dispatch';
@@ -66,25 +66,30 @@ const safeDeleteWindowMs=47*60*60*1000;
 
 async function retireAuctionNotifications(tx:DB,auctionId:string,now:Date,endingOnly:boolean){
  const jobKind=endingOnly
-  ?Prisma.sql`(job.kind IN (${Prisma.join(endingKinds)}) OR
-    (job.kind='GLOBAL_CAMPAIGN' AND job.payload->>'deliveryKind' IN (${Prisma.join(endingKinds)})))`
-  :Prisma.sql`job.kind IN (${Prisma.join(promotionKinds)})`;
+  ?Prisma.sql`(job.kind IN (${Prisma.join(endingKinds)}) OR job.payload->>'automaticPromotion'='true' OR
+   (job.kind='GLOBAL_CAMPAIGN' AND (job.payload->>'deliveryKind' IN (${Prisma.join(endingKinds)}) OR job.payload->>'automaticPromotion'='true')))`
+   :Prisma.sql`job.kind IN (${Prisma.join(promotionKinds)})`;
  const jobFilter=Prisma.sql`job.payload ? 'auctionId' AND job.payload->>'auctionId'=${auctionId} AND ${jobKind}`;
- const reason=endingOnly?'SUPERSEDED_BY_DEADLINE_CHANGE':'AUCTION_RETIRED';
+ const reason=endingOnly?DEADLINE_SUPERSEDED:'AUCTION_RETIRED';
  const retiredAt=Prisma.sql`(${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
  const [summary]=await tx.$queryRaw<Array<{matched:number;skipped:number}>>(Prisma.sql`
   WITH jobs AS MATERIALIZED (
-   SELECT job.id,job.key FROM "Outbox" job WHERE ${jobFilter}
+   SELECT job.id,job.key,(${endingOnly} AND job.kind='GLOBAL_CAMPAIGN' AND job.payload->>'rootKey'=job.key) AS root
+   FROM "Outbox" job WHERE ${jobFilter}
   ), inbox_removed AS (
    DELETE FROM "NotificationInbox" inbox USING jobs WHERE inbox.key=jobs.key
-  ), skipped AS (
+  ), retired AS (
    UPDATE "Outbox" job
-   SET state='SKIPPED',"lastError"=${reason},"leaseToken"=NULL,"leaseUntil"=NULL
-   FROM jobs WHERE job.id=jobs.id AND job.state='PENDING'
-   AND (job."leaseUntil" IS NULL OR job."leaseUntil"<=${retiredAt})
-   RETURNING job.id
+   SET state=CASE WHEN job.state='PENDING' AND (job."leaseUntil" IS NULL OR job."leaseUntil"<=${retiredAt}) THEN 'SKIPPED' ELSE job.state END,
+       "lastError"=${reason},
+       "leaseToken"=CASE WHEN job."leaseUntil" IS NULL OR job."leaseUntil"<=${retiredAt} THEN NULL ELSE job."leaseToken" END,
+       "leaseUntil"=CASE WHEN job."leaseUntil"<=${retiredAt} THEN NULL ELSE job."leaseUntil" END
+   FROM jobs WHERE job.id=jobs.id AND job."lastError" IS DISTINCT FROM ${CAMPAIGN_STOPPED}
+    AND ((job.state='PENDING' AND (job."leaseUntil" IS NULL OR job."leaseUntil"<=${retiredAt}))
+      OR (jobs.root AND job.state IN ('PENDING','SENT') AND job."lastError" IS DISTINCT FROM ${reason}))
+   RETURNING job.state
   )
-  SELECT (SELECT count(*) FROM jobs)::int AS matched,(SELECT count(*) FROM skipped)::int AS skipped
+  SELECT (SELECT count(*) FROM jobs)::int AS matched,(SELECT count(*) FROM retired WHERE state='SKIPPED')::int AS skipped
  `);
  if(endingOnly&&!summary.matched)return {...summary,telegramDeletesQueued:0,telegramDeletesUnavailable:0};
 
@@ -94,6 +99,8 @@ async function retireAuctionNotifications(tx:DB,auctionId:string,now:Date,ending
   ?Prisma.sql`message."outboxId" IN (SELECT job.id FROM "Outbox" job WHERE ${jobFilter})`
   :Prisma.sql`message."auctionId"=${auctionId}`;
  const oldestDeletable=Prisma.sql`(${new Date(now.getTime()-safeDeleteWindowMs).toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+ // Let the replacement reminder enter the send queue ahead of the cleanup wave.
+ const deleteDue=endingOnly?Prisma.sql`${retiredAt}+interval '20 seconds'`:retiredAt;
  const [deletions]=await tx.$queryRaw<Array<{telegramDeletesQueued:number;telegramDeletesUnavailable:number}>>(Prisma.sql`
   WITH messages AS (
    UPDATE "TelegramMessage" message
@@ -104,7 +111,7 @@ async function retireAuctionNotifications(tx:DB,auctionId:string,now:Date,ending
    RETURNING message.id,message."testRunId",message."deletionState"
   ), queued AS (
    INSERT INTO "Outbox" (id,key,kind,payload,"testRunId","createdAt","nextAttemptAt")
-   SELECT gen_random_uuid()::text,'telegram-delete:'||id,'TELEGRAM_DELETE',jsonb_build_object('telegramMessageId',id),"testRunId",${retiredAt},${retiredAt}
+   SELECT gen_random_uuid()::text,'telegram-delete:'||id,'TELEGRAM_DELETE',jsonb_build_object('telegramMessageId',id),"testRunId",${retiredAt},${deleteDue}
    FROM messages WHERE "deletionState"='QUEUED'
    ON CONFLICT (key) DO NOTHING
   )
