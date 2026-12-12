@@ -4,6 +4,13 @@
 .details{clear:both;margin:0 0 12px}.details>:first-child{margin-top:0}
 .phone{display:grid;gap:6px;min-width:0}
 .phone label{color:var(--brand-ink);font-size:13px;font-weight:650;line-height:1.5}
+.registeredNumber{display:inline-flex;align-items:center;justify-self:start;gap:7px;min-height:34px;padding:0 10px;border:1px solid #d6e1fc;border-radius:10px;background:#fff;color:var(--brand-primary);font:inherit;font-size:12px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer;touch-action:manipulation;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.registeredNumber:hover:not(:disabled){border-color:var(--brand-primary);background:var(--brand-primary);color:var(--brand-on-primary)}
+.registeredNumber:focus-visible{outline:2px solid var(--brand-primary);outline-offset:3px}
+.registeredNumber:disabled{opacity:.68;cursor:wait}
+.registeredNumber svg{flex:none}
+.phoneStatus{margin:0;color:var(--brand-muted);font-size:12px;line-height:1.45}
+.phoneStatus[data-state=error]{color:#a32a2a}
 .phoneField{display:flex;align-items:center;min-height:52px;padding-inline:13px;border:1px solid var(--brand-line);border-radius:14px;background:#fff}
 .phoneField:focus-within{border-color:var(--brand-primary);box-shadow:0 0 0 3px var(--brand-soft)}
 .methods .phoneField input{width:100%;min-width:0;min-height:50px;padding:0;border:0;outline:0;box-shadow:none;background:transparent;color:var(--brand-ink);caret-color:var(--brand-primary);font:inherit;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}

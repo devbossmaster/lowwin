@@ -1,0 +1,8 @@
+.layer{display:none}
+@media(prefers-reduced-motion:no-preference){
+ .layer{position:fixed;z-index:120;inset:0;display:block;overflow:hidden;pointer-events:none;contain:strict}
+ .layer>span{--drift:10px;position:absolute;left:var(--confetti-left);top:-10px;width:4px;height:7px;border-radius:1px;background:rgb(37 99 235 / 72%);opacity:0;animation:winner-page-rain 8s linear var(--confetti-delay) infinite}
+ .layer>span:nth-child(3n+2){--drift:-9px;background:rgb(124 91 220 / 66%);width:4px;height:6px}
+ .layer>span:nth-child(3n){background:rgb(214 154 49 / 70%);width:5px;height:5px;border-radius:50%}
+ @keyframes winner-page-rain{0%{opacity:0;transform:translate3d(0,0,0) rotate(0)}12%,72%{opacity:.25}100%{opacity:0;transform:translate3d(var(--drift),108vh,0) rotate(360deg)}}
+}

@@ -49,7 +49,15 @@ export function AccountSheet({title,onClose,onBack,onBeforeClose,children,footer
     return()=>{entrance.current?.cancel();entrance.current=null;deactivateNotices();cancelAnimationFrame(frame);window.removeEventListener('resize',fitViewport);viewport?.removeEventListener('resize',fitViewport);element?.removeEventListener('focusin',fitViewport);element?.close();document.body.style.overflow=scroll;requestAnimationFrame(()=>{const target=returnFocusRef?.current??previous;if(target?.isConnected)target.focus({preventScroll:true})})};
   },[activateNotices]);
   useLayoutEffect(()=>{
-    if(presentation==='centered'&&entrance.current){entrance.current.cancel();entrance.current=null}
+    const element=dialog.current;
+    if(presentation==='centered'){
+      if(entrance.current){entrance.current.cancel();entrance.current=null}
+      return;
+    }
+    if(entrance.current||!element?.open||typeof element.animate!=='function'||!('translate' in element.style)||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    entrance.current=animate(element,{translate:['0 100%','0 0%']},{duration:0.24,ease:[0.22,1,0.36,1],onComplete:()=>{
+      element.style.removeProperty('translate');entrance.current=null;
+    }});
   },[presentation]);
   return <dialog ref={dialog} className={styles.sheet} data-size={size} data-layout={layout} data-presentation={presentation} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();close.current()}} onClick={event=>{if(event.target===event.currentTarget){const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)close.current()}}}>
     <div className={styles.handle} aria-hidden="true"/>

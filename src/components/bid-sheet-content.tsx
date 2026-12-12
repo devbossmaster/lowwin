@@ -69,6 +69,9 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const [numberMode,setNumberMode]=useState<'individual'|'range'>('individual'),[rangeFrom,setRangeFrom]=useState(''),[rangeTo,setRangeTo]=useState(''),[rangeStep,setRangeStep]=useState<string|null>(null);
  const [method,setMethod]=useState<Method|null>(restoredMethod&&['wallet','telebirr','mpesa','cbebirr'].includes(restoredMethod)?restoredMethod as Method:null),[phone,setPhone]=useState(restoredPhone);
  const [quote,setQuote]=useState<BidBatchQuote|null>(initialChapaId?walletRecovery??originalQuote:null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [registeredPhoneStatus,setRegisteredPhoneStatus]=useState<'idle'|'loading'|'filled'|'unavailable'|'error'>('idle');
+ const registeredPhoneRequest=useRef<AbortController|null>(null),queryIdentityRef=useRef(queryIdentity),previousQueryIdentity=useRef(queryIdentity);
+ queryIdentityRef.current=queryIdentity;
  const [receipt,setReceipt]=useState<BidBatchReceipt|null>(null),[walletRetry,setWalletRetry]=useState(!!walletRecovery||!!savedWalletCommand),[quoteRetry,setQuoteRetry]=useState(0);
  const [walletCommand,setWalletCommand]=useState<WalletBidCommand|null>(savedWalletCommand),[walletObserving,setWalletObserving]=useState(false),[showProgress,setShowProgress]=useState(!!initialChapaId),showProgressRef=useRef(showProgress);showProgressRef.current=showProgress;
  const initialWalletRecovery=useRef<WalletBidTarget|null>(savedWalletCommand?{command:savedWalletCommand}:walletRecovery?{quote:walletRecovery}:null);
@@ -84,6 +87,25 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  // Dismissing the complete checkout clears its editable draft, never an unknown payment.
  useEffect(()=>()=>{if(queryIdentity)clearBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug)},[queryIdentity,auction.slug]);
  const authenticated=status==='authenticated'&&!!me?.user?.id&&!!queryIdentity,active=known.status==='live'&&(!state||state.open),current=isSubmissionFeeOnly(terms.ruleVersion);
+ const fillRegisteredNumber=useCallback(async()=>{
+  if(!authenticated||!queryIdentity||registeredPhoneRequest.current)return;
+  const identity=queryIdentity,controller=new AbortController();registeredPhoneRequest.current=controller;
+  setRegisteredPhoneStatus('loading');
+  try{
+   const response=await fetch('/api/profile/registered-phone',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
+   const result=await response.json().catch(()=>({})) as {phone?:unknown};
+   if(!response.ok)throw new Error('Registered phone unavailable');
+   if(queryIdentityRef.current!==identity)return;
+   const normalized=typeof result.phone==='string'?normalizePaymentPhone(result.phone):null;
+   if(!normalized){setRegisteredPhoneStatus('unavailable');return}
+   setPhone('0'+normalized.slice(3));setError('');setRegisteredPhoneStatus('filled');
+  }catch{
+   if(controller.signal.aborted||queryIdentityRef.current!==identity)return;
+   setRegisteredPhoneStatus('error');
+  }finally{
+   if(registeredPhoneRequest.current===controller)registeredPhoneRequest.current=null;
+  }
+ },[authenticated,queryIdentity]);
  const authResumeRestored=useRef(false),authResumeDraft=useRef<TelegramBidResumeDraft|null>(null);
  authResumeDraft.current=busy||payment.started||receipt||walletRetry?null:{kind:'bid',auctionSlug:auction.slug,auctionCode:auction.code,numbers,input,multiple:true,numberMode,rangeFrom,rangeTo,rangeStep,method:method&&['wallet','telebirr','cbebirr','mpesa'].includes(method)?method as TelegramBidResumeDraft['method']:null};
  useEffect(()=>registerTelegramResumeDraft(me?.user?.id??null,()=>authResumeDraft.current),[me?.user?.id,auction.slug]);
@@ -122,6 +144,14 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const copy:Record<BidDraftError,[string,string]>={precision:['Enter a number with at most two decimals.','እስከ ሁለት አስርዮሽ ያለው ቁጥር ያስገቡ።'],range:['Choose an amount within the displayed range and step.','በሚታየው ክልል እና ልዩነት ውስጥ መጠን ይምረጡ።'],duplicate:['This amount is already selected or submitted.','ይህ መጠን ተመርጧል ወይም ቀድሞ ቀርቧል።'],limit:[`Choose up to ${Math.max(0,rules?.remainingSubmissions??0)} different numbers.`,`እስከ ${Math.max(0,rules?.remainingSubmissions??0)} የተለያዩ ቁጥሮች ይምረጡ።`]};
  const rangeError=(problem:BidRangeError)=>problem==='step'?text(`Use a positive step that is a multiple of ${bounds?.stepPoints??'0.01'}.`,`ከዜሮ በላይ የሆነና የ ${bounds?.stepPoints??'0.01'} ብዜት የሆነ ልዩነት ያስገቡ።`):problem==='alignment'?text('The range must end exactly on your chosen step.','የክልሉ መጨረሻ ከተመረጠው ልዩነት ጋር መጣጣም አለበት።'):text(...copy[problem]);
  useEffect(()=>{const version=++generation.current;return()=>{if(generation.current===version)generation.current++;controllers.current.forEach(c=>c.abort());controllers.current.clear()}},[queryIdentity]);
+ useEffect(()=>{
+  if(previousQueryIdentity.current!==queryIdentity){
+   const previous=previousQueryIdentity.current;previousQueryIdentity.current=queryIdentity;
+   registeredPhoneRequest.current?.abort();registeredPhoneRequest.current=null;setRegisteredPhoneStatus('idle');
+   if(previous!==null)setPhone('');
+  }
+  return()=>registeredPhoneRequest.current?.abort();
+ },[queryIdentity]);
  useEffect(()=>{if(!toppingUp)onPhaseChange(showProgress?'payment':step==='payment'?'checkout':step==='review'?'review':'entry')},[toppingUp,showProgress,step,onPhaseChange]);
  useEffect(()=>{setWalletFailure(null)},[wallet.updatedAt,fingerprint]);
  useEffect(()=>{if(fundingRetained.current&&queryIdentity&&!receipt&&!payment.started)retainBidFundingDraft(getMiniQueryClient(),queryIdentity,auction.slug,{numbers:draft.error?numbers:draft.numbers,method:method??'wallet',phone})},[queryIdentity,auction.slug,fingerprint,numbers,method,phone,receipt,payment.started]);
@@ -363,7 +393,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
    </section>
    {fundingNotice&&<p className={reference.notice} role="status" data-bid-funding-notice>{fundingNotice}</p>}
    <ReferencePaymentMethods name={`${id}-method`} method={method} onChange={value=>{setMethod(value as Method);reportError('')}} available={enabledMethods.map(item=>item.slug)} allowed={methodAvailable} disabled={frozen} wallet={{enabled:walletEnabled&&(walletAvailable!==null||zero),balance:walletAvailable}}>
-    {method!=='wallet'&&!zero&&<ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onChange={value=>{setPhone(value);reportError('')}}/>}
+    {method!=='wallet'&&!zero&&<ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onUseRegisteredNumber={authenticated?()=>void fillRegisteredNumber():undefined} registeredNumberStatus={registeredPhoneStatus} onChange={value=>{setPhone(value);setRegisteredPhoneStatus('idle');reportError('')}}/>}
    </ReferencePaymentMethods>
    {method==='wallet'&&<div className={reference.balanceNote}><Wallet size={15} aria-hidden="true"/><p>{text('Pay from your LowWin balance.','ከLowWin ቀሪ ሂሳብዎ ይክፈሉ።')}</p><button type="button" onClick={openTopUp}>{text('Add funds','ገንዘብ ያስገቡ')}</button></div>}
    {method==='wallet'&&insufficient&&!zero&&<p className={reference.error} role="status" data-wallet-insufficient>{text(`${formatEtb(total)} is required. Add funds or choose another method.`,`${formatEtb(total)} ያስፈልጋል። ገንዘብ ያስገቡ ወይም ሌላ መንገድ ይምረጡ።`)}</p>}

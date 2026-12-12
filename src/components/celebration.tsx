@@ -11,9 +11,9 @@ export function WinnerCelebration({id}:{id:string}){
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
   if(!target||motion.matches||document.hidden)return;
 
-  let ended=false,confetti:CreateTypes|undefined;
+  let ended=false,confetti:CreateTypes|undefined,timer:ReturnType<typeof setInterval>|undefined;
   const stop=()=>{
-   ended=true;clearTimeout(start);confetti?.reset();
+   ended=true;clearTimeout(start);if(timer)clearInterval(timer);confetti?.reset();
   };
   const start=setTimeout(()=>{
    void import('canvas-confetti').then(({default:library})=>{
@@ -21,9 +21,13 @@ export function WinnerCelebration({id}:{id:string}){
     // The dialog is in the browser's top layer, so its own canvas can appear
     // above the artwork and remains inert to pointers and keyboard focus.
     confetti=library.create(target,{resize:true,disableForReducedMotion:true});
-    const options={spread:68,startVelocity:22,ticks:42,gravity:.72,particleCount:22,scalar:.74,colors:['#2563eb','#1738b5','#73b6ff','#f4ca65']};
-    void confetti({...options,angle:64,origin:{x:.13,y:.77}});
-    void confetti({...options,angle:116,origin:{x:.87,y:.77}});
+    const burst=()=>{
+     if(!confetti||ended)return;
+     const options={spread:62,startVelocity:18,ticks:42,gravity:.74,particleCount:7,scalar:.68,colors:['#2563eb','#1738b5','#73b6ff','#f4ca65']};
+     void confetti({...options,angle:66,origin:{x:.16,y:.76}});
+     void confetti({...options,angle:114,origin:{x:.84,y:.76}});
+    };
+    burst();timer=setInterval(burst,3000);
    }).catch(stop);
   },175);
   const visibility=()=>{if(document.hidden||motion.matches)stop()};

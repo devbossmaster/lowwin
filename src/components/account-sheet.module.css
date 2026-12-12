@@ -87,6 +87,12 @@
  background:var(--brand-surface);
  color:var(--action-pressed);
 }
+.sheet[data-layout=home-welcome] .header button:focus-visible {
+ outline-color:#d6d7dc;
+}
+.sheet[data-layout=tutorial] .header button:focus-visible {
+ outline-color:#d6d7dc;
+}
 .sheet[data-layout=home-welcome] .body {
  padding:0;
 }

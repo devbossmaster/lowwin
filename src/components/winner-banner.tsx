@@ -27,14 +27,14 @@ export function WinnerBanner({auction,className,priority=false,eager=false,compa
  if(!data)return null;
  return <div className={`${styles.banner}${className?' '+className:''}`} data-winner-banner data-compact={compact||undefined} data-photo={data.banner?'banner':data.photo?'winner':'product'}>
   <div className={styles.image}><CatalogImage key={data.image} src={data.image} alt={data.banner?(am?`${data.title} — የአሸናፊ ባነር`:`Winner banner for ${data.title}`):data.photo?(am?`${data.title} — የአሸናፊው ፎቶ`:`Winner photograph for ${data.title}`):data.title} className={data.photo&&!data.banner?styles.person:styles.product} priority={priority} eager={eager} winner={!!(data.banner||data.photo)} sizes={sizes}/></div>
-  {!data.banner&&<>
+  {!data.banner&&
    <div className={styles.copy}>
     <div className={styles.result}><span className={styles.resultLabel}><MiniPhrase en={data.number?'Winning number':'Winning amount'} am={data.number?'ያሸነፈው ቁጥር':'ያሸነፈው መጠን'}/></span><strong className={styles.value} data-long={data.value.length>12||undefined}>{data.value}</strong></div>
    </div>
-   <span className={styles.badge} data-centered={centerBadge||undefined}>
-    {centerBadge?<Gift size={15} aria-hidden="true"/>:<Trophy size={12} aria-hidden="true"/>}
-    <MiniPhrase en="Winner" am="አሸናፊ"/>
-   </span>
-  </>}
+  }
+  <span className={styles.badge} data-centered={centerBadge||undefined} data-winner-badge>
+   {centerBadge?<Gift size={15} aria-hidden="true"/>:<Trophy size={12} aria-hidden="true"/>}
+   <MiniPhrase en="Winner" am="አሸናፊ"/>
+  </span>
  </div>;
 }

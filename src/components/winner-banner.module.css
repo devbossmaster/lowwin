@@ -2,7 +2,7 @@
 .banner{position:relative;isolation:isolate;width:100%;aspect-ratio:1840/800;min-width:0;overflow:hidden;background:var(--brand-soft);color:var(--action-ink);container-type:inline-size;text-align:left}
 .image{position:absolute;inset:0;overflow:hidden}.image>img{display:block!important;width:100%!important;height:100%!important;margin:0!important;object-fit:cover!important}.image>.person{object-position:center 30%}
 .copy{position:absolute;inset:0}
-.badge{position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border-radius:18px;background:var(--action-primary);color:var(--action-ink);font-size:clamp(9px,2.4cqw,11px);font-weight:750;line-height:1.2;text-transform:uppercase;white-space:nowrap}.badge>svg{width:1.1em;height:1.1em;flex:none}
+.badge{position:absolute;z-index:2;top:10px;left:10px;display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border-radius:18px;background:var(--action-primary);color:var(--action-ink);font-size:clamp(9px,2.4cqw,11px);font-weight:750;line-height:1.2;text-transform:uppercase;white-space:nowrap}.badge>svg{width:1.1em;height:1.1em;flex:none}
 .result{position:absolute;right:10px;bottom:10px;display:grid;gap:2px;max-width:44%;padding:8px 12px;border-radius:14px;background:var(--action-pressed);color:var(--action-ink);text-align:center}
 .resultLabel{font-size:clamp(8px,2.2cqw,10px);font-weight:550;line-height:1.2}
 .value{font-size:clamp(19px,6.8cqw,30px);font-weight:800;line-height:1.1;letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.value[data-long]{font-size:clamp(14px,4.5cqw,22px)}
