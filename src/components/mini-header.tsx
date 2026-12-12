@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
-import {useId,useRef} from 'react';
-import {CircleHelp,Gift,LogIn,Play,Plus,Wallet,X} from 'lucide-react';
+import {useEffect,useId,useRef} from 'react';
+import {CircleHelp,CirclePlay,Gift,LogIn,Play,Plus,Wallet,X} from 'lucide-react';
 import {AlertBell} from './alert-bell';
 import {WalletTopUpTrigger} from './wallet-top-up-trigger';
 import {WalletOverviewTrigger} from './wallet-overview-trigger';
@@ -18,6 +18,8 @@ import {BrandMark} from './brand-mark';
 import {MiniAccountAction} from './mini-account-action';
 import {IntentPrefetchLink} from './intent-prefetch-link';
 
+const TUTORIAL_TIP_DURATION_MS=4000;
+
 export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}:{showTutorialTip:boolean;onOpenTutorial:(trigger:HTMLButtonElement)=>void;onDismissTutorialTip:()=>void}){
  const {language}=useMiniLocale();
  const {status,me,queryIdentity,openRegistration,environment}=useTelegram(),am=language==='am',path=usePathname();
@@ -27,6 +29,25 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
  const wallet=usePrivateQuery<WalletBalance>('/api/wallet',{enabled:registered&&path==='/',freshnessMs:15000,pollMs:60000});
  const tutorialTipId=useId();
  const tutorialButton=useRef<HTMLButtonElement>(null);
+ const tipCloseButton=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{
+  if(!showTutorialTip||path!=='/')return;
+  let timer:number|undefined;
+  function scheduleDismissal(){
+   window.clearTimeout(timer);
+   if(document.hidden)return;
+   timer=window.setTimeout(()=>{
+    if(document.activeElement===tipCloseButton.current)tutorialButton.current?.focus({preventScroll:true});
+    onDismissTutorialTip();
+   },TUTORIAL_TIP_DURATION_MS);
+  }
+  scheduleDismissal();
+  document.addEventListener('visibilitychange',scheduleDismissal);
+  return()=>{
+   window.clearTimeout(timer);
+   document.removeEventListener('visibilitychange',scheduleDismissal);
+  };
+ },[showTutorialTip,path,onDismissTutorialTip]);
  let amount:string|null=null;
  try{if(wallet.data)amount=centsToEtb(etbToCents(wallet.data.available))}catch{/* Unavailable amounts are never displayed as zero. */}
  if(path!=='/')return null;
@@ -52,9 +73,9 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
   </IntentPrefetchLink>}
   <MiniLanguageMenu/>
   {showTutorialTip&&<aside className={styles.tutorialTip} aria-label={am?'የቪዲዮ መመሪያ':'Video guide'}>
-   <span className={styles.tutorialTipIcon} aria-hidden="true"><Play size={17} fill="currentColor"/></span>
+   <span className={styles.tutorialTipIcon} aria-hidden="true"><CirclePlay size={31} strokeWidth={2.1}/></span>
    <p id={tutorialTipId} className={styles.tutorialTipCopy}>{am?'LowWin እንዴት እንደሚሠራ በዝርዝር ለማወቅ ቪዲዮውን ይመልከቱ።':'Watch the video to see how LowWin works, step by step.'}</p>
-   <button type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={17} aria-hidden="true"/></button>
+   <button ref={tipCloseButton} type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={19} aria-hidden="true"/></button>
   </aside>}
   </nav>
   </div>

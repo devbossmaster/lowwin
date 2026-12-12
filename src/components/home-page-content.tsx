@@ -56,6 +56,7 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
  const {status,registrationOpen,verifyingTelegram,needsReopen}=useTelegram();
  const [tutorial,setTutorial]=useState<'welcome'|'guide'|null>(null);
  const [tutorialTipDismissed,setTutorialTipDismissed]=useState<boolean|null>(null);
+ const [welcomeChecked,setWelcomeChecked]=useState(false);
  const welcomed=useRef(false);
  const heroTutorialButton=useRef<HTMLButtonElement>(null);
  const tutorialTrigger=useRef<HTMLButtonElement|null>(null);
@@ -65,23 +66,25 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
   catch{setTutorialTipDismissed(false)}
  },[]);
  useEffect(()=>{
-  if(!ready&&!error)return;
-  if(tutorial||welcomed.current||homeWelcomeSeen()||!canShowWelcomeUI)return;
+  if((!ready&&!error)||!canShowWelcomeUI)return;
+  if(tutorial||welcomed.current||homeWelcomeSeen()){setWelcomeChecked(true);return}
   const search=new URLSearchParams(location.search);
-  if([...search.keys()].some(key=>!['status','category','sort','q','search'].includes(key)))return;
+  if([...search.keys()].some(key=>!['status','category','sort','q','search'].includes(key))){setWelcomeChecked(true);return}
   const timer=window.setTimeout(()=>{
-   if(document.hidden||document.querySelector('dialog[open]')||homeWelcomeSeen()||welcomed.current)return;
-   welcomed.current=true;
-   markHomeWelcomeSeen();
-   tutorialTrigger.current=heroTutorialButton.current;
-   setTutorial('welcome');
+   if(!document.hidden&&!document.querySelector('dialog[open]')&&!homeWelcomeSeen()&&!welcomed.current){
+    welcomed.current=true;
+    markHomeWelcomeSeen();
+    tutorialTrigger.current=heroTutorialButton.current;
+    setTutorial('welcome');
+   }
+   setWelcomeChecked(true);
   },550);
   return()=>window.clearTimeout(timer);
  },[ready,error,tutorial,canShowWelcomeUI]);
- function dismissTutorialTip(){
+ const dismissTutorialTip=useCallback(()=>{
   setTutorialTipDismissed(true);
   try{sessionStorage.setItem(tutorialTipDismissedKey,'1')}catch{/* This mount still remembers the dismissal. */}
- }
+ },[]);
  function openTutorial(trigger?:HTMLButtonElement){
   welcomed.current=true;
   markHomeWelcomeSeen();
@@ -94,7 +97,7 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
  const content=<HomePageSections view={view} categories={categories} auctions={auctions} counts={summary.data??undefined} winners={winners} query={query} error={!!error} auctionError={currentBatch?.failed} awaitingAuctions={!currentBatch&&!auctions&&href===homeAuctionHref(seedQuery)} onRetry={()=>router.refresh()} onOpenTutorial={openTutorial} tutorialButtonRef={heroTutorialButton}/>;
  return <>
   <div className="home-header-slot" hidden={!ready&&!error}>
-   <MiniHeader showTutorialTip={ready&&!!view?.media&&!tutorial&&canShowWelcomeUI&&tutorialTipDismissed===false}
+   <MiniHeader showTutorialTip={ready&&!!view?.media&&welcomeChecked&&!tutorial&&canShowWelcomeUI&&tutorialTipDismissed===false}
     onOpenTutorial={openTutorial} onDismissTutorialTip={dismissTutorialTip}/>
   </div>
   {content}
