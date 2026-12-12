@@ -22,6 +22,13 @@ describe('separate, safely bound Chapa authorization feedback',()=>{
  it.each(['PENDING','AUTH_NEEDED','SUCCESS'])('clears obsolete rejection only on a valid bound %s response',status=>{
   expect(chapaAuthorizationFeedback(reply(status,null),owned())).toEqual({kind:'waiting'});
  });
+ it('recognizes fee-inclusive current Direct validation as a hint for private Verify',()=>{
+  const direct={...owned(),chargeType:'DIRECT',flowVersion:5,initialization:{apiVersion:'v2',flowVersion:5,flow:'DIRECT'}} as const;
+  const withFee=reply('SUCCESS',null,{amount:4100,service_fee:100});
+  expect(chapaAuthorizationFeedback(withFee,direct)).toEqual({kind:'waiting'});
+  expect(chapaAuthorizationFeedback(withFee,owned())).toBeUndefined();
+  expect(chapaAuthorizationFeedback(reply('SUCCESS',null,{amount:4101,service_fee:100}),direct)).toBeUndefined();
+ });
  it('reports a recognized authorization error while the provider still requests authorization',()=>{
   expect(chapaAuthorizationFeedback(reply('AUTH_NEEDED','INVALID_PIN'),owned())).toEqual({kind:'rejected',code:'INVALID_PIN'});
   expect(chapaAuthorizationFeedback(reply('AUTH_NEEDED','AUTHORIZATION_REQUIRED'),owned())).toEqual({kind:'waiting'});

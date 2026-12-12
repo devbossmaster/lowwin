@@ -121,15 +121,13 @@ describe.skipIf(!database)('direct charges and atomic batches on isolated Postgr
   expect(await db.referralRedemption.count({where:{couponId:f.coupon!.id}})).toBe(1);expect(await balance(f.user)).toBe('0');
  });
  it('accepts contiguous amounts in any order while retaining duplicate and fee-version validation',async()=>{const f=await fixture({numbers:['2']});const contiguous=await quoteBidBatch(db,f.user,{key:randomUUID(),auctionSlug:f.auction.slug,numbers:['1.04','1.01','1.03','1.02'],feeVersion:1});expect(contiguous.entryCount).toBe(4);expect(contiguous.lines.map(line=>line.number)).toEqual(['1.04','1.01','1.03','1.02']);await expect(quoteBidBatch(db,f.user,{key:randomUUID(),auctionSlug:f.auction.slug,numbers:['2','2.00'],feeVersion:1})).rejects.toMatchObject({code:'OWN_DUPLICATE'});await expect(quoteBidBatch(db,f.user,{key:randomUUID(),auctionSlug:f.auction.slug,numbers:['3'],feeVersion:99})).rejects.toMatchObject({code:'TERMS_CHANGED'})});
- it('accepts the reported Chapa fee on Direct verification but fulfills only the saved batch principal',async()=>{
+ it('keeps the exact principal requirement for a historical Direct batch',async()=>{
   const f=await fixture({fee:1,numbers:['6']}),order=await f.start();
   expect(order.amountCents).toBe('100');
   f.alter(data=>({...data,amount:103,service_fee:3}));
-  expect(await f.verify(order.id)).toMatchObject({status:'BID_ACCEPTED',amount:'1.00'});
-  expect(await db.bid.count({where:{userId:f.user,auctionId:f.auction.id}})).toBe(1);
-  expect((await db.bid.findFirstOrThrow({where:{userId:f.user,auctionId:f.auction.id}})).amount.toString()).toBe('6');
-  expect(await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id},select:{amountCents:true,serviceFeeCents:true}})).toEqual({amountCents:100n,serviceFeeCents:3n});
-  expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(1);
+  expect(await f.verify(order.id)).toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',amount:'1.00'});
+  expect(await db.bid.count({where:{userId:f.user,auctionId:f.auction.id}})).toBe(0);
+  expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(0);
   expect(await balance(f.user)).toBe('0');
  });
  it('uses one external charge for three entries and settles duplicate concurrent verification once',async()=>{
@@ -171,12 +169,12 @@ describe.skipIf(!database)('direct charges and atomic batches on isolated Postgr
   expect((await db.chapaWebhookEvent.findUniqueOrThrow({where:{id:event.id}})).status).toBe('PROCESSED');
   expect(await balance(f.user)).toBe('0');expect(await db.bid.count({where:{userId:f.user}})).toBe(0);expect(await db.operation.count({where:{userId:f.user,scope:'CHAPA_RECEIPT'}})).toBe(0);
  });
- it.each(['PENDING','AUTH_NEEDED'])('refreshes an active direct %s prompt after five seconds in its first minute while retaining USSD validation',async status=>{
+ it.each(['PENDING','AUTH_NEEDED'])('refreshes an active direct %s prompt after four seconds while retaining USSD validation',async status=>{
   const f=await fixture(),order=await f.start();f.setStatus(status);
   await db.chapaCheckout.update({where:{id:order.id},data:{attempts:20}});
   const before=Date.now();expect(await f.verify(order.id)).toMatchObject({status,verificationState:'VERIFIED'});
   const stored=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
-  expect(stored.nextCheckAt.getTime()).toBeGreaterThanOrEqual(before+5000);expect(stored.nextCheckAt.getTime()).toBeLessThanOrEqual(Date.now()+5000);
+  expect(stored.nextCheckAt.getTime()).toBeGreaterThanOrEqual(before+4000);expect(stored.nextCheckAt.getTime()).toBeLessThanOrEqual(Date.now()+4000);
   expect(f.validate).toHaveBeenCalledOnce();expect(f.lookup).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('0');
  });
  it('retains growing recovery backoff after the direct authorization expires without claiming a failed payment',async()=>{

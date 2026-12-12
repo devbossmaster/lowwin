@@ -9,3 +9,16 @@
 .banner[data-photo=winner]{background:var(--action-pressed)}.banner[data-photo=winner] .image{left:56%}.banner[data-photo=winner] .copy{width:56%}.banner[data-photo=winner] .result{left:12px;right:auto;bottom:12px;padding:0;max-width:90%;text-align:left}
 
 .banner[data-compact]{background:color-mix(in srgb,var(--action-primary) 7%,var(--brand-surface))}.banner[data-compact] .badge{top:7px;left:7px;padding:4px 7px;font-size:9px}.banner[data-compact] .result{right:7px;bottom:7px;left:auto;max-width:48%;padding:5px 8px;border-radius:12px;text-align:center}.banner[data-compact] .resultLabel{font-size:8px}.banner[data-compact] .value{font-size:20px}.banner[data-compact][data-photo=winner] .image{inset:0}.banner[data-compact][data-photo=winner] .image img{object-fit:contain!important}.banner[data-compact][data-photo=winner] .copy{width:100%}
+
+.badge[data-centered] {
+ left:50%;
+ transform:translateX(-50%);
+ gap:6px;
+ padding:6px 11px;
+ background:var(--action-pressed);
+}
+.badge[data-centered]>svg {
+ width:15px;
+ height:15px;
+ color:#ffe08a;
+}

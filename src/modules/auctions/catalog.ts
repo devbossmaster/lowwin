@@ -251,7 +251,16 @@ export async function listQuickLiveAuctions(page=1){return listQuickAuctions('li
 
 // One bounded aggregate, with the same publication/visibility/terms and tagged
 // preview boundary as catalogWhere. No product cards or private records load.
-export async function getAuctionSummary(now?:Date){
+export async function getAuctionSummary(now?:Date,filters?:Pick<CatalogQuery,'category'|'q'>){
+  if(filters?.category||filters?.q){
+    const at=now??await serverNow();
+    const query=catalogQuerySchema.parse(filters);
+    const [totalLive,totalUpcoming]=await Promise.all([
+      countAuctions({...query,status:'live'},at),
+      countAuctions({...query,status:'upcoming'},at),
+    ]);
+    return {totalLive,totalUpcoming,serverNow:at.toISOString()};
+  }
   return cachedPublicData(`auction-summary:${now?.toISOString()??'current'}`,3000,async()=>{
     const at=now?Prisma.sql`${now.toISOString()}::timestamp`:Prisma.sql`CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`;
     const clock=now?Prisma.sql`${now.toISOString()}::timestamptz`:Prisma.sql`CURRENT_TIMESTAMP`;

@@ -27,7 +27,7 @@ const Flap=memo(function Flap({value,label,animate}:{value:string;label:string;a
 });
 
 /** Update on visible digit changes and resume from the server receipt anchor. */
-export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=true,onElapsed,tiles=false,variant,highlightFinalHour=false}:{target:string;serverNow:string;observedAt?:number;label:string;showLabel?:boolean;onElapsed?:()=>void;tiles?:boolean;variant?:'inline';highlightFinalHour?:boolean}){
+export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=true,onElapsed,tiles=false,variant}:{target:string;serverNow:string;observedAt?:number;label:string;showLabel?:boolean;onElapsed?:()=>void;tiles?:boolean;variant?:'inline'}){
  const {language}=useMiniLocale(),am=language==='am',element=useRef<HTMLSpanElement>(null),elapsed=useRef<string|null>(null),callback=useRef(onElapsed);callback.current=onElapsed;
  const [{remaining,animate},setClock]=useState(()=>({remaining:clocks.initial(target,serverNow,observedAt,Date.now()),animate:false}));
  useEffect(()=>{
@@ -55,22 +55,21 @@ export function AuctionCountdown({target,serverNow,observedAt,label,showLabel=tr
   };
   const schedule=()=>{
    clearTimeout(id);
-   if(highlightFinalHour)timer?.toggleAttribute('data-countdown-active',visible&&!document.hidden);
    if(document.hidden||!visible){setClock(current=>current.animate?{...current,animate:false}:current);return}
    tick();
   };
   schedule();
   const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;schedule()});
-  if(timer)observer?.observe((highlightFinalHour?timer.closest('[data-auction-status]'):null)??timer);
+  if(timer)observer?.observe(timer);
   document.addEventListener('visibilitychange',schedule);window.addEventListener('pageshow',schedule);window.addEventListener('focus',schedule);reduced?.addEventListener('change',schedule);
-  return()=>{clearTimeout(id);observer?.disconnect();timer?.removeAttribute('data-countdown-active');document.removeEventListener('visibilitychange',schedule);window.removeEventListener('pageshow',schedule);window.removeEventListener('focus',schedule);reduced?.removeEventListener('change',schedule)};
- },[target,serverNow,observedAt,variant,highlightFinalHour]);
+  return()=>{clearTimeout(id);observer?.disconnect();document.removeEventListener('visibilitychange',schedule);window.removeEventListener('pageshow',schedule);window.removeEventListener('focus',schedule);reduced?.removeEventListener('change',schedule)};
+ },[target,serverNow,observedAt,variant]);
  const units=countdownUnits(remaining);
  if(remaining===0)return <span ref={element} className="countdown" data-countdown-ended role="timer" aria-live="off">{label==='Starts'?(am?'አሁን ይጀምራል':'Starting now'):(am?'ጨረታው አብቅቷል':'Auction ended')}</span>;
  const unitLabels=am?['ቀን','ሰዓት','ደቂቃ','ሰከንድ']:['days','hrs','min','sec'];
  const finalHour=remaining<=3_600_000;
  const timeLabel=am?`${units[0]} ቀናት ${units[1]} ሰዓታት ${units[2]} ደቂቃዎች ${units[3]} ሰከንዶች`:`${label} in ${units[0]} days ${units[1]} hours ${units[2]} minutes ${units[3]} seconds`;
- return <span ref={element} lang={language} className={`countdown ${styles.countdown} ${variant==='inline'?styles.inline:tiles?styles.large:styles.compact}`} data-countdown-group data-countdown-inline={variant==='inline'||undefined} data-countdown-final-hour={finalHour||undefined} data-countdown-urgent={highlightFinalHour&&finalHour||undefined} data-countdown-large-values={units[0].length>3||undefined} role="timer" aria-live="off" aria-label={finalHour?`${am?'የመጨረሻ ሰዓት':'Final hour'}. ${timeLabel}`:timeLabel}>
+ return <span ref={element} lang={language} className={`countdown ${styles.countdown} ${variant==='inline'?styles.inline:tiles?styles.large:styles.compact}`} data-countdown-group data-countdown-inline={variant==='inline'||undefined} data-countdown-final-hour={finalHour||undefined} data-countdown-large-values={units[0].length>3||undefined} role="timer" aria-live="off" aria-label={finalHour?`${am?'የመጨረሻ ሰዓት':'Final hour'}. ${timeLabel}`:timeLabel}>
   {showLabel&&variant!=='inline'&&<span className={styles.label}>{am?(label==='Starts'?'ይጀምራል በ':'ያበቃል በ'):`${label} in`}</span>}
   {units.map((value,index)=><Flap key={index} value={value} animate={animate} label={unitLabels[index]}/>)}
  </span>;

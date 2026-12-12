@@ -7,7 +7,7 @@ export async function readRequestText(request: Request, maxBytes: number): Promi
   catch(error) {if(error instanceof RequestBodyError)throw error;throw new RequestBodyError(400,'Invalid request encoding.');}
 }
 /** Preserve exact bytes for signatures; decoding/re-encoding may remove a BOM. */
-export async function readRequestBytes(request:Request,maxBytes:number):Promise<Uint8Array>{
+export async function readRequestBytes(request:Request,maxBytes:number,timeoutMs=10000):Promise<Uint8Array>{
   const length = request.headers.get('content-length');
   if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes))
     throw new RequestBodyError(413, 'Request is too large.');
@@ -19,7 +19,7 @@ export async function readRequestBytes(request:Request,maxBytes:number):Promise<
   const chunks: Uint8Array[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new RequestBodyError(408, 'Request timed out.')), 10000);
+    timer = setTimeout(() => reject(new RequestBodyError(408, 'Request timed out.')), timeoutMs);
   });
   try {
     for (;;) {

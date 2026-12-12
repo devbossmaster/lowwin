@@ -28,8 +28,8 @@
 .homeControls{display:flex;gap:8px;align-items:center}
 .homeControls>.bone{width:36px;height:36px;border-radius:50%}
 .homeControls>.bone:first-child{width:80px;height:44px;border-radius:24px}
-.homeStatusTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:3px;border-radius:15px;background:var(--bone-light)}
-.homeStatusTabs>.bone{height:44px;border-radius:12px}
+.homeStatusTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.homeStatusTabs>.bone{height:48px;border-radius:24px}
 .homeAuctionGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 .homeAuctionGrid>.auctionCard:nth-child(n+2){display:none}
 .heroBlock{position:relative;container-type:inline-size;min-width:0;overflow:hidden;border-radius:0;background:#07182d}

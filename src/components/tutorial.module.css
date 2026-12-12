@@ -8,3 +8,21 @@
 .videoError{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;background:#f2f2f7;color:var(--brand-ink,#16202c);text-align:center}.videoError p{margin:0;font-size:14px;line-height:1.6}.videoError button{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--brand-line,#e4e7ec);border-radius:24px;background:#fff;color:var(--action-primary,#2563eb);font:inherit;font-size:14px;font-weight:600;cursor:pointer}.videoError button:focus-visible{outline:2px solid var(--action-primary,#2563eb);outline-offset:3px}
 @media(hover:hover){.play:hover>span{background:var(--action-hover,#1d4ed8)}}
 @media(prefers-reduced-motion:reduce){.play>span{transition:none}.play:active>span{transform:none}}
+
+.guide{display:grid;gap:12px;min-width:0}
+.guideBanner{position:relative;isolation:isolate;aspect-ratio:1840/800;overflow:hidden;border-radius:16px;background:var(--action-pressed)}
+.guideBanner>img{object-fit:cover}
+.guideIntro,.guideNote{margin:0;font-size:12px;line-height:1.6;color:var(--brand-muted-on-soft);overflow-wrap:anywhere}
+.guideSteps{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.guideSteps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:9px;align-items:start}
+.stepIcon{display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:var(--action-disabled);color:var(--action-pressed)}
+.guideSteps strong{display:block;font-size:13px;line-height:1.4;color:var(--brand-ink)}
+.guideSteps p{margin:2px 0 0;color:var(--brand-muted);font-size:12px;line-height:1.5}
+.guideNote{padding:8px 10px;border-radius:10px;background:var(--brand-soft)}
+.watch,.backToGuide{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:6px 14px;border:0;border-radius:24px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.watch{background:var(--action-primary);color:var(--action-ink)}
+.watch:hover{background:var(--action-hover)}
+.watch:focus-visible,.backToGuide:focus-visible{outline:2px solid var(--action-primary);outline-offset:2px}
+.guidePlayer{display:grid;justify-items:center;gap:8px}
+.guidePlayer .video{--video-height:min(580px,calc(var(--sheet-viewport-height,100dvh) - 228px))}
+.backToGuide{justify-self:start;background:var(--action-disabled);color:var(--action-pressed)}

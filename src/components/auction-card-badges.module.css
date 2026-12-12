@@ -1,5 +1,15 @@
 .views{position:absolute;top:12px;right:12px;z-index:2;display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:calc(50% - 18px);padding:5px 8px;border-radius:16px;background:#fff;color:#302b1c;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1;pointer-events:none}
 .views svg{flex:none}.count{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){
+ .homeCard .views>svg {
+  transform-origin:center;
+  animation:view-eye-blink 4.2s ease-in-out;
+ }
+}
+@keyframes view-eye-blink {
+ 0%,32%,38%,75%,81%,100% {transform:scaleY(1)}
+ 35%,78% {transform:scaleY(.12)}
+}
 .card :global(.demo-ribbon){top:45px}
 /* Layout stays on the card body so an open bid sheet is never affected. */
 .card:global(.auction-card)>:global(.auction-card-body){padding:16px 12px 8px}
@@ -59,40 +69,8 @@
 .homeCard:global(.auction-card) .homeFacts.upcomingFacts .homeClock [data-countdown-tile]{--flap-height:29px}
 .homeClock [data-countdown-ended]{font-size:.8125rem}
 .homeCard:global(.auction-card) .homeFacts .homeClock [data-countdown-final-hour] [data-countdown-tile]{
- --flap-face-top:#3b82f6;
- --flap-face-bottom:#2563eb;
  border:0;
- color:#fff;
 }
-.homeClock [data-countdown-final-hour] [data-countdown-unit]>small{color:#536171}
-
-@property --lowwin-auction-frame-angle {
- syntax:'<angle>';
- inherits:false;
- initial-value:0deg;
-}
-.homeCard[data-auction-status=live]:has([data-countdown-urgent])>:global(.auction-card-art)::before{
- content:'';
- position:absolute;
- inset:0;
- padding:2px;
- border-radius:inherit;
- box-shadow:inset 0 0 0 2px #4f7aff;
- pointer-events:none;
-}
-@supports(mask-composite:exclude){
- .homeCard[data-auction-status=live]:has([data-countdown-urgent])>:global(.auction-card-art)::before{
-  background:conic-gradient(from var(--lowwin-auction-frame-angle,0deg),#4f7aff,#9457ff,#f04875,#ffb954,#43d899,#36cdfa,#4f7aff);
-  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
-  mask-composite:exclude;
-  box-shadow:none;
- }
- @media(prefers-reduced-motion:no-preference){
-  .homeCard[data-auction-status=live]:has([data-countdown-urgent])>:global(.auction-card-art)::before{animation:auction-frame 8s linear infinite paused}
-  .homeCard[data-auction-status=live]:has([data-countdown-urgent][data-countdown-active])>:global(.auction-card-art)::before{animation-play-state:running}
- }
-}
-@keyframes auction-frame{to{--lowwin-auction-frame-angle:360deg}}
 
 .homeCard .utilities{align-items:center;margin-top:0}
 .homeCard .terms{min-height:32px;padding:6px 10px;border-radius:10px}

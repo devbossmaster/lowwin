@@ -3,7 +3,7 @@ import {HomePageContent,HomeDataSeed} from '@/components/home-page-content';
 import {homeAuctionHref} from '@/lib/home-filter-query';
 import {publicHomeContent,publicHomeExperience} from '@/modules/admin/public-content';
 import {parseHomeQuery} from '@/modules/auctions/browse-query';
-import {resolveLearnMoreMedia} from '@/lib/learn-more-media';
+import {publicTutorialMedia} from '@/lib/learn-more-media.server';
 import {listHomeAuctions,listCategories,serverNow,type CatalogQuery} from '@/modules/auctions/catalog';
 import {databaseErrorSummary} from '@/lib/database-error';
 import {catalogProductPreview} from '@/lib/catalog-preview';
@@ -19,7 +19,7 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
 async function HomeShellData({clock}:{clock:Promise<Date>}){
  try{
  const [categories,managed,experience,now]=await Promise.all([clock.then(at=>listCategories(at)),publicHomeContent(),publicHomeExperience(),clock]);
- const media=resolveLearnMoreMedia(experience?.video??{youtube:process.env.LOWIN_YOUTUBE_URL,local:process.env.LOWIN_HOW_TO_VIDEO_PATH,poster:process.env.LOWIN_HOW_TO_POSTER_PATH});
+ const media=await publicTutorialMedia(experience?.video);
  return <HomeDataSeed data={{initial:{categories,managed,experience,media,serverNow:now.toISOString()},error:false}}/>;
  }catch(error){console.warn('home_data_unavailable',databaseErrorSummary(error));return <HomeDataSeed data={{error:true}}/>}
 }

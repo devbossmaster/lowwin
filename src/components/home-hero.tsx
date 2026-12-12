@@ -31,7 +31,7 @@ export function HomeHero({copy,videoId,media,experience}:{copy:Copy;videoId?:str
    <div className={styles.bannerArtwork} data-hero-artwork data-showcase={showcase||undefined}><img {...image}/></div>
    <div className={styles.bannerCopy} data-hero-copy><h1 id="home-headline">{headlineParts?<><span>{headlineParts[1]}</span>{' '}<span className={styles.headlineAccent}>{headlineParts[2]}</span></>:headline}</h1><p>{leadParts?<><span>{leadParts[1]}</span>{' '}<span>{leadParts[2]}</span></>:lead}</p></div>
    <div className={styles.introActions}>
-    <button ref={learnButton} className={styles.liveAction} type="button" onClick={()=>setLearn(true)}><MiniPhrase en="How it works?" am="እንዴት ይሠራል?"/><ArrowRight size={16}/></button>
+    <button ref={learnButton} className={styles.liveAction} type="button" aria-haspopup="dialog" onClick={()=>setLearn(true)}><MiniPhrase en="How it works?" am="እንዴት ይሠራል?"/><ArrowRight size={16}/></button>
     <Link href="/winners"><MiniPhrase en="Winners" am="አሸናፊዎች"/><ArrowRight size={15}/></Link>
    </div>
    </div>

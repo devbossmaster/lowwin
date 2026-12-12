@@ -4,6 +4,7 @@ import {AdminLink as Link} from './admin-query';
 import {ArrowUpRight,Clock,CreditCard,ImageIcon,ShieldCheck} from 'lucide-react';
 import {AdminHeading,Empty,ErrorNotice,Pagination,Status,eat,useAdminRead,useQueueParams} from './admin-ui';
 import {AdminDrawer} from './admin-drawer';
+import {AdminTutorialVideo} from './admin-tutorial-video';
 const AdminChapaRecovery=lazy(()=>import('./admin-chapa').then(module=>({default:module.AdminChapaRecovery})));
 const AdminWalletBidPayment=lazy(()=>import('./admin-wallet-bid-payment').then(module=>({default:module.AdminWalletBidPayment})));
 import {formatEtb} from '@/lib/money';
@@ -30,6 +31,7 @@ function LegacyAdminRecords({section}:{section:'transactions'|'refunds'|'referra
  const queue=useQueueParams(),[selected,setSelected]=useState<Row|null>(null),q=queue.params.get('q')??'',status=queue.params.get('status')??'',sort=queue.params.get('sort')??'newest',query=useAdminRead<Data>(`workspace/${section}?${new URLSearchParams({page:String(queue.page),q,status,sort})}`),d=query.data;
  const title={transactions:'Transactions',refunds:'Refunds & compensation',referrals:'Referral rewards',media:'Media library'}[section];
  return <><AdminHeading title={title} description={section==='transactions'?'Payment records across providers. Pending is not payment success; test payments are labeled.':section==='refunds'?'Committed refund and reset-compensation journals. Existing wallet funds remain separate.':section==='referrals'?'Earned entitlements and their recorded redemption evidence.':'Validated product images and original source attribution.'} refresh={query.reload}/>
+ {section==='media'&&<AdminTutorialVideo/>}
  {d?.gateway&&<Gateway value={d.gateway}/>}{d?.configured===false&&<p className="admin-notice">Referral storage is not configured. Existing financial history is preserved.</p>}
  {section==='transactions'&&d?.summary&&<nav className="admin-local-tabs" aria-label="Payment status">{[['','All'],['PENDING','Pending'],['NEEDS_REVIEW','Needs review'],['CREDITED','Credited'],['BID_ACCEPTED','Bid accepted']].map(([value,label])=><button key={value} aria-current={status===value?'page':undefined} onClick={()=>queue.set({status:value,page:'1'})}>{label}<span>{value?d.summary?.find(s=>s.status===value)?.count??0:d.summary?.reduce((sum,s)=>sum+s.count,0)}</span></button>)}</nav>}
  <form className="admin-queue-filter" onSubmit={e=>{e.preventDefault();queue.set({q:String(new FormData(e.currentTarget).get('q')??''),page:'1'})}}><label>Search records<input name="q" key={q} defaultValue={q} placeholder={section==='media'?'Source attribution':'Record or player ID'}/></label><label>Sort<select value={sort} onChange={e=>queue.set({sort:e.target.value,page:'1'})}><option value="newest">Newest first</option><option value="oldest">Oldest first</option>{section==='transactions'&&<option value="amount">Highest amount</option>}</select></label><button>Search</button>{q&&<button type="button" className="secondary" onClick={()=>queue.set({q:'',page:'1'})}>Clear</button>}</form>

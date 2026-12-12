@@ -4,10 +4,10 @@ import {useRouter,useSearchParams} from 'next/navigation';
 import {skipToken,useQuery,useQueryClient} from '@tanstack/react-query';
 import {createContext,useCallback,useContext,useEffect,useState,type ReactNode} from 'react';
 import {ArrowRight,CalendarClock,Radio} from 'lucide-react';
-import type {CatalogQuery,listHomeAuctions,listCategories} from '@/modules/auctions/catalog';
+import type {CatalogQuery,getAuctionSummary,listHomeAuctions,listCategories} from '@/modules/auctions/catalog';
 import type {publicHomeContent,publicHomeExperience} from '@/modules/admin/public-content';
 import type {resolveLearnMoreMedia} from '@/lib/learn-more-media';
-import {catalogFeedUrl,recentWinnersQueryUrl} from '@/lib/catalog-query';
+import {auctionSummaryUrl,catalogFeedUrl,recentWinnersQueryUrl} from '@/lib/catalog-query';
 import {homeAuctionHref,homeFilterQuery} from '@/lib/home-filter-query';
 import {HomeHero} from './home-hero';
 import {MiniHeader} from './mini-header';
@@ -20,11 +20,13 @@ import {resolveHomeCopy} from './home-copy';
 import {MiniPhrase} from './mini-locale';
 import {WinnersClientList,type WinnersData} from './winners-client-list';
 import {readPublicQuery,seedPublicQuery} from './public-query-cache';
+import {usePublicQuery} from './public-query';
 
 import {MiniRouteSkeleton} from './mini-route-skeleton';
 import styles from './home-banner.module.css';
 
 type Shell={managed:Awaited<ReturnType<typeof publicHomeContent>>;experience:Awaited<ReturnType<typeof publicHomeExperience>>;media:ReturnType<typeof resolveLearnMoreMedia>;serverNow:string};
+type AuctionCounts=Awaited<ReturnType<typeof getAuctionSummary>>;
 export type HomeData=Shell&{categories:Awaited<ReturnType<typeof listCategories>>;auctions:Awaited<ReturnType<typeof listHomeAuctions>>};
 type StreamedHome={initial?:Omit<HomeData,'auctions'>;error?:boolean;batch?:{href:string;auctions?:HomeData['auctions'];failed?:boolean}};
 const HomeDataContext=createContext<((data:StreamedHome)=>void)|null>(null);
@@ -45,24 +47,33 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
  const auctions=currentBatch?.auctions??readPublicQuery<HomeData['auctions']>(catalogFeedUrl(query))?.value;
  const winners=readPublicQuery<WinnersData>(recentWinnersQueryUrl())?.value;
  const view=initial??shell.data;
+ const summary=usePublicQuery<AuctionCounts>(auctionSummaryUrl(query),{enabled:!!view&&!!categories,freshnessMs:30000,pollMs:60000});
  useEffect(()=>{if(initial)seedPublicQuery('/api/catalog/categories',initial.categories)},[initial]);
- const content=<HomePageSections view={view} categories={categories} auctions={auctions} winners={winners} query={query} error={!!error} auctionError={currentBatch?.failed} awaitingAuctions={!currentBatch&&!auctions&&href===homeAuctionHref(seedQuery)} onRetry={()=>router.refresh()}/>;
+ const content=<HomePageSections view={view} categories={categories} auctions={auctions} counts={summary.data??undefined} winners={winners} query={query} error={!!error} auctionError={currentBatch?.failed} awaitingAuctions={!currentBatch&&!auctions&&href===homeAuctionHref(seedQuery)} onRetry={()=>router.refresh()}/>;
  return <><div className="home-header-slot" hidden={(!view||!categories)&&!error}><MiniHeader showReferralPromo={!!view&&!!categories}/></div>{content}<HomeDataContext.Provider value={receive}>{children}</HomeDataContext.Provider></>;
 }
 
 /** The public shell remains useful during an outage. Missing resources are
  * unavailable, never empty results; only successful server data enters caches. */
-export function HomePageSections({view,categories,auctions,winners,query,error,auctionError,awaitingAuctions,onRetry}:{view?:Shell;categories?:HomeData['categories'];auctions?:HomeData['auctions'];winners?:WinnersData;query:CatalogQuery;error:boolean;auctionError?:boolean;awaitingAuctions?:boolean;onRetry:()=>void}){
+export function HomePageSections({view,categories,auctions,counts,winners,query,error,auctionError,awaitingAuctions,onRetry}:{view?:Shell;categories?:HomeData['categories'];auctions?:HomeData['auctions'];counts?:AuctionCounts;winners?:WinnersData;query:CatalogQuery;error:boolean;auctionError?:boolean;awaitingAuctions?:boolean;onRetry:()=>void}){
  if((!view||!categories)&&!error)return <MiniRouteSkeleton path="/"/>;
  const upcoming=query.status==='upcoming';
+ // The streamed category snapshot already includes both totals for unsearched feeds.
+ const categoryCounts=query.q?undefined:categories
+  ?.filter(category=>!query.category||category.slug===query.category)
+  .reduce((total,category)=>({totalLive:total.totalLive+category.counts.live,totalUpcoming:total.totalUpcoming+category.counts.upcoming}),{totalLive:0,totalUpcoming:0});
+ const liveCount=counts?.totalLive??categoryCounts?.totalLive??0;
+ const upcomingCount=counts?.totalUpcoming??categoryCounts?.totalUpcoming??0;
  return <>{error&&<div role="status" className={styles.homeNotice}><p><MiniPhrase en="Home could not refresh. Please try again." am="መነሻውን ማደስ አልተቻለም። እንደገና ይሞክሩ።"/></p><HomeRetry onRetry={onRetry}/></div>}
   <HomeHero copy={resolveHomeCopy(view?.managed??null)} media={view?.media??null} experience={view?.experience??null}/>
   <nav className={styles.auctionStatusTabs} aria-label="Auction status">
    <HomeFilterLink href={homeAuctionHref(query,{status:'live'})} aria-current={!upcoming?'page':undefined}>
     <Radio size={16} aria-hidden="true"/><MiniPhrase en="Live" am="ክፍት"/>
+    {liveCount>0&&<span className={styles.statusCount}>{liveCount}</span>}
    </HomeFilterLink>
    <HomeFilterLink href={homeAuctionHref(query,{status:'upcoming'})} aria-current={upcoming?'page':undefined}>
     <CalendarClock size={16} aria-hidden="true"/><MiniPhrase en="Upcoming" am="የሚመጡ"/>
+    {upcomingCount>0&&<span className={styles.statusCount}>{upcomingCount}</span>}
    </HomeFilterLink>
   </nav>
   {categories&&<HomeCategories categories={categories} query={query} home/>}

@@ -23,12 +23,24 @@
 .banner .introActions .liveAction:active{--hero-action-fill:var(--action-pressed,#1e40af)}
 .introActions svg{display:none;flex:none}
 @media(prefers-reduced-motion:reduce){.introActions :is(a,button)::before{transition:none}}
-.auctionStatusTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:8px 16px 0;padding:3px;background:var(--brand-line);border-radius:15px}
-.auctionStatusTabs a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:4px 8px;border:1px solid transparent;border-radius:12px;color:var(--action-disabled-ink);font-size:13px;font-weight:600;line-height:1.4;text-align:center;text-decoration:none}
+.auctionStatusTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 16px 0}
+.auctionStatusTabs a{
+ display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:5px 8px;
+ border:1px solid var(--brand-line);border-radius:24px;background:var(--brand-surface);
+ color:var(--action-pressed);font-size:13px;font-weight:700;line-height:1.4;text-align:center;text-decoration:none;
+}
 .auctionStatusTabs a svg{flex:none}
-.auctionStatusTabs a:hover{color:var(--action-pressed)}
-.auctionStatusTabs a[aria-current=page]{background:#fff;border-color:#fff;color:var(--action-pressed)}
-.auctionStatusTabs a:focus-visible,.categories a:focus-visible{outline:2px solid var(--action-primary);outline-offset:-2px}
+.auctionStatusTabs a:hover{border-color:var(--action-primary)}
+.auctionStatusTabs a[aria-current=page]{background:var(--action-primary);border-color:var(--action-primary);color:var(--action-ink)}
+.auctionStatusTabs a[aria-current=page]:hover{background:var(--action-hover);border-color:var(--action-hover)}
+.auctionStatusTabs a:focus-visible{outline:2px solid var(--action-primary);outline-offset:2px}
+.categories a:focus-visible{outline:2px solid var(--action-primary);outline-offset:-2px}
+.statusCount {
+ display:inline-grid;place-items:center;flex:none;min-width:1.65em;min-height:1.65em;padding-inline:4px;
+ border-radius:999px;background:var(--action-disabled);color:var(--action-pressed);
+ font-size:11px;line-height:1;font-variant-numeric:tabular-nums;
+}
+.auctionStatusTabs a[aria-current=page] .statusCount{background:var(--action-pressed);color:var(--action-ink)}
 .categories{display:flex;gap:6px;padding:4px 16px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.categories::-webkit-scrollbar{display:none}.categories a{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:44px;min-height:44px;padding:0 12px;border-radius:22px;background:transparent;color:#54524c;font-size:12px;font-weight:600;text-decoration:none}.categories a::before{content:"";position:absolute;z-index:-1;inset:5px 0;border-radius:20px;background:#fff}.categories .allCategory{background:transparent;color:#fff}.categories .allCategory::before{background:var(--action-primary,#2563eb)}
 .categories{scroll-padding-inline:16px}.categories a{white-space:nowrap}
 .categoryGroup{display:flex;flex:none;gap:inherit}

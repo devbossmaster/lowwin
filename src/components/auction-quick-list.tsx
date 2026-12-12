@@ -6,7 +6,7 @@ import {CalendarDays,ChevronRight,Clock3,Gavel,RefreshCw,Search,Ticket} from 'lu
 import type {getAuctionSummary,listQuickAuctions} from '@/modules/auctions/catalog';
 import {formatEtb} from '@/lib/money';
 import {formatAddisTimestamp} from '@/lib/addis-time';
-import {quickAuctionListUrl} from '@/lib/catalog-query';
+import {auctionSummaryUrl,quickAuctionListUrl} from '@/lib/catalog-query';
 import {AccountSheet} from './account-sheet';
 import {AuctionCountdown} from './auction-countdown';
 import {CatalogImage} from './catalog-image';
@@ -23,7 +23,7 @@ import headerStyles from './header-panels.module.css';
 
 type Mode='live'|'upcoming';
 type Inventory=Pick<Awaited<ReturnType<typeof listQuickAuctions>>,'items'|'total'|'serverNow'>;
-const summaryUrl='/api/catalog/auctions?view=summary';
+const summaryUrl=auctionSummaryUrl();
 
 /** Close only after navigation commits, so sheet cleanup cannot unwind Link.push. */
 function SheetRouteObserver({onNavigate}:{onNavigate:()=>void}){

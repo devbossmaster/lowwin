@@ -6,7 +6,10 @@ export async function GET(request: Request) {
   const parsed = catalogQuerySchema.safeParse({...params,...((params.view==='home'||feed)&&params.sort===undefined?{sort:'featured'}:{})});
   if (!parsed.success || ((quick||feed) && params.status!==undefined && !['live','upcoming'].includes(params.status))) return Response.json({error:'Invalid catalog query'}, {status:400,headers:{'Cache-Control':'no-store'}});
   try {
-    if(params.view==='summary')return Response.json(await getAuctionSummary(),{headers:{'Cache-Control':'no-store'}});
+    if(params.view==='summary'){
+      const {category,q}=parsed.data;
+      return Response.json(await getAuctionSummary(undefined,{category,q}),{headers:{'Cache-Control':'no-store'}});
+    }
     if(quick){
       const all=params.all==='1',data=await listQuickAuctions(params.status==='upcoming'?'upcoming':'live',all?null:parsed.data.page);
       const {items,total,serverNow}=data;

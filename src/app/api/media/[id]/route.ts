@@ -83,7 +83,7 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
   if(!published){const winner=await readWinnerImage(id,now,rendition);if(winner)return winner}
   let preview:Awaited<ReturnType<typeof requireAdmin>>|null=null;
   if(!published)try{preview=await requireAdmin(db,request.headers,{permission:'catalog'})}catch{return new Response(null,{status:404,headers:adminHeaders})}
-  const media=await db.managedMedia.findUnique({where:{id}});if(!media)return new Response(null,{status:404});
+  const media=await db.managedMedia.findUnique({where:{id,purpose:{not:'TUTORIAL_VIDEO'}}});if(!media)return new Response(null,{status:404});
   if(published&&media.purpose!=='CATALOG')return new Response(null,{status:404,headers:adminHeaders});
   if(!published&&['WINNER_PHOTO','WINNER_BANNER'].includes(media.purpose))try{if(preview?.role!=='OWNER')throw Error('Denied');assertPermission(preview.role,'fulfillment')}catch{return new Response(null,{status:404,headers:adminHeaders})}
   if(published)await storePublishedMedia(id,media.bytes);

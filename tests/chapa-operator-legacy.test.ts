@@ -7,7 +7,7 @@ vi.mock('@prisma/client',()=>({PrismaClient:class{chapaCheckout={findFirst:f.fin
 vi.mock('../src/lib/database-config',()=>({runtimeDatabaseUrl:()=> 'postgresql://unused@127.0.0.1/operator_test'}));
 vi.mock('../src/modules/payments/chapa-provider',()=>({chapaConfigurationFingerprint:()=> 'b'.repeat(64),chapaAvailability:()=>({configured:true,recoveryEnabled:true,enabled:false,mode:'test',credentialFingerprint:'b'.repeat(64)}),chapaTransport:{lookup:f.lookup},parseChapaEvidence:f.parse,isChapaHostedSessionReference:()=>false,ChapaProviderError:class extends Error{}}));
 vi.mock('../src/modules/payments/chapa-metadata',()=>({matchesChapaMetadata:()=>true}));
-vi.mock('../src/modules/payments/chapa-amount-diagnostic',()=>({chapaAmountDiagnostic:()=>({principalCents:'1000'})}));
+vi.mock('../src/modules/payments/chapa-amount-diagnostic',()=>({chapaAmountDiagnostic:(_order:unknown,proof?:unknown)=>({provider:proof?{amountMatch:'EXACT'}:null})}));
 vi.mock('../src/modules/payments/chapa-recovery-binding',()=>({recoveryAuthorizationAction:'CHAPA_CREDENTIAL_RECOVERY_AUTHORIZED',recoveryAuthorizationKey:()=> 'synthetic-recovery',recoveryBindingHash:()=> 'c'.repeat(64)}));
 
 const id='fd855e36-f9b4-4777-b508-f8a2883d9346',merchant='LW123456789012345678',originalArgs=process.argv,originalExitCode=process.exitCode;
@@ -38,7 +38,7 @@ describe('operator commands do not reinterpret retired payments',()=>{
   expect(f.lookup).not.toHaveBeenCalled();expect(f.parse).not.toHaveBeenCalled();expect(f.auditRead).not.toHaveBeenCalled();expect(f.auditCreate).not.toHaveBeenCalled();expect(f.transaction).not.toHaveBeenCalled();expect(globalThis.fetch).not.toHaveBeenCalled();
  });
  it('keeps the explicit v2 diagnostic available without applying a credit',async()=>{
-  Object.assign(f.order,{flowVersion:4,initialization:{apiVersion:'v2'}});const result=await run('diagnostic');expect(result.error).toBeNull();expect(result.output).toMatchObject({apiVersion:'v2',unsupportedLegacy:false,status:'PENDING',creditApplied:false,provider:{evidenceValid:true,status:'SUCCESS'}});expect(f.lookup).toHaveBeenCalledExactlyOnceWith(merchant);expect(f.transaction).not.toHaveBeenCalled();expect(f.auditCreate).not.toHaveBeenCalled();expect(globalThis.fetch).not.toHaveBeenCalled();
+  Object.assign(f.order,{flowVersion:4,initialization:{apiVersion:'v2'}});const result=await run('diagnostic');expect(result.error).toBeNull();expect(result.output).toMatchObject({apiVersion:'v2',unsupportedLegacy:false,status:'PENDING',creditApplied:false,provider:{lookups:{merchant:{evidenceValid:true,status:'SUCCESS',amountMatch:'EXACT',matches:{amount:true}}}}});expect(f.lookup).toHaveBeenCalledExactlyOnceWith(merchant);expect(f.transaction).not.toHaveBeenCalled();expect(f.auditCreate).not.toHaveBeenCalled();expect(globalThis.fetch).not.toHaveBeenCalled();
  });
  it('keeps reviewed v2 recovery inspection available without --confirm audit writes',async()=>{
   Object.assign(f.order,{flowVersion:2,initialization:{apiVersion:'v2'}});const result=await run('recovery');expect(result.error).toBeNull();expect(result.output).toMatchObject({reviewOnly:true,paymentVerified:true,authorizationRecorded:false,creditApplied:false});expect(f.lookup).toHaveBeenCalledExactlyOnceWith(merchant);expect(f.auditRead).toHaveBeenCalledOnce();expect(f.auditCreate).not.toHaveBeenCalled();expect(f.transaction).not.toHaveBeenCalled();expect(globalThis.fetch).not.toHaveBeenCalled();

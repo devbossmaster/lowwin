@@ -30,8 +30,9 @@ async function main(){
    const lookups:Record<string,unknown>={};
    for(const [reference,label] of references)try{
     const raw=await chapaTransport.lookup(reference),proof=parseChapaEvidence(raw);
-    if(proof)report.amounts=chapaAmountDiagnostic(order,proof);
-    lookups[label]={evidenceValid:!!proof,...(proof?{status:proof.status,matches:{merchant:proof.merchantReference===order.merchantReference,amount:proof.amountCents===String(order.amountCents),currency:proof.currency===order.currency,mode:!proof.mode||proof.mode===order.mode,reference:!proof.chapaReference||!order.chapaReference||proof.chapaReference===order.chapaReference||isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,order.mode as 'test'|'live'),metadata:matchesChapaMetadata(order.initialization,proof.meta,order.id)}}:{})};
+    const amounts=chapaAmountDiagnostic(order,proof);
+    if(proof)report.amounts=amounts;
+    lookups[label]={evidenceValid:!!proof,...(proof?{status:proof.status,amountMatch:amounts.provider?.amountMatch,matches:{merchant:proof.merchantReference===order.merchantReference,amount:!!amounts.provider?.amountMatch,currency:proof.currency===order.currency,mode:!proof.mode||proof.mode===order.mode,reference:!proof.chapaReference||!order.chapaReference||proof.chapaReference===order.chapaReference||isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,order.mode as 'test'|'live'),metadata:matchesChapaMetadata(order.initialization,proof.meta,order.id)}}:{})};
    }catch(error){lookups[label]=error instanceof ChapaProviderError?{http:error.httpStatus,code:error.providerCode}:{unavailable:true}}
    report.provider={lookups};
   }

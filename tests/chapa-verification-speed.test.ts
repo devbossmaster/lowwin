@@ -185,6 +185,29 @@ describe('bounded Chapa authorization refresh and private verification',()=>{
   await expect(f.verify()).resolves.toMatchObject({status:'PENDING',pollAfterMs:2000});
   expect(f.lookup).toHaveBeenCalledTimes(2);
  });
+ it.each(['BID','TOP_UP'] as const)('gives active %s USSD one quick verification retry before normal backoff',async purpose=>{
+  const f=fixture({purpose,flowVersion:5,paymentMethod:'mpesa',initialization:{apiVersion:'v2',flowVersion:5,flow:'DIRECT'}});
+  f.lookup.mockRejectedValueOnce(new ChapaProviderError(503,'PROCESSING_FAILED'))
+   .mockRejectedValueOnce(new ChapaProviderError(503,'PROCESSING_FAILED'));
+  await expect(f.verify()).resolves.toMatchObject({status:'AUTH_NEEDED',verificationUnavailable:true,pollAfterMs:4000});
+  vi.advanceTimersByTime(3999);
+  await f.verify();
+  expect(f.lookup).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(1);
+  await expect(f.verify()).resolves.toMatchObject({verificationUnavailable:true,pollAfterMs:30000});
+  expect(f.lookup).toHaveBeenCalledTimes(2);
+  expect(f.row().creditJournalId).toBeNull();
+  vi.advanceTimersByTime(30000);
+  await expect(f.verify()).resolves.toMatchObject({status:'PENDING',pollAfterMs:2000});
+  expect(f.row().verificationRetryAfter).toBeNull();
+ });
+ it('tries both saved lookup references on a documented NOT_FOUND error before scheduling the quick retry',async()=>{
+  const f=fixture({flowVersion:5,paymentMethod:'mpesa',initialization:{apiVersion:'v2',flowVersion:5,flow:'DIRECT'}});
+  f.lookup.mockRejectedValue(new ChapaProviderError(400,'NOT_FOUND'));
+  await expect(f.verify()).resolves.toMatchObject({status:'AUTH_NEEDED',verificationUnavailable:true,pollAfterMs:4000});
+  expect(f.lookup.mock.calls).toEqual([['LWowned'],['CHowned']]);
+  expect(f.row().creditJournalId).toBeNull();
+ });
  it('keeps provider requests outside transactions and publishes only after the transaction commits without waiting for Redis',async()=>{
   const f=fixture(inlinePatch());let inTransaction=false;
   const original=vi.mocked(f.db.$transaction).getMockImplementation()! as any;vi.mocked(f.db.$transaction).mockImplementation(async(operation:any)=>{inTransaction=true;try{return await original(operation)}finally{inTransaction=false}});
@@ -218,14 +241,14 @@ describe('bounded Chapa authorization refresh and private verification',()=>{
   await expect(authorizeDirectCheckout(f.db,'owner',id,{otp:'123456'},undefined,f.transport)).resolves.toMatchObject({status:'PENDING'});
   expect(f.validate).not.toHaveBeenCalled();expect(f.lookup).toHaveBeenCalledExactlyOnceWith('LWowned');
  });
- it('refreshes an active prompt after five seconds and keeps cooldown reads free of provider HTTP',async()=>{
-  const f=fixture();expect(await f.verify()).toMatchObject({status:'PENDING'});expect(f.row().nextCheckAt.getTime()-Date.now()).toBe(5000);
-  await f.verify();vi.advanceTimersByTime(4999);await f.verify();expect(f.validate).toHaveBeenCalledOnce();expect(f.lookup).toHaveBeenCalledOnce();
+ it('refreshes an active Direct prompt after four seconds and keeps cooldown reads free of provider HTTP',async()=>{
+  const f=fixture();expect(await f.verify()).toMatchObject({status:'PENDING'});expect(f.row().nextCheckAt.getTime()-Date.now()).toBe(4000);
+  await f.verify();vi.advanceTimersByTime(3999);await f.verify();expect(f.validate).toHaveBeenCalledOnce();expect(f.lookup).toHaveBeenCalledOnce();
   vi.advanceTimersByTime(1);await f.verify();expect(f.validate).toHaveBeenCalledTimes(2);expect(f.lookup).toHaveBeenCalledTimes(2);
  });
- it('returns to the existing fifteen-second cadence after the first minute',async()=>{
-  const f=fixture({createdAt:new Date(Date.now()-60000)});await f.verify();expect(f.row().nextCheckAt.getTime()-Date.now()).toBe(15000);
-  vi.advanceTimersByTime(14999);await f.verify();expect(f.lookup).toHaveBeenCalledOnce();vi.advanceTimersByTime(1);await f.verify();expect(f.lookup).toHaveBeenCalledTimes(2);
+ it('keeps the four-second Direct cadence after the first minute while authorization is open',async()=>{
+  const f=fixture({createdAt:new Date(Date.now()-60000)});await f.verify();expect(f.row().nextCheckAt.getTime()-Date.now()).toBe(4000);
+  vi.advanceTimersByTime(3999);await f.verify();expect(f.lookup).toHaveBeenCalledOnce();vi.advanceTimersByTime(1);await f.verify();expect(f.lookup).toHaveBeenCalledTimes(2);
  });
  it('serializes simultaneous checks into one validation and private lookup under the lease',async()=>{
   const f=fixture();let release!:()=>void,entered!:()=>void;const gate=new Promise<void>(resolve=>release=resolve),started=new Promise<void>(resolve=>entered=resolve);

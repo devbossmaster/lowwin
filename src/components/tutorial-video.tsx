@@ -8,8 +8,8 @@ import styles from './tutorial.module.css';
 import {lowwinHomeBanner,publicBrandRasters} from '@/lib/brand';
 
 /** No player or external video request is made until the visitor chooses Play. */
-export function TutorialVideo({media}:{media:LearnMoreMedia|null}){
- const [playing,setPlaying]=useState(false),[failed,setFailed]=useState(false),[posterFailed,setPosterFailed]=useState(false);
+export function TutorialVideo({media,startPlaying=false}:{media:LearnMoreMedia|null;startPlaying?:boolean}){
+ const [playing,setPlaying]=useState(startPlaying),[failed,setFailed]=useState(false),[posterFailed,setPosterFailed]=useState(false);
  const {language}=useMiniLocale(),am=language==='am';
  const title=am?'LowWin እንዴት ይሠራል':'How LowWin works';
  const poster=lowwinHomeBanner(language,posterFailed?null:media?.poster);

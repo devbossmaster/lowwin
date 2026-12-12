@@ -369,7 +369,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect(waiting.nextCheckAt.getTime()-waiting.lastPrivateCheckAt!.getTime()).toBe(2000);
   await verifyChapaWebhookCheckout(db,waiting,transport,'SUCCESS');
   const stillWaiting=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
-  expect(stillWaiting.nextCheckAt.getTime()-stillWaiting.lastPrivateCheckAt!.getTime()).toBeGreaterThanOrEqual(5000);
+  expect(stillWaiting.nextCheckAt.getTime()-stillWaiting.lastPrivateCheckAt!.getTime()).toBeGreaterThanOrEqual(4000);
   expect(stillWaiting.creditJournalId).toBeNull();
  });
  it.each(['TOP_UP','BID'] as const)('rechecks a fresh signed Direct %s completion once after two seconds when private evidence still says pending',async purpose=>{
@@ -391,7 +391,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   await f.due();
   await expect(verifyChapaCheckout(db,order.id,undefined,undefined,f.transport)).resolves.toMatchObject({status:'PENDING',completionSignalPending:true});
   const stillWaiting=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
-  expect(stillWaiting.nextCheckAt.getTime()-stillWaiting.lastPrivateCheckAt!.getTime()).toBeGreaterThanOrEqual(5000);
+  expect(stillWaiting.nextCheckAt.getTime()-stillWaiting.lastPrivateCheckAt!.getTime()).toBeGreaterThanOrEqual(4000);
   expect(stillWaiting.creditJournalId).toBeNull();
   expect(f.validate).not.toHaveBeenCalled();
   f.setStatus('SUCCESS');
@@ -470,11 +470,11 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  });
  it('limits ordinary Telebirr verification to two early intervals and honors longer due times',async()=>{
   const f=await fixture(),{order}=await f.start();
-  for(const expected of [2000,2000,5000]){
+  for(const expected of [2000,2000,4000]){
    await expect(f.verify()).resolves.toMatchObject({status:'PENDING'});
    const waiting=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
    if(expected===2000)expect(waiting.nextCheckAt.getTime()-waiting.lastPrivateCheckAt!.getTime()).toBe(2000);
-   else expect(waiting.nextCheckAt.getTime()-waiting.updatedAt.getTime()).toBeGreaterThanOrEqual(4750);
+   else expect(waiting.nextCheckAt.getTime()-waiting.updatedAt.getTime()).toBeGreaterThanOrEqual(expected-250);
   }
   expect(f.lookup).toHaveBeenCalledTimes(3);
   await expect(verifyChapaCheckout(db,order.id,f.user,undefined,f.transport)).resolves.toMatchObject({status:'PENDING'});
@@ -497,7 +497,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   await expect(verify(async()=>{})).resolves.toMatchObject({status:status==='SUCCESS'?'CREDITED':status,providerStatus:status});
   expect(f.lookup).toHaveBeenCalledTimes(2);expect(f.validate).toHaveBeenCalledTimes(status==='SUCCESS'?1:2);
   const next=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}});
-  if(status==='PENDING')expect(next.nextCheckAt.getTime()-next.updatedAt.getTime()).toBeGreaterThanOrEqual(4750);
+  if(status==='PENDING')expect(next.nextCheckAt.getTime()-next.updatedAt.getTime()).toBeGreaterThanOrEqual(3750);
   expect(await balance(f.user)).toBe(status==='SUCCESS'?'40':'0');
   expect(await db.notificationInbox.count({where:{key:`chapa:${order.id}:credited`,userId:f.user}})).toBe(status==='SUCCESS'?1:0);
  });
@@ -595,6 +595,24 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const retry=await f.start();
   expect(retry.order).toMatchObject({id:order.id,status:'CANCELLED',verificationState:'VERIFIED'});
   expect(f.direct).toHaveBeenCalledOnce();expect(f.lookup).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('0');
+ });
+ it.each(['TOP_UP','BID'] as const)('recovers a paid %s after the initialization reply is lost using the private checkout ID echo',async purpose=>{
+  const f=await fixture(purpose),initialize=f.direct.getMockImplementation()!;
+  f.direct.mockImplementationOnce(async request=>{await initialize(request);throw new ChapaProviderError(503,'UNAVAILABLE')});
+  const {order}=await f.start();
+  expect(order).toMatchObject({status:'PENDING',authorizationReference:null});
+  f.setStatus('SUCCESS');f.alter({amount:4100,service_fee:100,meta:undefined});
+  await expect(f.verify()).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
+  expect(await balance(f.user)).toBe('0');
+  f.alter({amount:4100,service_fee:100,meta:{checkout_id:randomUUID()}});
+  await expect(f.verify()).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
+  f.alter({amount:4100,service_fee:100});
+  await expect(f.verify()).resolves.toMatchObject({status:purpose==='BID'?'BID_ACCEPTED':'CREDITED',amount:'40.00',verificationState:'VERIFIED'});
+  await f.verify();
+  expect(f.direct).toHaveBeenCalledOnce();expect(f.validate).not.toHaveBeenCalled();
+  expect(f.lookup.mock.calls).toEqual([[order.merchantReference],[order.merchantReference],[order.merchantReference]]);
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+  expect(await balance(f.user)).toBe(purpose==='BID'?'0':'40');
  });
  it('reconciles the next due checkout even when the oldest are leased or backed off',async()=>{
   const leased=await fixture(),backedOff=await fixture(),ready=await fixture();
@@ -701,6 +719,16 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   f.validate.mockClear();f.setValidation('SUCCESS');f.setStatus('SUCCESS');
   const result=await f.verify();expect(result).toMatchObject({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED',completionSignalPending:false});expect(f.lookup).toHaveBeenCalledTimes(2);expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');await f.verify();expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
   expect(f.validate).toHaveBeenCalledOnce();
+ });
+ it.each(['TOP_UP','BID'] as const)('checks a fee-inclusive %s USSD approval by Chapa reference and settles only the principal',async purpose=>{
+  const f=await fixture(purpose,undefined,'mpesa'),{order}=await f.start();
+  f.setValidation('SUCCESS');f.setStatus('SUCCESS');f.alter({amount:4100,service_fee:100});
+  await expect(f.verify()).resolves.toMatchObject({status:purpose==='BID'?'BID_ACCEPTED':'CREDITED',amount:'40.00',verificationState:'VERIFIED'});
+  expect(f.validate).toHaveBeenCalledExactlyOnceWith({reference:order.authorizationReference,paymentMethod:'mpesa'});
+  expect(f.lookup).toHaveBeenCalledExactlyOnceWith(order.authorizationReference);
+  await f.verify();expect(f.direct).toHaveBeenCalledOnce();
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+  expect(await balance(f.user)).toBe(purpose==='BID'?'0':'40');
  });
  it.each<ChapaCompletionStatus>(['SUCCESS','FAILED','CANCELLED','INCOMPLETE','EXPIRED','BLOCKED','FAILED_OR_CANCELLED'])('privately rechecks a retained %s signal without redundant USSD validation or trusting the signal as payment',async completion=>{
   const f=await fixture();await f.start();

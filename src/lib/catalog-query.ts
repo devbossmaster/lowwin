@@ -9,5 +9,11 @@ export function catalogFeedUrl(query:CatalogQuery){
 export function quickAuctionListUrl(status:'live'|'upcoming'){
  return `/api/catalog/auctions?view=quick&status=${status}&all=1`;
 }
+export function auctionSummaryUrl(filters?:Pick<CatalogQuery,'category'|'q'>){
+ const params=new URLSearchParams({view:'summary'});
+ if(filters?.category)params.set('category',filters.category);
+ if(filters?.q)params.set('q',filters.q);
+ return '/api/catalog/auctions?'+params;
+}
 export function winnersQueryUrl(page=1){return `/api/results/winners?page=${page}`}
 export function recentWinnersQueryUrl(){return '/api/results/recent-winners'}
