@@ -63,7 +63,7 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
    <button ref={tutorialButton} type="button" className={`${styles.icon} ${styles.tutorialButton}`} aria-haspopup="dialog"
     aria-label={am?'LowWin እንዴት እንደሚሠራ ይመልከቱ':'Watch how LowWin works'} aria-describedby={showTutorialTip?tutorialTipId:undefined}
     onClick={event=>onOpenTutorial(event.currentTarget)}>
-    <CircleHelp aria-hidden="true"/><span className={styles.playBadge} aria-hidden="true"><Play size={11} fill="currentColor"/></span>
+    <CircleHelp aria-hidden="true"/><span className={styles.playBadge} aria-hidden="true"><Play size={8} fill="currentColor"/></span>
    </button>
   </div>
   <AlertBell className={styles.icon}/>
@@ -73,9 +73,9 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
   </IntentPrefetchLink>}
   <MiniLanguageMenu/>
   {showTutorialTip&&<aside className={styles.tutorialTip} aria-label={am?'የቪዲዮ መመሪያ':'Video guide'}>
-   <span className={styles.tutorialTipIcon} aria-hidden="true"><CirclePlay size={31} strokeWidth={2.1}/></span>
-   <p id={tutorialTipId} className={styles.tutorialTipCopy}>{am?'LowWin እንዴት እንደሚሠራ በዝርዝር ለማወቅ ቪዲዮውን ይመልከቱ።':'Watch the video to see how LowWin works, step by step.'}</p>
-   <button ref={tipCloseButton} type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={19} aria-hidden="true"/></button>
+   <span className={styles.tutorialTipIcon} aria-hidden="true"><CirclePlay size={19} strokeWidth={2}/></span>
+   <p id={tutorialTipId} className={styles.tutorialTipCopy}>{am?'የLowWin አጠቃቀምን በቪዲዮ ይመልከቱ።':'Watch how LowWin works, step by step.'}</p>
+   <button ref={tipCloseButton} type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={15} aria-hidden="true"/></button>
   </aside>}
   </nav>
   </div>
