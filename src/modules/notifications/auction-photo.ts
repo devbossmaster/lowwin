@@ -7,9 +7,9 @@ import {auctionNotificationImagePath} from './campaigns';
 import {telegramPhotoFrame} from './telegram-photo-frame';
 
 const photos=new Map<string,Promise<Buffer|null>>();
-/** Upload the displayed product image directly: Telegram need not fetch a
- * protected media URL or understand WebP. Never substitute a generic banner. */
-export async function auctionPhoto(tx:Prisma.TransactionClient,path:string){
+/** Reuse the displayed product's JPEG for Telegram uploads and share cards.
+ * Never use private winner photos, video uploads or a generic banner. */
+export async function auctionPhotoJpeg(tx:Prisma.TransactionClient,path:string){
  if(auctionNotificationImagePath({images:[{path}]})!==path)return null;
  const mediaId=/^\/api\/media\/([^/]+)$/.exec(path)?.[1];
  const localPath=mediaId?null:resolve('public','.'+path);
@@ -18,7 +18,7 @@ export async function auctionPhoto(tx:Prisma.TransactionClient,path:string){
  let pending=photos.get(key);
  if(!pending){
   pending=(async()=>{
-   const media=mediaId?await tx.managedMedia.findUnique({where:{id:mediaId},select:{bytes:true}}):null;
+   const media=mediaId?await tx.managedMedia.findUnique({where:{id:mediaId,purpose:'CATALOG'},select:{bytes:true}}):null;
    if(mediaId&&!media)return null;
    try{return (await telegramPhotoFrame(sharp(media?Buffer.from(media.bytes):localPath!,{limitInputPixels:32_000_000}).rotate().resize({width:1840,height:1840,fit:'inside',withoutEnlargement:true}).jpeg({quality:88}))).data}
    catch{return null}
@@ -27,5 +27,9 @@ export async function auctionPhoto(tx:Prisma.TransactionClient,path:string){
   photos.set(key,pending);
  }
  const photo=await pending;if(!photo){photos.delete(key);return null}
- return new InputFile(photo,'auction.jpg');
+ return photo;
+}
+export async function auctionPhoto(tx:Prisma.TransactionClient,path:string){
+ const photo=await auctionPhotoJpeg(tx,path);
+ return photo?new InputFile(photo,'auction.jpg'):null;
 }

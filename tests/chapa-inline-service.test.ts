@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import type {ChapaCheckout,PrismaClient} from '@prisma/client';
+import {Prisma,type ChapaCheckout,type PrismaClient} from '@prisma/client';
 import type {ChapaInlineTransport} from '../src/modules/payments/chapa-inline-provider';
 import {createInlineCheckout,findInlineCheckoutByKey} from '../src/modules/payments/chapa-inline';
 import {chapaHash} from '../src/modules/payments/chapa-provider';
@@ -7,7 +7,10 @@ import {chapaHash} from '../src/modules/payments/chapa-provider';
 const spies=vi.hoisted(()=>({authorize:vi.fn(),eligible:vi.fn(),validateBatch:vi.fn(),verify:vi.fn(),get:vi.fn(),rate:vi.fn(),rateBatch:vi.fn()}));
 vi.mock('../src/modules/auth/own-contact',()=>({decryptPhone:()=> '251911652904',encryptPhone:()=> 'encrypted-payer',phoneHash:(value:string)=>'hash:'+value}));
 vi.mock('../src/lib/rate-limit',()=>({allowIdentityRequest:spies.rate,allowIdentityRequests:spies.rateBatch}));
-vi.mock('../src/modules/auctions/batch',()=>({batchLines:(batch:{lines:unknown})=>batch.lines,ownBatch:(batch:any)=>({id:batch.id,quoteHash:batch.quoteHash,auctionSlug:batch.auctionSlug,feeVersion:batch.feeVersion,lines:batch.lines,totalCents:String(batch.totalCents)}),validateBatchInTransaction:spies.validateBatch}));
+vi.mock('../src/modules/auctions/batch',async original=>({
+ ...await original<typeof import('../src/modules/auctions/batch')>(),
+ batchLines:(batch:{lines:unknown})=>batch.lines,ownBatch:(batch:any)=>({id:batch.id,quoteHash:batch.quoteHash,auctionSlug:batch.auctionSlug,feeVersion:batch.feeVersion,lines:batch.lines,totalCents:String(batch.totalCents)}),validateBatchInTransaction:spies.validateBatch,
+}));
 vi.mock('../src/modules/payments/chapa',()=>({eligible:spies.eligible,ownChapaCheckout:(order:unknown)=>order,getChapaCheckout:spies.get,verifyChapaCheckout:spies.verify}));
 
 const key='04b7c915-8010-4ea0-86d6-8ca2ea3b181e',batchId='560e2a63-b907-49df-9828-39869b66cffc',quoteHash='a'.repeat(64);
@@ -23,7 +26,24 @@ function fixture(){
   updateManyAndReturn:vi.fn(async({where,data}:any)=>{if(!matches(order,where))return [];order={...order!,...data};return [order]}),
   updateMany:vi.fn(async({where,data}:any)=>{if(!matches(order,where))return {count:0};order={...order!,...data,attempts:typeof data.attempts==='object'?order!.attempts+data.attempts.increment:order!.attempts};return {count:1}}),
  };
- const transaction={chapaCheckout:checkout,bidBatchOrder:{findFirst:vi.fn(async()=>batch)},adminAudit:{findFirst:vi.fn(async()=>{gates.push('maintenance-read');return halted?{action:'AUCTIONS_MAINTENANCE_HALTED'}:null})},$queryRaw:vi.fn(async(strings:TemplateStringsArray)=>{const sql=strings.join('');if(sql.includes('to_regclass'))return [{ready:!!bonusPolicy}];if(sql.includes('WITH maintenance AS MATERIALIZED')){gates.push('maintenance-read','wallet-lock');return [{halted}]}if(sql.includes('DepositBonusPolicy'))return bonusPolicy?[{...bonusPolicy,now:new Date()}]:[];gates.push('auction-lock');return []}),$executeRaw:vi.fn(async(strings:TemplateStringsArray)=>{gates.push(strings.join('').includes('pg_advisory_xact_lock_shared')?'maintenance-lock':'wallet-lock');return 1})};
+ const transaction={
+  chapaCheckout:checkout,
+  adminAudit:{findFirst:vi.fn(async()=>{gates.push('maintenance-read');return halted?{action:'AUCTIONS_MAINTENANCE_HALTED'}:null})},
+  $queryRaw:vi.fn(async(strings:TemplateStringsArray,...args:unknown[])=>{
+   const sql=Prisma.sql(strings,...args).sql;
+   if(sql.includes('to_regclass'))return [{ready:!!bonusPolicy}];
+   if(sql.includes('WITH maintenance AS MATERIALIZED')){gates.push('maintenance-read','wallet-lock');return [{halted}]}
+   if(sql.includes('DepositBonusPolicy'))return bonusPolicy?[{...bonusPolicy,now:new Date()}]:[];
+   if(sql.includes('AS "paymentStarted"')&&sql.includes('FROM "BidBatchOrder"')){
+    return args[0]===batch.id&&args[1]===batch.userId?[{...batch,paymentStarted:order?.batchId===batch.id}]:[];
+   }
+   gates.push('auction-lock');return [];
+  }),
+  $executeRaw:vi.fn(async(strings:TemplateStringsArray,...args:unknown[])=>{
+   gates.push(Prisma.sql(strings,...args).sql.includes('pg_advisory_xact_lock_shared')?'maintenance-lock':'wallet-lock');
+   return 1;
+  }),
+ };
  const db={...transaction,$transaction:vi.fn(async(operation:any)=>{inTransaction=true;try{return await operation(transaction)}finally{inTransaction=false}})} as unknown as PrismaClient;
  const methods=vi.fn(async()=>({status:'success',data:[{name:'telebirr',slug:'telebirr',can_process_payments:true,can_process_direct_charge:true,supported_currencies:{ETB:{default_min:100,default_max:1000000,countries:{ET:{is_enabled:true,min_amount:100,max_amount:1000000}}}}}]}));
  const inline=vi.fn(async(input:any)=>{expect(inTransaction).toBe(false);expect(order).not.toBeNull();expect(order!.amountCents).toBe(BigInt(input.amountCents));expect(order!.merchantReference).toBe(input.merchantReference);return {status:'success',data:{auth_type:'USSD',chapa_reference:'CHowned-reference',payment_status:'PENDING',request_id:'request-owned',expires_at:new Date(Date.now()+300000).toISOString()}}});

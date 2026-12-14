@@ -89,4 +89,8 @@ export function createDirectMethodCatalog(transport:ChapaTransport=chapaTranspor
   return methods.filter(m=>amountCents===undefined||amountCents>=BigInt(m.minimumCents)&&amountCents<=BigInt(m.maximumCents));
  }};
 }
-export const directMethodCatalog=createDirectMethodCatalog(chapaTransport,{keepWarm:true});
+// Next can load the wallet, configuration and payment routes in different
+// bundles in one process. Share only the merchant capabilities and their
+// in-flight read. The catalog checks the current configuration on every use.
+const shared=globalThis as typeof globalThis&{lowwinDirectMethodsV2?:ReturnType<typeof createDirectMethodCatalog>};
+export const directMethodCatalog=shared.lowwinDirectMethodsV2??=createDirectMethodCatalog(chapaTransport,{keepWarm:true});

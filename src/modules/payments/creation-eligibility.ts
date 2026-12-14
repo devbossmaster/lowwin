@@ -14,6 +14,7 @@ export type WalletBatchAuthorization={replayExists:boolean;assertEligible:()=>vo
 type BidBatchQuoteAuthorization=WalletBatchAuthorization&{maintenanceHalted:boolean};
 export type PaymentSessionAuthorizer=((tx:Prisma.TransactionClient)=>Promise<void>)&{
  directVerificationFilter?:()=>Prisma.ChapaCheckoutWhereInput;
+ claimWalletReturn?:(client:PrismaClient,order:ChapaCheckout,lease:Date,windowMs:number)=>Promise<ChapaCheckout|null>;
  forCurrentDirectCreate?:(tx:Prisma.TransactionClient,userId:string,key:string,depositPrincipalCents?:bigint)=>Promise<PaymentCreationContact>;
  forCurrentDirectBid?:(client:PrismaClient,userId:string,input:DirectBidPreparation)=>Promise<ChapaCheckout|null>;
  forCurrentDirectTopUp?:(client:PrismaClient,userId:string,input:DirectTopUpPreparation)=>Promise<ChapaCheckout|null>;

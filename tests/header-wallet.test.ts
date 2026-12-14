@@ -6,12 +6,33 @@ vi.mock('../src/modules/wallet/deposit-bonus',()=>({depositBonusStorageReady:f.s
 vi.mock('../src/modules/auth/private-api',async original=>({...await original<typeof import('../src/modules/auth/private-api')>(),requireUser:f.user}));
 import {PrivateApiError} from '../src/modules/auth/private-api';
 import {GET} from '../src/app/api/wallet/route';
+import {chapaTransport} from '../src/modules/payments/chapa-provider';
+import {currentDirectMethods} from '../src/modules/payments/chapa-current-direct-provider';
 import {readWalletBalance} from '../src/modules/wallet/balance';
 import {centsToEtb,etbToCents} from '../src/lib/money';
 const request=()=>new Request('https://lowwin.example/api/wallet');
 beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('WALLET_BIDS_ENABLED','false');vi.spyOn(console,'warn').mockImplementation(()=>{});f.user.mockResolvedValue('signed-in-player');f.storage.mockResolvedValue(false);f.projection.mockResolvedValue([{available:new Prisma.Decimal('1234.50'),held:new Prisma.Decimal('0.25'),revision:'12'}])});
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()});
 describe('header wallet connection',()=>{
+ it('warms only the shared method list after authentication, without delaying the wallet or initiating a charge',async()=>{
+  const env={APP_ENV:'local',DATABASE_URL:'postgresql://fixture@127.0.0.1:5432/lowwin_test',CHAPA_MODE:'test',CHAPA_SCHEMA_READY:'true',CHAPA_PRIVATE_KEY:'CHAPA_TEST_'+'e'.repeat(40),CHAPA_WEBHOOK_SECRET:'a'.repeat(64),CHAPA_ENABLED:'true',PAYMENT_GATEWAY:'CHAPA',MINI_APP_URL:'https://lowwin.test',BETTER_AUTH_URL:'https://lowwin.test'};
+  for(const [key,value] of Object.entries(env))vi.stubEnv(key,value);
+  let release!:(value:unknown)=>void;
+  const held=new Promise<unknown>(resolve=>{release=resolve});
+  const methods=vi.spyOn(chapaTransport,'methods').mockReturnValue(held);
+  const direct=vi.spyOn(chapaTransport,'direct').mockRejectedValue(Error('No payment expected'));
+  f.user.mockRejectedValueOnce(new PrivateApiError(401,'Sign in through Telegram.'));
+  expect((await GET(request())).status).toBe(401);
+  expect(methods).not.toHaveBeenCalled();
+  expect((await GET(request())).status).toBe(200);
+  expect((await GET(request())).status).toBe(200);
+  const config=currentDirectMethods().get();
+  expect(methods).toHaveBeenCalledExactlyOnceWith();
+  release({status:'success',data:[{name:'Telebirr',slug:'telebirr',can_process_payments:true,can_process_direct_charge:true,supported_currencies:{ETB:{countries:{ET:{is_enabled:true,min_amount:500,max_amount:100000}}}}}]});
+  await expect(config).resolves.toMatchObject([{slug:'telebirr'}]);
+  expect(currentDirectMethods().peek('telebirr')).toMatchObject({minimumCents:'500'});
+  expect(direct).not.toHaveBeenCalled();
+ });
  it('returns only the authenticated account balance and keeps top-ups unavailable',async()=>{const r=await GET(request());expect(r.status).toBe(200);expect(await r.json()).toEqual({available:'1234.5',held:'0.25',cashAvailable:'1234.5',bonusAvailable:'0',bonusExpiresAt:null,revision:'12',bidsEnabled:false,currency:'ETB',topUp:{enabled:false,reason:'NOT_CONFIGURED'}});expect(f.projection).toHaveBeenCalledTimes(1);expect(f.projection.mock.calls[0].at(-1)).toBe('signed-in-player');expect(r.headers.get('cache-control')).toContain('no-store');expect(r.headers.get('vary')).toBe('Cookie')});
  it('reports internal-wallet availability independently of external payment configuration',async()=>{for(const[key,value]of Object.entries({WALLET_BIDS_ENABLED:'true',APP_ENV:'local',DEV_IDENTITY_ENABLED:'false',STAGING_DEMO_ENABLED:'false',PAYMENT_GATEWAY:'NONE',CHAPA_ENABLED:'false'}))vi.stubEnv(key,value);expect(await(await GET(request())).json()).toMatchObject({bidsEnabled:true,revision:'12'})});
  it('never queries balances for a guest or an unverified session',async()=>{f.user.mockRejectedValue(new PrivateApiError(401,'Sign in through Telegram.'));expect((await GET(request())).status).toBe(401);expect(f.projection).not.toHaveBeenCalled()});

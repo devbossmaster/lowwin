@@ -1,4 +1,5 @@
-import type {Prisma} from '@prisma/client';
+import type {ChapaCheckout,Prisma,PrismaClient} from '@prisma/client';
+import {createHash,randomUUID} from 'node:crypto';
 import {getCountedMiniSession,getMiniSession,localMiniPreview} from '../auth/mini-access';
 import {contactBotId} from '../auth/own-contact';
 import {runAtomicCashWalletCommand} from '../auctions/wallet-cash-command';
@@ -6,7 +7,43 @@ import {limitUserMutation,mutationRateError,PrivateApiError} from '../auth/priva
 import {measureChapa} from './chapa-timing';
 import {prepareAtomicDirectBid} from './chapa-direct-bid-prepare';
 import {prepareAtomicDirectTopUp} from './chapa-direct-topup-prepare';
-import {authorizeBidBatchQuote,authorizeCurrentDirectCreation,authorizeWalletBatch,type PaymentSessionAuthorizer} from './creation-eligibility';
+import {authorizeBidBatchQuote,authorizeCurrentDirectCreation,authorizeWalletBatch,type PaymentCreationBinding,type PaymentSessionAuthorizer} from './creation-eligibility';
+
+// The normal mutation quota has already been applied. Lock only the unchanged
+// owned checkout, then reserve the same one-per-window early return allowance
+// as the transactional fallback. Never hold the lock during provider HTTP.
+async function claimWalletReturn(client:PrismaClient,binding:PaymentCreationBinding,order:ChapaCheckout,lease:Date,windowMs:number){
+ const key='app:chapa-wallet-return:'+createHash('sha256').update(order.id).digest('hex');
+ const [claimed]=await client.$queryRaw<ChapaCheckout[]>`
+  WITH eligible AS MATERIALIZED (
+   SELECT c.id FROM "ChapaCheckout" c
+   JOIN "session" s ON s."userId"=c."userId" JOIN "user" u ON u.id=s."userId"
+   JOIN "TelegramOwnContact" contact ON contact."userId"=u.id AND contact."telegramId"=u."telegramId"
+   WHERE c.id=${order.id} AND c."userId"=${binding.userId}
+    AND s.id=${binding.sessionId} AND s.token=${binding.sessionToken}
+    AND s."expiresAt">clock_timestamp() AT TIME ZONE 'UTC' AND s."telegramAuthSource"=${binding.telegramAuthSource}
+    AND s."telegramLaunchId"=${binding.telegramId} AND u."telegramId"=s."telegramLaunchId" AND u.role='member'
+    AND contact."botId"=${binding.botId} AND contact."revokedAt" IS NULL
+    AND NOT EXISTS (SELECT FROM "StaffMember" WHERE "userId"=u.id)
+    AND c."flowVersion"=5 AND c."chargeType"='DIRECT' AND c."authType"='USSD'
+    AND c."creditJournalId" IS NULL AND c.status=${order.status} AND c."authorizationReference"=${order.authorizationReference}
+    AND c."updatedAt"=${order.updatedAt.toISOString()}::timestamp AND c."nextCheckAt"=${order.nextCheckAt.toISOString()}::timestamp
+    AND c."verificationSignalVersion"=${order.verificationSignalVersion}
+    AND c."expiresAt">clock_timestamp() AT TIME ZONE 'UTC'
+    AND (c."leaseUntil" IS NULL OR c."leaseUntil"<=clock_timestamp() AT TIME ZONE 'UTC')
+    AND (c."verificationRetryAfter" IS NULL OR c."verificationRetryAfter"<=clock_timestamp() AT TIME ZONE 'UTC')
+   FOR UPDATE OF c
+  ), reserved AS (
+   INSERT INTO "rateLimit" AS r (id,key,count,"lastRequest")
+   SELECT ${randomUUID()},${key},1,(extract(epoch FROM clock_timestamp())*1000)::bigint FROM eligible
+   ON CONFLICT(key) DO UPDATE SET count=1,"lastRequest"=EXCLUDED."lastRequest"
+    WHERE r."lastRequest"<EXCLUDED."lastRequest"-${windowMs}
+   RETURNING key
+  )
+  UPDATE "ChapaCheckout" c SET "leaseUntil"=${lease.toISOString()}::timestamp,attempts=c.attempts+1,"updatedAt"=clock_timestamp() AT TIME ZONE 'UTC'
+  FROM eligible,reserved WHERE c.id=eligible.id RETURNING c.*`;
+ return claimed??null;
+}
 export type {PaymentSessionAuthorizer} from './creation-eligibility';
 
 type PaymentIdentity=NonNullable<Awaited<ReturnType<typeof getMiniSession>>>;
@@ -42,6 +79,7 @@ function paymentSession(request:Request,current:PaymentIdentity,preparation?:{di
   reauthorize.directVerificationFilter=()=>({
    userId:binding.userId,user:{is:{...boundMember,sessions:{some:boundSession()}}},
   });
+  reauthorize.claimWalletReturn=(client,order,lease,windowMs)=>claimWalletReturn(client,binding,order,lease,windowMs);
   reauthorize.forCurrentDirectCreate=(tx,userId,key,depositPrincipalCents)=>authorizeCurrentDirectCreation(tx,binding,userId,key,depositPrincipalCents);
   if(preparation?.directBidReady)reauthorize.forCurrentDirectBid=(client,userId,input)=>binding.botId===contactBotId()?prepareAtomicDirectBid(client,binding,userId,input):Promise.resolve(null);
   if(preparation?.directTopUpReady)reauthorize.forCurrentDirectTopUp=(client,userId,input)=>binding.botId===contactBotId()?prepareAtomicDirectTopUp(client,binding,userId,input):Promise.resolve(null);

@@ -1,7 +1,8 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {Prisma,type PrismaClient,type ChapaCheckout} from '@prisma/client';
 import {z} from 'zod';
 import {centsToEtb} from '@/lib/money';
+import {postPaymentJournal} from './ledger';
 
 type DB=Pick<PrismaClient,'$queryRaw'>;
 type Tx=Prisma.TransactionClient;
@@ -68,9 +69,9 @@ export async function creditDepositBonusInTransaction(tx:Tx,order:ChapaCheckout,
  const expiresAt=new Date(now.getTime()+quote.validityDays*86400000),amount=new Prisma.Decimal(centsToEtb(BigInt(quote.amountCents)));
  const bonus=await tx.ledgerAccount.upsert({where:{name:`user:${order.userId}:bonus`},create:{name:`user:${order.userId}:bonus`,kind:'BONUS',walletId},update:{}});
  const result={checkoutId:order.id,principalJournalId,amountCents:quote.amountCents,policyVersion:quote.policyVersion,validityDays:quote.validityDays,expiresAt:expiresAt.toISOString()};
- const op=await tx.operation.create({data:{userId:order.userId,scope:'DEPOSIT_BONUS',key:order.id,requestHash:evidenceHash,result}});
- const journal=await tx.journal.create({data:{operationId:op.id,kind:'DEPOSIT_BONUS',reference:`deposit-bonus:${order.id}`,postings:{create:[{accountId:issuanceId,delta:amount.negated()},{accountId:bonus.id,delta:amount}]}}});
- return tx.depositBonusLot.create({data:{checkoutId:order.id,userId:order.userId,amountCents:BigInt(quote.amountCents),policyVersion:quote.policyVersion,validityDays:quote.validityDays,journalId:journal.id,createdAt:now,expiresAt}});
+ const journalId=await postPaymentJournal(tx,{operationId:randomUUID(),userId:order.userId,key:order.id,requestHash:evidenceHash,result,
+  kind:'DEPOSIT_BONUS',reference:`deposit-bonus:${order.id}`,amount,debitAccountId:issuanceId,creditAccountId:bonus.id});
+ return tx.depositBonusLot.create({data:{checkoutId:order.id,userId:order.userId,amountCents:BigInt(quote.amountCents),policyVersion:quote.policyVersion,validityDays:quote.validityDays,journalId,createdAt:now,expiresAt}});
 }
 export type BonusFunds={bonusAvailable:string;bonusExpiresAt:string|null};
 export async function readDepositBonusFunds(client:DB,userId:string,ready?:boolean):Promise<BonusFunds>{

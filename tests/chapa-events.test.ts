@@ -177,9 +177,38 @@ describe('durable Chapa event confirmation',()=>{
   f.enabled=false;
   expect(await processChapaEvents(state.client)).toEqual({checked:0});expect(state.findMany).not.toHaveBeenCalled();
  });
+ it('keeps a slow checkout from blocking others while serializing its own events and limiting concurrency',async()=>{
+  const rows=['a','a','b','c','d'].map((checkoutId,index)=>({id:String(index),checkoutId}));
+  const started:string[]=[],release:Array<()=>void>=[];
+  const claim=vi.fn(async({where}:{where:{id:string}})=>{
+   started.push(where.id);
+   await new Promise<void>(resolve=>release[Number(where.id)]=resolve);
+   return [];
+  });
+  const client={chapaWebhookEvent:{findMany:async()=>rows,updateManyAndReturn:claim}} as unknown as PrismaClient;
+  const batch=processChapaEvents(client);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(started).toEqual(['0','2','3']);
+  release[2]();await vi.advanceTimersByTimeAsync(0);
+  expect(started).toEqual(['0','2','3','4']);
+  release[0]();await vi.advanceTimersByTimeAsync(0);
+  expect(started).toEqual(['0','2','3','4','1']);
+  release[1]();release[3]();release[4]();
+  expect(await batch).toEqual({checked:5});
+ });
+ it('continues processing other checkouts after a database error and reports the batch failure',async()=>{
+  const rows=['a','a','b','c','d'].map((checkoutId,index)=>({id:String(index),checkoutId}));
+  const claim=vi.fn(async({where}:{where:{id:string}})=>{
+   if(where.id==='0')throw Error('private details');
+   return [];
+  });
+  const client={chapaWebhookEvent:{findMany:async()=>rows,updateManyAndReturn:claim}} as unknown as PrismaClient;
+  await expect(processChapaEvents(client)).rejects.toThrow('Payment event processing unavailable');
+  expect(claim.mock.calls.map(([arg])=>arg.where.id)).toEqual(['0','2','3','4']);
+ });
  it('keeps batch processing limited to due queued events and at most twenty jobs',async()=>{
   const state=fixture();Object.assign(state.checkout,{creditJournalId:'existing-credit'});
   expect(await processChapaEvents(state.client,1000)).toEqual({checked:1});
-  expect(state.findMany).toHaveBeenCalledWith({where:{mode:{in:['test']},status:'QUEUED',attempts:{lt:5},nextAttemptAt:{lte:expect.any(Date)},OR:[{leaseUntil:null},{leaseUntil:{lte:expect.any(Date)}}]},orderBy:[{nextAttemptAt:'asc'},{id:'asc'}],take:20,select:{id:true}});
+  expect(state.findMany).toHaveBeenCalledWith({where:{mode:{in:['test']},status:'QUEUED',attempts:{lt:5},nextAttemptAt:{lte:expect.any(Date)},OR:[{leaseUntil:null},{leaseUntil:{lte:expect.any(Date)}}]},orderBy:[{nextAttemptAt:'asc'},{id:'asc'}],take:20,select:{id:true,checkoutId:true}});
  });
 });

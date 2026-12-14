@@ -18,7 +18,7 @@ const auction={slug:'fixture',code:'123',status:'live',bidCount:31,viewCount:'17
 function render(bidCount=31,language:'en'|'am'='en',homeCard=false){return renderToStaticMarkup(createElement(MiniLocaleProvider,{initialLanguage:language,children:createElement(AuctionCard,{auction:{...auction,bidCount},serverNow:'2026-11-13T00:00:00Z',homeCard})}))}
 afterEach(()=>{state.activity=null});
 describe('auction-card accepted-bid count',()=>{
- it('shows the server catalog count beside the submission fee and retains the timer',()=>{const html=render();expect(html).toContain('data-card-bid-count="31"');expect(html).toContain('31 total bids');expect(html).toContain('ETB 50.00');expect(html).toContain('role="timer"')});
+ it('shows the server catalog count beside the submission fee and retains the timer',()=>{const html=render();expect(html).toContain('data-card-bid-count="31"');expect(html).toContain('31 total bids');expect(html).toContain('<strong>ETB 50</strong>');expect(html).toContain('role="timer"')});
  it('uses the existing live activity count when available',()=>{state.activity={bids:42};expect(render()).toContain('data-card-bid-count="42"');expect(render()).not.toContain('31 total bids')});
  it('preserves confirmed zero from live activity instead of a stale catalog count',()=>{state.activity={bids:0};expect(render()).toContain('data-card-bid-count="0"');expect(render()).toContain('0 total bids')});
  it.each([Number.NaN,-1,1.2])('does not invent zero for unavailable/malformed count %s',value=>{const html=render(value);expect(html).toContain('data-card-bid-count="unavailable"');expect(html).toContain('Bid count unavailable');expect(html).not.toContain('0 total bids')});

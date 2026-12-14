@@ -20,17 +20,17 @@ export async function seedPlatformAccounts(tx: Prisma.TransactionClient) {
  * The caller owns the required locks and the ledger triggers still validate and project both postings. */
 export async function postPaymentJournal(tx:Prisma.TransactionClient,input:{
   operationId:string;userId:string;key:string;requestHash:string;result:Prisma.InputJsonValue;
-  kind:'CHAPA_RECEIPT'|'BID_FEE';reference:string;amount:Prisma.Decimal;debitAccountId:string;creditAccountId:string;
+  kind:'CHAPA_RECEIPT'|'BID_FEE'|'DEPOSIT_BONUS';reference:string;amount:Prisma.Decimal;debitAccountId:string;creditAccountId:string;
 }){
-  const journalId=randomUUID(),scope=input.kind==='BID_FEE'?'BID':'CHAPA_RECEIPT';
+  const journalId=randomUUID(),scope=input.kind==='BID_FEE'?'BID':input.kind;
   const postings=await tx.$executeRaw`
     WITH new_operation AS (
-      INSERT INTO "Operation" (id,"userId",scope,key,"requestHash",result)
-      VALUES (${input.operationId},${input.userId},${scope},${input.key},${input.requestHash},${JSON.stringify(input.result)}::jsonb)
+      INSERT INTO "Operation" (id,"userId",scope,key,"requestHash",result,"createdAt")
+      VALUES (${input.operationId},${input.userId},${scope},${input.key},${input.requestHash},${JSON.stringify(input.result)}::jsonb,CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
       RETURNING id
     ), new_journal AS (
-      INSERT INTO "Journal" (id,"operationId",kind,reference)
-      SELECT ${journalId},id,${input.kind},${input.reference} FROM new_operation RETURNING id
+      INSERT INTO "Journal" (id,"operationId",kind,reference,"createdAt")
+      SELECT ${journalId},id,${input.kind},${input.reference},CURRENT_TIMESTAMP AT TIME ZONE 'UTC' FROM new_operation RETURNING id
     ) INSERT INTO "Posting" (id,"journalId","accountId",delta)
     SELECT leg.id,j.id,leg.account,leg.delta FROM new_journal j
     CROSS JOIN (VALUES (${randomUUID()},${input.debitAccountId},${input.amount.negated()}::numeric),

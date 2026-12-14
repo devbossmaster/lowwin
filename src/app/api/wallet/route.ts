@@ -3,6 +3,7 @@ import {db} from '@/lib/db';
 import {readWalletBalance} from '@/modules/wallet/balance';
 import {depositBonusStorageReady} from '@/modules/wallet/deposit-bonus';
 import {databaseErrorSummary} from '@/lib/database-error';
+import {currentDirectAvailability,currentDirectMethods} from '@/modules/payments/chapa-current-direct-provider';
 export const runtime='nodejs';
 export async function GET(request:Request){
  const started=performance.now();let authenticatedAt:number|null=null;
@@ -19,6 +20,9 @@ export async function GET(request:Request){
    depositBonusStorageReady(db).then(()=>({ok:true as const}),error=>({ok:false as const,error})),
   ]);
   if(!storage.ok)throw storage.error;
+  // The signed-in header loads before the payment sheet. Warm only the
+  // read-only method list, without delaying balances or sending user data.
+  if(currentDirectAvailability().enabled)currentDirectMethods().warm();
   return timed(Response.json(await readWalletBalance(db,userId),{headers:privateHeaders}));
  }
  catch(error){

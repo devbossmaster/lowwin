@@ -6,8 +6,8 @@ import {allowIdentityRequest} from '@/lib/rate-limit';
 import {botReferralShareUrl} from '@/lib/referral-invite';
 import {LOWWIN_HOME_BANNER_SRC} from '@/lib/brand';
 import {referralShareCopy} from '@/lib/referral-share';
-import {getMiniSession} from '@/modules/auth/mini-access';
-import {PrivateApiError,privateError,privateHeaders,requireMutationOrigin,smallJson} from '@/modules/auth/private-api';
+import {requireTelegramShareOwner} from '@/modules/auth/telegram-share';
+import {PrivateApiError,privateError,privateHeaders,smallJson} from '@/modules/auth/private-api';
 import {getReferralPolicy,referralSchemaReady} from '@/modules/referrals/service';
 
 export const runtime='nodejs';
@@ -15,21 +15,16 @@ const requestBody=z.object({language:z.enum(['en','am'])}).strict();
 
 export async function POST(request:Request){
  try{
-  requireMutationOrigin(request);
-  const session=await getMiniSession(request.headers);
-  if(!session)throw new PrivateApiError(401,'Sign in through Telegram.');
-  if(session.session.telegramAuthSource!=='MINI_APP'||!session.telegramId||session.session.telegramLaunchId!==session.telegramId)throw new PrivateApiError(403,'Open LowWin in Telegram to prepare a chat message.');
-  const telegramId=Number(session.telegramId);
-  if(!Number.isSafeInteger(telegramId)||telegramId<1)throw new PrivateApiError(403,'Telegram account unavailable.');
+  const {telegramId,userId}=await requireTelegramShareOwner(request);
   const {language}=requestBody.parse(await smallJson(request));
   if(!referralSchemaReady())throw new PrivateApiError(403,'Invitations are unavailable.');
-  if(!await allowIdentityRequest(db,'telegram-referral-share',session.user.id,8))throw new PrivateApiError(429,'Too many share requests. Please wait and retry.');
+  if(!await allowIdentityRequest(db,'telegram-referral-share',userId,8))throw new PrivateApiError(429,'Too many share requests. Please wait and retry.');
 
   // The signed owner and saved invite choose the recipient and referral URL.
   // The request supplies only the presentation language.
   const [policy,invite]=await Promise.all([
    getReferralPolicy(db),
-   db.referralInvite.findUnique({where:{userId:session.user.id},select:{token:true}}),
+   db.referralInvite.findUnique({where:{userId},select:{token:true}}),
   ]);
   const env=getEnv();
   const url=invite&&policy.enabled?botReferralShareUrl(invite.token,env.TELEGRAM_BOT_USERNAME):null;

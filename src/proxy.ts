@@ -24,6 +24,7 @@ const publicAssets=new Set(['/images/lowwin-logo-20261030.webp','/images/lowwin-
 
 guardedApis.add('/api/referrals');
 guardedApis.add('/api/referrals/telegram-share');
+guardedApis.add('/api/auctions/telegram-share');
 publicAssets.add('/images/lowwin-referral-share-20261119.jpg');
 publicAssets.add(LOWWIN_BODY_FONT_SRC);
 publicAssets.add(LOWWIN_DISPLAY_FONT_SRC);

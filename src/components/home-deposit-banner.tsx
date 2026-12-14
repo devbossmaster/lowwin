@@ -29,16 +29,15 @@ export function HomeDepositBanner({offer}:{offer:HomeDepositOffer}){
   try{sessionStorage.setItem(dismissalKey,version)}catch{/* In-memory dismissal still applies. */}
  };
  const minimum=offer.minAmount.replace(/\.00$/,'');
- const depositLabel=am?'ያስገቡ':'Deposit';
+ const depositLabel=am?'አሁን ያስገቡ':'Deposit now';
  return <aside className={styles.banner} aria-label={am?'የገቢ ቦነስ':'Deposit bonus'}>
-  <span className={styles.rate}><Gift size={15} aria-hidden="true"/>+{offer.percent}%</span>
-  <div className={styles.copy}>
-   <strong>{am?'የገቢ ቦነስ':'Deposit bonus'}</strong>
-   <span>{am?`ከ ${minimum} ብር ጀምሮ`:`From ${minimum} ETB`}</span>
+  <div className={styles.strip}>
+   <span className={styles.rate}><Gift size={12} aria-hidden="true"/>{offer.percent}% {am?'ቦነስ':'bonus'}</span>
+   <span className={styles.copy}>{am?`ከ${minimum} ብር ጀምሮ ሲያስገቡ`:`From ETB ${minimum}`}</span>
+   <WalletTopUpTrigger className={styles.deposit} ariaLabel={depositLabel}>
+    <span>{depositLabel}<ArrowRight size={12} strokeWidth={2.5} aria-hidden="true"/></span>
+   </WalletTopUpTrigger>
+   <button type="button" className={styles.dismiss} aria-label={am?'የቦነስ መልዕክቱን ዝጋ':'Dismiss deposit bonus'} onClick={dismiss}><X size={15} aria-hidden="true"/></button>
   </div>
-  <WalletTopUpTrigger className={styles.deposit} ariaLabel={depositLabel}>
-   {depositLabel}<ArrowRight size={14} aria-hidden="true"/>
-  </WalletTopUpTrigger>
-  <button type="button" className={styles.dismiss} aria-label={am?'የቦነስ መልዕክቱን ዝጋ':'Dismiss deposit bonus'} onClick={dismiss}><X size={16} aria-hidden="true"/></button>
  </aside>;
 }

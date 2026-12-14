@@ -71,6 +71,26 @@ export async function processChapaEvent(client:PrismaClient,id:string,transport:
 }
 export async function processChapaEvents(client:PrismaClient,limit=20,transport:ChapaTransport=chapaTransport){
  const modes=recoveryModes();if(!modes.length)return {checked:0};
- const rows=await client.chapaWebhookEvent.findMany({where:{mode:{in:modes},status:'QUEUED',attempts:{lt:5},nextAttemptAt:{lte:new Date()},OR:[{leaseUntil:null},{leaseUntil:{lte:new Date()}}]},orderBy:[{nextAttemptAt:'asc'},{id:'asc'}],take:Math.max(1,Math.min(20,limit)),select:{id:true}});
- let checked=0;for(const row of rows){await processChapaEvent(client,row.id,transport);checked++}return {checked};
+ const rows=await client.chapaWebhookEvent.findMany({where:{mode:{in:modes},status:'QUEUED',attempts:{lt:5},nextAttemptAt:{lte:new Date()},OR:[{leaseUntil:null},{leaseUntil:{lte:new Date()}}]},orderBy:[{nextAttemptAt:'asc'},{id:'asc'}],take:Math.max(1,Math.min(20,limit)),select:{id:true,checkoutId:true}});
+ // Keep each checkout's delivery order. An unrelated slow provider lookup
+ // should not block the rest of this batch. Each job still claims its lease.
+ const groups=new Map<string,string[]>();
+ for(const row of rows){
+  const key=row.checkoutId??row.id;
+  const group=groups.get(key);
+  if(group)group.push(row.id);else groups.set(key,[row.id]);
+ }
+ const queue=groups.values();
+ let checked=0,failed=false;
+ async function consume(){
+  for(const ids of queue){
+   for(const id of ids){
+    try{await processChapaEvent(client,id,transport);checked++}
+    catch{failed=true;break}
+   }
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(3,groups.size)},consume));
+ if(failed)throw Error('Payment event processing unavailable');
+ return {checked};
 }

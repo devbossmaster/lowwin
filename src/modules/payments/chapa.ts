@@ -27,7 +27,7 @@ import {chapaInlineAvailability,chapaInlineTransport,inlineTransportBinding,isV2
 import {currentDirectAvailability} from './chapa-current-direct-provider';
 import {isCurrentDirectCheckout,isCurrentV2Checkout} from './chapa-current-protocol';
 import {chapaAuthorizationErrorFeedback,chapaAuthorizationFeedback,chapaAuthorizationFeedbackReason,type ChapaAuthorizationFeedback} from './chapa-authorization-feedback';
-import {creditDepositBonusInTransaction,depositBonusQuote,ownDepositBonus} from '../wallet/deposit-bonus';
+import {creditDepositBonusInTransaction,ownDepositBonus} from '../wallet/deposit-bonus';
 import {canSkipChapaPrivateVerification,chapaCompletionStatus,CHAPA_DIRECT_USSD_VERIFICATION_INTERVAL_MS,CHAPA_MIN_VERIFICATION_LEASE_REMAINING_MS,CHAPA_VERIFICATION_LEASE_MS,chapaPendingVerificationDelay,shouldRefreshChapaAuthorization,type ChapaCompletionStatus} from './chapa-verification-policy';
 import {publishChapaCommitted} from './chapa-committed';
 import {resolvedChapaWebhookReason} from './chapa-webhook-reason';
@@ -127,15 +127,17 @@ async function creditChapaPayment(tx:Tx,order:ChapaCheckout,chapaReference:strin
  const {availableId,issuanceId,walletId}=await paymentCreditAccounts(tx,order.userId);
  const amount=centsToEtb(order.amountCents);
  const result={checkoutId:order.id,merchantReference:order.merchantReference,chapaReference,mode:order.mode,amountCents:String(order.amountCents),currency:'ETB'};
- if(!isCurrentDirectCheckout(order)||depositBonusQuote(order)){
+ if(!isCurrentDirectCheckout(order)){
   const operation=await tx.operation.create({data:{userId:order.userId,scope:'CHAPA_RECEIPT',key:order.id,requestHash:evidenceHash,result}});
   const credit=new Prisma.Decimal(amount);
   const journal=await tx.journal.create({data:{operationId:operation.id,kind:'CHAPA_RECEIPT',reference:`chapa:${order.merchantReference}`,postings:{create:[{accountId:issuanceId,delta:credit.negated()},{accountId:availableId,delta:credit}]}}});
   await creditDepositBonusInTransaction(tx,order,walletId,issuanceId,journal.id,evidenceHash);
   return journal.id;
  }
- return postPaymentJournal(tx,{operationId:randomUUID(),userId:order.userId,key:order.id,requestHash:evidenceHash,result,
+ const journalId=await postPaymentJournal(tx,{operationId:randomUUID(),userId:order.userId,key:order.id,requestHash:evidenceHash,result,
   kind:'CHAPA_RECEIPT',reference:`chapa:${order.merchantReference}`,amount:new Prisma.Decimal(amount),debitAccountId:issuanceId,creditAccountId:availableId});
+ await creditDepositBonusInTransaction(tx,order,walletId,issuanceId,journalId,evidenceHash);
+ return journalId;
 }
 
 /** Persist the intent BEFORE provider HTTP. All retries reuse this exact body,
@@ -385,15 +387,17 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  const claimData=()=>({leaseUntil:verificationLease,attempts:{increment:1}});
  // The sweep and authenticated webhook worker already own a server-read
  // checkout. Normal interactive checks still bind the live session in the
- // same claim. Early returns reserve their separate quota in a transaction.
+ // same claim. Early returns reserve their separate quota with the lease.
  const backgroundFilter=userId===undefined&&!reauthorize&&eventCheck!==true?()=>({userId:snapshot.userId}):undefined;
- const verificationFilter=currentDirect&&!earlyReturn&&!recoveryBinding
+ const verificationFilter=currentDirect&&!recoveryBinding
   ?(!eventCheck?reauthorize?.directVerificationFilter:undefined)??backgroundFilter
   :undefined;
  const measureClaim=<T>(operation:()=>Promise<T>)=>measureChapa('verify_claim',()=>measureChapa('database',operation));
- const [claimed]=verificationFilter?await measureClaim(()=>client.chapaCheckout.updateManyAndReturn({
-  where:{AND:[claimWhere(),verificationFilter(),{updatedAt:snapshot.updatedAt,verificationSignalVersion:handledSignal}]},data:claimData(),
- })):[];
+ const claimReturn=earlyReturn&&verificationFilter?reauthorize?.claimWalletReturn:undefined;
+ const claimed=claimReturn?await measureClaim(()=>claimReturn(client,snapshot,verificationLease,earlyWalletReturnWindowMs))
+  :verificationFilter&&!earlyReturn?(await measureClaim(()=>client.chapaCheckout.updateManyAndReturn({
+   where:{AND:[claimWhere(),verificationFilter(),{updatedAt:snapshot.updatedAt,verificationSignalVersion:handledSignal}]},data:claimData(),
+  })))[0]:null;
  if(!claimed){
   const acquired=await measureClaim(()=>client.$transaction(async tx=>{
    if(reauthorize)await reauthorize(tx);

@@ -7,7 +7,7 @@ import {auctionPhoto} from '../src/modules/notifications/auction-photo';
 describe('auction notification images',()=>{
  it('uploads immutable media bytes once and reuses the prepared photo',async()=>{
   const id=randomUUID(),bytes=await sharp({create:{width:1840,height:800,channels:3,background:'#c9a227'}}).webp().toBuffer(),findUnique=vi.fn(async()=>({bytes})),tx={managedMedia:{findUnique}} as never;
-  expect(await auctionPhoto(tx,'/api/media/'+id)).toBeInstanceOf(InputFile);expect(await auctionPhoto(tx,'/api/media/'+id)).toBeInstanceOf(InputFile);expect(findUnique).toHaveBeenCalledOnce();expect(findUnique).toHaveBeenCalledWith({where:{id},select:{bytes:true}});
+  expect(await auctionPhoto(tx,'/api/media/'+id)).toBeInstanceOf(InputFile);expect(await auctionPhoto(tx,'/api/media/'+id)).toBeInstanceOf(InputFile);expect(findUnique).toHaveBeenCalledOnce();expect(findUnique).toHaveBeenCalledWith({where:{id,purpose:'CATALOG'},select:{bytes:true}});
  });
  it('uses a local product WebP without a public HTTP download',async()=>{
   const findUnique=vi.fn();expect(await auctionPhoto({managedMedia:{findUnique}} as never,'/images/lowwin-demo-headphones.webp')).toBeInstanceOf(InputFile);expect(findUnique).not.toHaveBeenCalled();

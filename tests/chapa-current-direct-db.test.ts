@@ -63,12 +63,12 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   const cookie='__Secure-better-auth.session_token='+encodeURIComponent(`${token}.${await makeSignature(token,sessionSecret)}`);
   return new Headers({cookie});
  }
- async function ownedVerification(f:Awaited<ReturnType<typeof fixture>>,id:string){
+ async function ownedVerification(f:Awaited<ReturnType<typeof fixture>>,id:string,source:'poll'|'wallet-return'='poll'){
   const {session}=await creationBinding(f.user);
   const {requirePaymentSessionWithRead}=await import('../src/modules/payments/session');
   const {prepared,reauthorize}=await requirePaymentSessionWithRead(
    new Request(`https://lowwin.test/api/payments/chapa/checkouts/${id}`,{method:'POST',headers:await signedHeaders(session.token)}),
-   userId=>prepareOwnedChapaVerification(db,id,userId,f.transport),
+   userId=>prepareOwnedChapaVerification(db,id,userId,f.transport,source),
   );
   const transactionAuthorization=Object.assign(vi.fn(reauthorize),reauthorize);
   return {session,transactionAuthorization,verify:()=>prepared(transactionAuthorization)};
@@ -437,6 +437,64 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   await expect(check.verify()).rejects.toMatchObject({status:401});
   expect(f.lookup).toHaveBeenCalledTimes(when==='before claim'?0:1);
   expect(await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}})).toMatchObject({status:'AUTH_NEEDED',creditJournalId:null});
+ });
+ it('claims an early signed wallet return in one statement and settles a bonus top-up exactly once',async()=>{
+  const f=await fixture(),prior=await db.depositBonusPolicy.findUnique({where:{id:'default'}});
+  const policy={enabled:true,minCents:500n,percent:10,maxBonusCents:null,version:18,endsAt:null,validityDays:7};
+  await db.depositBonusPolicy.upsert({where:{id:'default'},create:policy,update:policy});
+  try{
+   const {order}=await f.start({approvedDepositBonusVersion:18,approvedDepositBonusAmount:'4.00'});
+   await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:new Date(Date.now()+30000)}});
+   const check=await ownedVerification(f,order.id,'wallet-return');
+   f.setStatus('SUCCESS');
+   const queries:string[]=[];
+   let beforeLookup:string[]=[];
+   f.lookup.mockImplementationOnce(async()=>{beforeLookup=[...queries];return f.proof()});
+   captureQueries=queries;
+   const result=await check.verify().finally(()=>{captureQueries=undefined});
+   expect(result).toMatchObject({status:'CREDITED',amount:'40.00',depositBonus:{credited:true,amount:'4.00'}});
+   expect(beforeLookup).toHaveLength(1);
+   expect(beforeLookup[0]).toContain('INSERT INTO "rateLimit"');
+   expect(queries.filter(sql=>sql.includes('WITH new_operation AS'))).toHaveLength(2);
+   await f.verify();
+   expect(f.lookup).toHaveBeenCalledOnce();
+   expect(f.validate).not.toHaveBeenCalled();
+   expect(await balance(f.user)).toBe('40');
+   expect(await db.depositBonusLot.findUniqueOrThrow({where:{checkoutId:order.id}})).toMatchObject({amountCents:400n,policyVersion:18});
+   expect(await db.journal.count({where:{operation:{userId:f.user},kind:{in:['DEPOSIT_BONUS','CHAPA_RECEIPT']}}})).toBe(2);
+   expect(await reconcile(db)).toEqual([]);
+  }finally{
+   await db.depositBonusPolicy.update({where:{id:'default'},data:prior??{enabled:false,version:1}});
+  }
+ });
+ it('shares the early wallet quota across simultaneous signed returns and the fallback',async()=>{
+  const f=await fixture('BID'),{order}=await f.start();
+  await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:new Date(Date.now()+30000)}});
+  const first=await ownedVerification(f,order.id,'wallet-return');
+  const second=await ownedVerification(f,order.id,'wallet-return');
+  await Promise.all([first.verify(),second.verify()]);
+  const retry=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
+  await retry(async()=>{});
+  expect(f.lookup).toHaveBeenCalledOnce();
+  expect(f.validate).toHaveBeenCalledOnce();
+  expect(await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}})).toMatchObject({attempts:2,leaseUntil:null,creditJournalId:null});
+  expect(await db.rateLimit.findUniqueOrThrow({where:{key:`app:chapa-wallet-return:${chapaHash(order.id)}`}})).toMatchObject({count:1});
+  expect(await db.bid.count({where:{userId:f.user}})).toBe(0);
+ });
+ it('does not claim an early return after session revocation or a new provider cooldown',async()=>{
+  const f=await fixture(),{order}=await f.start();
+  const future=new Date(Date.now()+30000);
+  await db.chapaCheckout.update({where:{id:order.id},data:{nextCheckAt:future}});
+  const revoked=await ownedVerification(f,order.id,'wallet-return');
+  await db.session.delete({where:{id:revoked.session.id}});
+  await expect(revoked.verify()).rejects.toMatchObject({status:401});
+  const delayed=await ownedVerification(f,order.id,'wallet-return');
+  await db.chapaCheckout.update({where:{id:order.id},data:{verificationRetryAfter:future}});
+  await delayed.verify();
+  expect(f.lookup).not.toHaveBeenCalled();
+  expect(f.validate).not.toHaveBeenCalled();
+  expect(await db.rateLimit.count({where:{key:`app:chapa-wallet-return:${chapaHash(order.id)}`}})).toBe(0);
+  expect(await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}})).toMatchObject({attempts:1,leaseUntil:null});
  });
  it('brings an owned USSD check forward once on wallet return and waits for private proof',async()=>{
   const f=await fixture('BID'),{order}=await f.start(),reauthorize=vi.fn(async()=>{});
