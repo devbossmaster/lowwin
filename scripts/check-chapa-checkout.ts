@@ -21,6 +21,7 @@ async function main(){
   const initialization=order.initializationErrorCode||order.initializationHttpStatus?{http:order.initializationHttpStatus,code:diagnosticCodes.has(order.initializationErrorCode??'')?order.initializationErrorCode:'HTTP_ERROR',category:classifyChapaApiError(order.initializationHttpStatus,order.initializationErrorCode)}:null;
   const unsupportedLegacy=order.flowVersion===3||!!order.initialization&&typeof order.initialization==='object'&&!Array.isArray(order.initialization)&&order.initialization.apiVersion==='v1';
   const report:Record<string,unknown>={found:true,checkoutId:order.id,apiVersion:unsupportedLegacy?'legacy':'v2',unsupportedLegacy,mode:order.mode,status:order.status,reason:order.reason,providerStatus:order.providerStatus,verificationState:order.verificationState,creditApplied:!!order.creditJournalId,credentialMatches:!unsupportedLegacy&&order.credentialFingerprint===chapaConfigurationFingerprint(),initialization,amounts:chapaAmountDiagnostic(order),nextCheckAt:order.nextCheckAt,leaseUntil:order.leaseUntil,events};
+  report.savedReferences={authorization:!!order.authorizationReference,final:!!order.chapaReference};
   if(rest.includes('--provider')&&unsupportedLegacy){
    report.provider={skipped:true,code:'LEGACY_PAYMENT_UNSUPPORTED'};
   }else if(rest.includes('--provider')){
@@ -32,7 +33,13 @@ async function main(){
     const raw=await chapaTransport.lookup(reference),proof=parseChapaEvidence(raw);
     const amounts=chapaAmountDiagnostic(order,proof);
     if(proof)report.amounts=amounts;
-    lookups[label]={evidenceValid:!!proof,...(proof?{status:proof.status,amountMatch:amounts.provider?.amountMatch,matches:{merchant:proof.merchantReference===order.merchantReference,amount:!!amounts.provider?.amountMatch,currency:proof.currency===order.currency,mode:!proof.mode||proof.mode===order.mode,reference:!proof.chapaReference||!order.chapaReference||proof.chapaReference===order.chapaReference||isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,order.mode as 'test'|'live'),metadata:matchesChapaMetadata(order.initialization,proof.meta,order.id)}}:{})};
+    lookups[label]={evidenceValid:!!proof,...(proof?{
+     status:proof.status,amountMatch:amounts.provider?.amountMatch,
+     echo:{finalReference:!!proof.chapaReference,metadata:!!proof.meta,checkoutId:proof.meta?.checkout_id===order.id,payerPhone:!!proof.customer?.phone_number},
+     matches:{merchant:proof.merchantReference===order.merchantReference,amount:!!amounts.provider?.amountMatch,currency:proof.currency===order.currency,mode:!proof.mode||proof.mode===order.mode,
+      reference:!proof.chapaReference||!order.chapaReference||proof.chapaReference===order.chapaReference||isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,order.mode as 'test'|'live'),
+      metadata:matchesChapaMetadata(order.initialization,proof.meta,order.id),method:proof.paymentMethod?proof.paymentMethod===order.paymentMethod:null},
+    }:{})};
    }catch(error){lookups[label]=error instanceof ChapaProviderError?{http:error.httpStatus,code:error.providerCode}:{unavailable:true}}
    report.provider={lookups};
   }

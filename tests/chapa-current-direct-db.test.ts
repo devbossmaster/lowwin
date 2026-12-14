@@ -38,7 +38,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  },60000);
  afterAll(async()=>{await db?.$disconnect();const shared=await import('../src/lib/db');await shared.db.$disconnect()});
  const balance=async(userId:string)=>(await db.ledgerAccount.findUnique({where:{name:`user:${userId}:available`}}))?.balance.toString()??'0';
- async function fixture(purpose:'TOP_UP'|'BID'='TOP_UP',endDelayMs=3600000,paymentMethod:'telebirr'|'mpesa'='telebirr'){
+ async function fixture(purpose:'TOP_UP'|'BID'='TOP_UP',endDelayMs=3600000,paymentMethod:'telebirr'|'mpesa'|'cbebirr'='telebirr'){
   const user=(await verifiedReferralUser(db)).id,auction=purpose==='BID'?await realReferralAuction(db,20,endDelayMs):null,quote=auction?await quoteBidBatch(db,user,{key:randomUUID(),auctionSlug:auction.slug!,numbers:['2','4'],feeVersion:1}):null;
   const command={key:randomUUID(),purpose,flow:'DIRECT',paymentMethod,phone:paymentMethod==='mpesa'?'0711335596':'0911652904',...(quote?{batchId:quote.id,quoteHash:quote.quoteHash}:{amount:'40.00'})};
   let id='',merchant='',status='PENDING',validationStatus='PENDING',authType='USSD',initializationStatus='PENDING',capable=true,patch:Record<string,unknown>={},initializationDates:Record<string,string>={};const reference='CH'+randomUUID();
@@ -721,6 +721,38 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   expect(f.lookup.mock.calls).toEqual([[order.merchantReference],[order.merchantReference],[order.merchantReference]]);
   expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
   expect(await balance(f.user)).toBe(purpose==='BID'?'0':'40');
+ });
+ it.each(['TOP_UP','BID'] as const)('recovers a paid CBE Birr %s without initialization or metadata using two matching lookups',async purpose=>{
+  const f=await fixture(purpose,undefined,'cbebirr'),initialize=f.direct.getMockImplementation()!;
+  f.direct.mockImplementationOnce(async request=>{await initialize(request);throw new ChapaProviderError(503,'UNAVAILABLE')});
+  const {order}=await f.start();
+  expect(order).toMatchObject({status:'PENDING',authorizationReference:null});
+  f.setStatus('SUCCESS');
+  f.alter({amount:4100,service_fee:100,meta:undefined,customer:{phone_number:'251911652904'}});
+  const finalReference=f.proof().data.chapa_reference;
+  await expect(f.verify()).resolves.toMatchObject({status:purpose==='BID'?'BID_ACCEPTED':'CREDITED',amount:'40.00'});
+  await f.verify();
+  expect(f.lookup.mock.calls).toEqual([[order.merchantReference],[finalReference]]);
+  expect(f.direct).toHaveBeenCalledOnce();
+  expect(f.validate).not.toHaveBeenCalled();
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+  expect(await db.bid.count({where:{userId:f.user}})).toBe(purpose==='BID'?2:0);
+  expect(await balance(f.user)).toBe(purpose==='BID'?'0':'40');
+ });
+ it('holds a missing-reference checkout if either the payer or the final lookup conflicts',async()=>{
+  const f=await fixture('BID',undefined,'cbebirr'),initialize=f.direct.getMockImplementation()!;
+  f.direct.mockImplementationOnce(async request=>{await initialize(request);throw new ChapaProviderError(503,'UNAVAILABLE')});
+  await f.start();
+  f.setStatus('SUCCESS');f.alter({meta:undefined,customer:{phone_number:'251911111111'}});
+  await expect(f.verify()).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
+  expect(f.lookup).toHaveBeenCalledOnce();
+  f.alter({meta:undefined,customer:{phone_number:'251911652904'}});
+  const valid=f.proof();
+  f.lookup.mockResolvedValueOnce(valid).mockResolvedValueOnce({...valid,data:{...valid.data,merchant_reference:'LWother'}});
+  await expect(f.verify()).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
+  expect(f.lookup).toHaveBeenCalledTimes(3);
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(0);
+  expect(await db.bid.count({where:{userId:f.user}})).toBe(0);
  });
  it('reconciles the next due checkout even when the oldest are leased or backed off',async()=>{
   const leased=await fixture(),backedOff=await fixture(),ready=await fixture();

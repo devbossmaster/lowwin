@@ -461,6 +461,15 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   const raw=await measureChapa('verify',()=>selectedTransport.lookup(verificationReference));
   return {raw,checkedAt:new Date()};
  };
+ const matchSavedPayerPhone=(phone:string|undefined)=>{
+  if(!phone)return null;
+  if(!snapshot.payerPhoneCipher||!snapshot.phoneBotId)return false;
+  try{return normalizePhone(phone)===normalizePhone(decryptPhone(snapshot.payerPhoneCipher,snapshot.phoneBotId))}
+  catch{return false}
+ };
+ const missingDirectReferences=currentDirect&&!recoveryBinding&&!snapshot.authorizationReference&&!snapshot.chapaReference;
+ let recoveredByFinalLookup=false;
+ let recoveryPhoneMatch:boolean|null=null;
  let privateProof:Awaited<ReturnType<typeof readPrivateProof>>|undefined,authorizationFeedback=providedAuthorizationFeedback;
  try{
   // USSD polling refreshes the provider's charge state. An authenticated event
@@ -529,6 +538,29 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
     else verificationReference=snapshot.authorizationReference;
    }
   }
+  // If the initialization reply was lost and Verify omitted our metadata, bind
+  // the charge using the frozen payer phone and both private lookup keys.
+  if(missingDirectReferences&&verificationReference===snapshot.merchantReference&&
+     verificationLease.getTime()-Date.now()>15000){
+   const candidate=parseChapaEvidence(privateProof.raw);
+   if(candidate?.status==='SUCCESS'&&!candidate.meta&&candidate.chapaReference&&
+      candidate.chapaReference!==snapshot.merchantReference&&candidate.merchantReference===snapshot.merchantReference&&
+      candidate.paymentMethod===snapshot.paymentMethod&&candidate.currency===snapshot.currency&&
+      (!candidate.mode||candidate.mode===snapshot.mode)&&chapaVerificationAmountMatch(candidate,snapshot.amountCents,true)){
+    recoveryPhoneMatch=matchSavedPayerPhone(candidate.customer?.phone_number);
+    if(recoveryPhoneMatch===true){
+     const finalReference=candidate.chapaReference;
+     const confirmed=parseChapaEvidence(await measureChapa('verify',()=>selectedTransport.lookup(finalReference)));
+     recoveredByFinalLookup=!!confirmed&&confirmed.status==='SUCCESS'&&confirmed.chapaReference===finalReference&&
+      confirmed.merchantReference===snapshot.merchantReference&&confirmed.currency===snapshot.currency&&
+      confirmed.paymentMethod===snapshot.paymentMethod&&(!confirmed.mode||confirmed.mode===snapshot.mode)&&
+      chapaVerificationAmountMatch(confirmed,snapshot.amountCents,true)!==null&&
+      matchesChapaMetadata(snapshot.initialization,confirmed.meta,snapshot.id)&&
+      matchSavedPayerPhone(confirmed.customer?.phone_number)!==false&&
+      (!candidate.processorReference||!confirmed.processorReference||candidate.processorReference===confirmed.processorReference);
+    }
+   }
+  }
  }catch(error){
   const category=error instanceof ChapaProviderError?error.category:'temporary';
   const policy={configuration:{reason:'PROVIDER_CONFIGURATION_REQUIRED',delay:300000},reference:{reason:'PROVIDER_REFERENCE_UNAVAILABLE',delay:60000},state:{reason:'PROVIDER_STATE_UNAVAILABLE',delay:60000},request:{reason:'PROVIDER_REQUEST_REJECTED',delay:60000},temporary:{reason:'PROVIDER_CONFIRMATION_REQUIRED',delay:error instanceof ChapaProviderError&&error.httpStatus===429?60000:30000}}[category];
@@ -569,22 +601,16 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   evidence?.status==='SUCCESS'&&!!evidence.chapaReference&&evidence.chapaReference!==snapshot.authorizationReference&&
   verificationReference===snapshot.merchantReference&&evidence.paymentMethod===snapshot.paymentMethod&&metadataMatches;
  let recoveredReference=false;
- let customerPhoneMatch:boolean|null=null;
- if(differentFinalReference&&evidence?.customer?.phone_number){
-  try{customerPhoneMatch=normalizePhone(evidence.customer.phone_number)===normalizePhone(decryptPhone(snapshot.payerPhoneCipher!,snapshot.phoneBotId!))}
-  catch{customerPhoneMatch=false}
- }
+ const customerPhoneMatch=differentFinalReference?matchSavedPayerPhone(evidence?.customer?.phone_number):recoveryPhoneMatch;
  let directBinding=true;
  if(snapshot.chargeType==='DIRECT'&&!currentDirect&&evidence){
   directBinding=(!snapshot.authorizationReference||!evidence.chapaReference||snapshot.authorizationReference===evidence.chapaReference)&&(!evidence.paymentMethod||snapshot.paymentMethod===evidence.paymentMethod);
   try{const expected=normalizePhone(decryptPhone(snapshot.payerPhoneCipher!,snapshot.phoneBotId!)),actual=evidence.customer?.phone_number?normalizePhone(evidence.customer.phone_number):null;directBinding=directBinding&&(!actual||actual===expected)&&(evidence.status!=='SUCCESS'||!!actual&&evidence.paymentMethod===snapshot.paymentMethod)}catch{directBinding=false}
  }
  if(currentV2Charge&&evidence){
-  // Recover a lost initialization reply only when private Verify for our
-  // original merchant reference echoes the checkout ID we sent to Chapa.
-  recoveredReference=currentDirect&&savedReferences.length===0&&!recoveryBinding&&
+  recoveredReference=missingDirectReferences&&
    verificationReference===snapshot.merchantReference&&!!evidence.chapaReference&&
-   evidence.meta?.checkout_id===snapshot.id&&metadataMatches&&evidence.paymentMethod===snapshot.paymentMethod;
+   (evidence.meta?.checkout_id===snapshot.id||recoveredByFinalLookup)&&metadataMatches&&evidence.paymentMethod===snapshot.paymentMethod;
   directBinding=evidence.status==='SUCCESS'
    ?exactReferenceMatch||differentFinalReference&&customerPhoneMatch!==false||recoveredReference
    :!evidence.chapaReference||savedReferences.length===0||savedReferences.includes(evidence.chapaReference);
@@ -614,7 +640,8 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    providerReferencePresent:!!evidence?.chapaReference,providerReferenceMatch:currentV2Charge?exactReferenceMatch:referenceMatches,
    lookupByMerchant:verificationReference===snapshot.merchantReference,modeMatch:!evidence?.mode||evidence.mode===snapshot.mode,
    methodEchoPresent:!!evidence?.paymentMethod,methodEchoMatch:evidence?.paymentMethod===snapshot.paymentMethod,
-   metadataEchoPresent:!!evidence?.meta,optionalMetadataMatch:metadataMatches,optionalCustomerPhonePresent:!!evidence?.customer?.phone_number,customerPhoneMatch,
+   metadataEchoPresent:!!evidence?.meta,optionalMetadataMatch:metadataMatches,optionalCustomerPhonePresent:!!evidence?.customer?.phone_number,
+   customerPhoneMatch,recoveredByFinalLookup,
   }));
   await measureChapa('database',()=>client.chapaCheckout.updateMany({where:ownedVerification,data:{status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',verificationState:'MISMATCH',leaseUntil:null,nextCheckAt:after(60000)}}));return getChapaCheckout(client,snapshot.userId,id)
  }
