@@ -32,7 +32,11 @@ export async function processChapaEvent(client:PrismaClient,id:string,transport:
   // terminal metadata from a payload whose integrity was not established.
   const pinned=current.initialization&&typeof current.initialization==='object'&&!Array.isArray(current.initialization)&&(current.initialization as Record<string,unknown>).webhookSignatureProfile==='raw_body';
   const completion=pinned?chapaCompletionStatus(event.event.startsWith('payment.')?event.event.slice(8).toUpperCase():null):null;
-  const verification=await verifyChapaWebhookCheckout(client,current,transport,completion??undefined);
+  const differentReference=completion==='SUCCESS'&&!!current.authorizationReference&&
+   !!event.chapaReference&&event.chapaReference!==current.authorizationReference;
+  const verification=differentReference
+   ?await verifyChapaWebhookCheckout(client,current,transport,completion,'webhook-merchant')
+   :await verifyChapaWebhookCheckout(client,current,transport,completion??undefined);
   const result=await client.chapaCheckout.findUniqueOrThrow({where:{id:current.id}});
   // A verified but still pending payment needs another bounded lookup. An early
   // provider read must not consume the only notification before SUCCESS exists.

@@ -12,10 +12,11 @@ import {createCurrentDirectCheckout,findCurrentDirectCheckoutByKey,findInlineChe
 import {prepareAtomicDirectBid} from '../src/modules/payments/chapa-direct-bid-prepare';
 import {prepareAtomicDirectTopUp} from '../src/modules/payments/chapa-direct-topup-prepare';
 import {prepareOwnedChapaVerification,reconcileDueChapaCheckouts,verifyChapaCheckout,verifyChapaWebhookCheckout} from '../src/modules/payments/chapa';
+import {processChapaEvent} from '../src/modules/payments/chapa-events';
 import {authorizeCurrentDirectCreation,type PaymentSessionAuthorizer} from '../src/modules/payments/creation-eligibility';
 import {contactBotId} from '../src/modules/auth/own-contact';
 import {authorizeDirectCheckout} from '../src/modules/payments/chapa-direct';
-import {ChapaProviderError,chapaHash,chapaTransport,type ChapaDirectCreate,type ChapaTransport} from '../src/modules/payments/chapa-provider';
+import {ChapaProviderError,chapaHash,chapaTransport,chapaWebhookConfigurationFingerprint,type ChapaDirectCreate,type ChapaTransport} from '../src/modules/payments/chapa-provider';
 import {directMethodCatalog} from '../src/modules/payments/chapa-direct-methods';
 import {allowIdentityRequest} from '../src/lib/rate-limit';
 import {reconcile} from '../src/modules/wallet/ledger';
@@ -538,7 +539,7 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   await expect(verifyChapaCheckout(db,order.id,f.user,undefined,f.transport)).resolves.toMatchObject({status:'PENDING'});
   expect(f.validate).toHaveBeenCalledTimes(3);expect(f.lookup).toHaveBeenCalledTimes(3);
   await expect(f.verify()).resolves.toMatchObject({status:'PENDING'});
-  expect(f.validate).toHaveBeenCalledTimes(4);expect(f.lookup).toHaveBeenCalledTimes(3);
+  expect(f.validate).toHaveBeenCalledTimes(4);expect(f.lookup).toHaveBeenCalledTimes(4);
  });
  it.each([['telebirr','PENDING'],['telebirr','SUCCESS'],['mpesa','PENDING'],['mpesa','SUCCESS']] as const)('uses a single short retry on %s when private verification reports %s',async(paymentMethod,status)=>{
   const f=await fixture('TOP_UP',undefined,paymentMethod),{order}=await f.start();
@@ -642,6 +643,55 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
   f.setStatus('SUCCESS');await f.due();
   expect(await read()).toMatchObject({status:'CREDITED'});
   expect(f.validate).not.toHaveBeenCalled();expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');
+ });
+ it.each(['TOP_UP','BID'] as const)('settles a %s once when Chapa confirms a different final reference',async purpose=>{
+  const f=await fixture(purpose),{order}=await f.start(),finalReference='CH'+randomUUID();
+  f.setStatus('SUCCESS');
+  f.alter({chapa_reference:finalReference,amount:4100,service_fee:100,meta:undefined,customer:{phone_number:'251911652904'}});
+  const verify=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
+  await expect(verify(async()=>{})).resolves.toMatchObject({status:purpose==='BID'?'BID_ACCEPTED':'CREDITED',amount:'40.00'});
+  await f.verify();
+  expect(f.lookup.mock.calls).toEqual([[order.authorizationReference],[order.merchantReference]]);
+  expect(f.validate).not.toHaveBeenCalled();
+  expect(f.direct).toHaveBeenCalledOnce();
+  expect(await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id}})).toMatchObject({chapaReference:finalReference,authorizationReference:order.authorizationReference});
+  expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+  expect(await db.bid.count({where:{userId:f.user}})).toBe(purpose==='BID'?2:0);
+  expect(await balance(f.user)).toBe(purpose==='BID'?'0':'40');
+ });
+ it('leaves a different final reference in review when the merchant lookup disagrees',async()=>{
+  const f=await fixture(),{order}=await f.start();
+  f.setStatus('SUCCESS');f.alter({chapa_reference:'CH'+randomUUID()});
+  f.lookup.mockResolvedValueOnce(f.proof());
+  f.alter({chapa_reference:'CH'+randomUUID()});
+  const verify=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'wallet-return');
+  await expect(verify(async()=>{})).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
+  expect(await balance(f.user)).toBe('0');
+  expect(f.lookup.mock.calls).toEqual([[order.authorizationReference],[order.merchantReference]]);
+ });
+ it('checks a different final reference from a queued success by merchant reference first',async()=>{
+  const f=await fixture('BID'),{order}=await f.start(),finalReference='CH'+randomUUID();
+  f.setStatus('SUCCESS');f.alter({chapa_reference:finalReference,meta:undefined});
+  const eventId=randomUUID();
+  await db.chapaWebhookEvent.create({data:{
+   id:eventId,mode:'test',configurationFingerprint:chapaWebhookConfigurationFingerprint(),bodyHash:chapaHash(eventId),
+   merchantReference:order.merchantReference,chapaReference:finalReference,checkoutId:order.id,event:'payment.success',status:'QUEUED',
+  }});
+  expect(await processChapaEvent(db,eventId,f.transport)).toBe(true);
+  expect(f.lookup).toHaveBeenCalledExactlyOnceWith(order.merchantReference);
+  expect(f.validate).not.toHaveBeenCalled();
+  expect(await db.bid.count({where:{userId:f.user}})).toBe(2);
+ });
+ it.each([
+  {payment_method:'mpesa'},
+  {customer:{phone_number:'251911111111'}},
+  {meta:{checkout_id:randomUUID()}},
+ ])('keeps conflicting evidence in review when Chapa returns a different final reference (%j)',async conflict=>{
+  const f=await fixture(),{order}=await f.start();
+  f.setStatus('SUCCESS');f.alter({chapa_reference:'CH'+randomUUID(),...conflict});
+  const verify=await prepareOwnedChapaVerification(db,order.id,f.user,f.transport,'receipt');
+  await expect(verify(async()=>{})).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
+  expect(await balance(f.user)).toBe('0');
  });
  it.each(['TOP_UP','BID'] as const)('only privately verifies a lost %s initialization after the authorization window closes',async purpose=>{
   const f=await fixture(purpose),initialize=f.direct.getMockImplementation()!;
@@ -774,8 +824,9 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  it('successful USSD validation immediately verifies privately and credits despite a recent pending private lookup',async()=>{
   const f=await fixture();await f.start();await f.verify();expect(f.lookup).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('0');
   await db.chapaCheckout.update({where:{id:f.id()},data:{attempts:5}});
+  f.lookup.mockResolvedValueOnce(f.proof());
   f.validate.mockClear();f.setValidation('SUCCESS');f.setStatus('SUCCESS');
-  const result=await f.verify();expect(result).toMatchObject({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED',completionSignalPending:false});expect(f.lookup).toHaveBeenCalledTimes(2);expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');await f.verify();expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
+  const result=await f.verify();expect(result).toMatchObject({status:'CREDITED',providerStatus:'SUCCESS',verificationState:'VERIFIED',completionSignalPending:false});expect(f.lookup).toHaveBeenCalledTimes(3);expect(f.direct).toHaveBeenCalledOnce();expect(await balance(f.user)).toBe('40');await f.verify();expect(await db.journal.count({where:{kind:'CHAPA_RECEIPT',operation:{userId:f.user}}})).toBe(1);
   expect(f.validate).toHaveBeenCalledOnce();
  });
  it.each(['TOP_UP','BID'] as const)('checks a fee-inclusive %s USSD approval by Chapa reference and settles only the principal',async purpose=>{

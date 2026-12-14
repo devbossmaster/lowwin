@@ -8,6 +8,7 @@ import {authenticateChapaDelivery,chapaDeliveryProfileMatches} from '@/modules/p
 import {processChapaEvent} from '@/modules/payments/chapa-events';
 import {unsupportedLegacyChapaCheckout} from '@/modules/payments/chapa';
 import {matchesChapaMetadata} from '@/modules/payments/chapa-metadata';
+import {isCurrentDirectCheckout} from '@/modules/payments/chapa-current-protocol';
 import type {ChapaWebhookEvent} from '@prisma/client';
 export const runtime='nodejs';
 export async function POST(request:Request){
@@ -30,7 +31,12 @@ export async function POST(request:Request){
    // Permit only a recovery hint here; verification must establish the final
    // payment reference before its balanced receipt can replace that token.
    const hostedSession=order&&isChapaHostedSessionReference(order.checkoutUrl,order.chapaReference,health.mode);
-   const valid=!!order&&!unsupportedLegacyChapaCheckout(order)&&order.mode===health.mode&&(!hint.chapaReference||!order.chapaReference||hint.chapaReference===order.chapaReference||hostedSession)&&(!hint.chapaReference||!order.authorizationReference||hint.chapaReference===order.authorizationReference)&&chapaWebhookAmountMatches(hint,order.amountCents)&&(!hint.currency||hint.currency===order.currency)&&(!hint.paymentMethod||!order.paymentMethod||hint.paymentMethod===order.paymentMethod)&&matchesChapaMetadata(order.initialization,hint.meta,order.id);
+   // A signed success for a different Direct reference only schedules Verify.
+   // This event cannot replace the checkout's saved authorization or settle it.
+   const differentDirectReference=!!order&&!legacy&&isCurrentDirectCheckout(order)&&!order.chapaReference&&
+    hint.event==='payment.success'&&!!hint.chapaReference&&hint.amountCents!==undefined&&
+    hint.currency===order.currency&&!!order.paymentMethod&&hint.paymentMethod===order.paymentMethod;
+   const valid=!!order&&!unsupportedLegacyChapaCheckout(order)&&order.mode===health.mode&&(!hint.chapaReference||!order.chapaReference||hint.chapaReference===order.chapaReference||hostedSession)&&(!hint.chapaReference||!order.authorizationReference||hint.chapaReference===order.authorizationReference||differentDirectReference)&&chapaWebhookAmountMatches(hint,order.amountCents)&&(!hint.currency||hint.currency===order.currency)&&(!hint.paymentMethod||!order.paymentMethod||hint.paymentMethod===order.paymentMethod)&&matchesChapaMetadata(order.initialization,hint.meta,order.id);
    if(legacy){
     // Never accumulate legacy records for arbitrary references or paid orders.
     if(!valid||order!.creditJournalId)return null;

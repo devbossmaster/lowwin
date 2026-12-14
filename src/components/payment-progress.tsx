@@ -101,6 +101,8 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  if(legacyRecovery&&phase==='uncertain'){headings.uncertain=['Checking your previous payment','የቀድሞ ክፍያዎን እያረጋገጥን ነው'];messages.uncertain=['We are checking the original payment. Please do not pay again yet.','የጀመሩትን ክፍያ እያረጋገጥን ነው። እስከዚያው ድረስ እንደገና አይክፈሉ።']}
  const reviewIssue=!completionPending&&(order?.verificationState==='MISMATCH'||order?.status==='NEEDS_REVIEW');
  const steadyPending=simpleDirect&&!result;
+ const promptUnconfirmed=currentDirect&&phase==='uncertain'&&!reviewIssue&&!completionPending&&
+  !order?.authorizationReference&&order?.providerStatus!=='SUCCESS'&&!busy;
  // A pending provider request stays attached to the original checkout.
  // Bound the spinner even when the Direct stream or the phone goes offline.
  const delayed=steadyPending&&!otpNeeded&&
@@ -112,6 +114,10 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  if(currentDirect&&delayed&&!authorizationError){
   headings[phase]=reviewIssue?['Payment needs review','ክፍያው ማረጋገጥ ያስፈልገዋል']:['Confirmation pending','ማረጋገጫ በመጠባበቅ ላይ'];
   messages[phase]=['Please do not pay again. You can close this window and check Transactions for updates.','እንደገና አይክፈሉ። ይህን መስኮት ዘግተው የክፍያዎን ሁኔታ በግብይቶች ውስጥ ማየት ይችላሉ።'];
+  if(promptUnconfirmed){
+   headings[phase]=['Payment request not yet confirmed','የክፍያ ጥያቄው ገና አልተረጋገጠም'];
+   messages[phase]=['We’re checking whether your provider received the request. Please don’t start another payment.','አቅራቢው ጥያቄውን መቀበሉን እያረጋገጥን ነው። እባክዎ ሌላ ክፍያ አይጀምሩ።'];
+  }
  }else if(delayed&&!reviewIssue&&!authorizationError){
   headings[phase]=['Confirmation pending','ማረጋገጫ በመጠባበቅ ላይ'];
   if(phase==='authorization'&&order&&now<Date.parse(order.expiresAt))headings.authorization=['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…'];
@@ -168,7 +174,8 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
    {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}
    {editableRejection&&<button type="button" className={styles.primary} onClick={onEditPayment}>{text('Try again','እንደገና ይሞክሩ')}</button>}
    {otpNeeded&&<button type="submit" form={`${id}-otp-form`} className={styles.primary} disabled={busy||!/^\d{4,10}$/.test(otp)}>{payment.busy&&<LoaderCircle className={styles.spin} size={17} aria-hidden="true"/>}{text('Confirm code','ኮዱን ያረጋግጡ')}</button>}
-   {(result||delayed)&&(onClose?<button type="button" className={terminal||editableRejection?styles.outline:styles.primary} onClick={onClose}>{text('Close','ዝጋ')}</button>:<Link className={styles.primary} href={delayed?'/payments':deposit?'/profile#wallet':'/my-bids'}>{text('Close','ዝጋ')}</Link>)}
+   {delayed&&canCheck&&<button type="button" className={styles.primary} disabled={busy} onClick={()=>void payment.check()}>{text(busy?'Checking payment…':'Check payment status',busy?'ክፍያው በማረጋገጥ ላይ…':'የክፍያውን ሁኔታ ያረጋግጡ')}</button>}
+   {(result||delayed)&&(onClose?<button type="button" className={terminal||editableRejection||delayed&&canCheck?styles.outline:styles.primary} onClick={onClose}>{text('Close','ዝጋ')}</button>:<Link className={delayed&&canCheck?styles.outline:styles.primary} href={delayed?'/payments':deposit?'/profile#wallet':'/my-bids'}>{text('Close','ዝጋ')}</Link>)}
   </div>)):!normalWaiting&&renderActions(<div className={styles.actions}>
    {finished&&(onClose?<button type="button" className={styles.primary} onClick={onClose}>{text('Done','ተጠናቋል')}</button>:<Link className={styles.primary} href={deposit?'/profile#wallet':'/my-bids'}>{text('Done','ተጠናቋል')}</Link>)}
    {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}

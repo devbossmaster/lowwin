@@ -336,6 +336,21 @@ describe('Chapa HTTP authorization and durable webhook boundary',()=>{
   expect(globalThis.fetch).not.toHaveBeenCalled();
  });
  it('rejects mode mismatch and never schedules amount/currency/reference mismatch',async()=>{expect((await webhook(signed({...hint,mode:'live'}))).status).toBe(400);expect(f.transaction).not.toHaveBeenCalled();for(const change of [{amount:'2000'},{currency:'USD'},{chapa_reference:'CHanother'}])expect((await webhook(signed({...hint,...change}))).status).toBe(200);expect(f.update).not.toHaveBeenCalled()});
+ it('queues a signed Direct success with a new final reference only for the matching merchant payment',async()=>{
+  f.find.mockResolvedValue({
+   id,mode:'test',flowVersion:5,initialization:{apiVersion:'v2',flowVersion:5,flow:'DIRECT',webhookSignatureProfile:'raw_body'},
+   authorizationReference:'CHauthorization',chapaReference:null,amountCents:1000n,currency:'ETB',paymentMethod:'telebirr',
+  });
+  const event={...hint,payment_method:'telebirr',currency:'ETB'};
+  for(const change of [{amount:5000},{payment_method:'mpesa'},{event:'payment.pending',status:'pending'}]){
+   expect((await webhook(signed({...event,...change}))).status).toBe(200);
+  }
+  expect(f.update).not.toHaveBeenCalled();
+  expect((await webhook(signed(event))).status).toBe(200);
+  expect(f.update).toHaveBeenCalledExactlyOnceWith({where:{id,creditJournalId:null},data:{nextCheckAt:expect.any(Date)}});
+  expect(f.event.mock.calls.at(-1)![0].data[0]).toMatchObject({checkoutId:id,status:'QUEUED'});
+  expect(f.verify).not.toHaveBeenCalled();expect(f.create).not.toHaveBeenCalled();
+ });
  it('queues the final payment reference for a historical TEST hosted session without trusting it as payment proof',async()=>{
   const session='TESTlegacySession123';
   f.find.mockResolvedValue({id,mode:'test',chapaReference:session,checkoutUrl:`https://checkout.chapa.global/test/payment/hosted/${session}`,amountCents:1000n,currency:'ETB'});

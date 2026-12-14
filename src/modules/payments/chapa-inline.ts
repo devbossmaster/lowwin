@@ -14,7 +14,7 @@ import {eligible,getChapaCheckout,ownChapaCheckout,reconcileDueChapaCheckouts,ve
 import {ChapaError,ChapaProviderError,chapaAvailability,chapaHash,chapaWebhookSignatureProfile,chapaTransport,createdChapaDirect,createdCurrentChapaDirect,createdChapaSession,type ChapaCreate,type ChapaTransport} from './chapa-provider';
 import {chapaInlineAvailability,chapaInlineTransport,createInlineMethodCatalog,inlineMethodCatalog,inlineTransportBinding,isV2InlineCheckout,requireChapaInline,type ChapaInlineTransport} from './chapa-inline-provider';
 import {PAYMENT_TRANSACTION_OPTIONS} from './timing';
-import {markChapaDispatch,markChapaTransactionStarted,measureChapa} from './chapa-timing';
+import {markChapaAuthType,markChapaDispatch,markChapaTransactionStarted,measureChapa} from './chapa-timing';
 import {publishChapaCommitted} from './chapa-committed';
 import {depositBonusStorageReady,getDepositBonusPolicy,quoteDepositBonusInTransaction} from '../wallet/deposit-bonus';
 import {currentDirectAvailability,currentDirectBinding,currentDirectEngineTransport,currentDirectTransport,currentDirectMethods,requireCurrentDirect} from './chapa-current-direct-provider';
@@ -294,10 +294,17 @@ async function dispatchInlineCheckout(client:PrismaClient,order:ChapaCheckout,us
  // Delayed initialization replies must not release a successor dispatch or
  // verification lease, or replace its authoritative evidence with transport state.
  if(!order.leaseUntil)return getChapaCheckout(client,userId,order.id);
- if(isCurrentDirectCheckout(order)&&(order.leaseUntil.getTime()<=Date.now()||order.expiresAt.getTime()<=Date.now())){
+ const currentDirect=isCurrentDirectCheckout(order);
+ if(currentDirect&&(order.leaseUntil.getTime()<=Date.now()||order.expiresAt.getTime()<=Date.now())){
   return verifyChapaCheckout(client,order.id,userId,undefined,transport);
  }
+ const logInitialization=(outcome:'authorization_saved'|'provider_error'|'unrecognized_response'|'interrupted',details:Record<string,unknown>={})=>{
+  if(currentDirect&&process.env.APP_ENV==='production')console.info('chapa_direct_initialize',{
+   attempt:chapaHash(order.id).slice(0,12),purpose:order.purpose,outcome,...details,
+  });
+ };
  const writable={id:order.id,userId,leaseUntil:order.leaseUntil,creditJournalId:null,authorizationReference:null,checkoutUrl:null,status:{in:['SUBMITTING','PENDING']},providerStatus:null,verificationState:{in:['UNVERIFIED','UNAVAILABLE']}} satisfies Prisma.ChapaCheckoutWhereInput;
+ let unrecognizedResponse=false;
  try{
   const initialization=order.initialization as Record<string,unknown>;
   if(order.chargeType==='HOSTED'){
@@ -308,18 +315,21 @@ async function dispatchInlineCheckout(client:PrismaClient,order:ChapaCheckout,us
    const rows=await measureChapa('persist',()=>client.chapaCheckout.updateManyAndReturn({where:writable,data:{checkoutUrl:created.checkoutUrl,providerCreatedAt:created.createdAt??null,...(created.expiresAt?{expiresAt:created.expiresAt}:{}),leaseUntil:null,status:'PENDING',reason:'AWAITING_PROVIDER',verificationState:'UNVERIFIED',initializationErrorCode:null,initializationHttpStatus:null,nextCheckAt:new Date()}}));
    if(rows[0]){void publishChapaCommitted(order.id);return ownChapaCheckout(rows[0])}
   }else{
-   const request={amountCents:String(order.amountCents),merchantReference:order.merchantReference,idempotencyKey:String(initialization.idempotencyKey),paymentMethod:order.paymentMethod!,phone:decryptPhone(order.payerPhoneCipher!,order.phoneBotId!),...(isCurrentDirectCheckout(order)?{metadata:initialization.metadata as Record<string,string>}:{})};
+   const request={amountCents:String(order.amountCents),merchantReference:order.merchantReference,idempotencyKey:String(initialization.idempotencyKey),paymentMethod:order.paymentMethod!,phone:decryptPhone(order.payerPhoneCipher!,order.phoneBotId!),...(currentDirect?{metadata:initialization.metadata as Record<string,string>}:{})};
    markChapaDispatch();
    const response=await measureChapa('initialize',()=>transport.inline(request,operation));
-   const created=isCurrentDirectCheckout(order)?createdCurrentChapaDirect(response,order.paymentMethod!):createdChapaDirect(response);
-   if(!created)throw new ChapaError(502,'PROVIDER_UNAVAILABLE','Payment confirmation is pending. Check the original payment.');
+   const created=currentDirect?createdCurrentChapaDirect(response,order.paymentMethod!):createdChapaDirect(response);
+   if(!created){unrecognizedResponse=true;throw new ChapaError(502,'PROVIDER_UNAVAILABLE','Payment confirmation is pending. Check the original payment.')}
+   markChapaAuthType(created.authType);
    const authorization={authorizationReference:created.reference,providerRequestId:created.requestId,authType:created.authType,providerCreatedAt:created.createdAt??null,...(created.expiresAt?{expiresAt:created.expiresAt}:{})};
    const rows=await measureChapa('persist',()=>client.chapaCheckout.updateManyAndReturn({where:writable,data:{...authorization,status:'AUTH_NEEDED',reason:null,verificationState:'UNVERIFIED',leaseUntil:null,nextCheckAt:new Date(),initializationErrorCode:null,initializationHttpStatus:null}}));
-   if(rows[0]){void publishChapaCommitted(order.id);return ownChapaCheckout(rows[0])}
+   if(rows[0]){logInitialization('authorization_saved',{authType:created.authType});void publishChapaCommitted(order.id);return ownChapaCheckout(rows[0])}
    const pending=await measureChapa('persist',()=>client.chapaCheckout.updateManyAndReturn({where:{id:order.id,userId,creditJournalId:null,authorizationReference:null,status:{in:['PENDING','AUTH_NEEDED','VERIFYING']},verificationState:'VERIFIED',providerStatus:{in:['PENDING','AUTH_NEEDED']}},data:authorization}));
-   if(pending[0]){void publishChapaCommitted(order.id);return ownChapaCheckout(pending[0])}
+   if(pending[0]){logInitialization('authorization_saved',{authType:created.authType});void publishChapaCommitted(order.id);return ownChapaCheckout(pending[0])}
   }
  }catch(error){
+  if(error instanceof ChapaProviderError)logInitialization('provider_error',{providerHttpStatus:error.httpStatus,category:error.category});
+  else logInitialization(unrecognizedResponse?'unrecognized_response':'interrupted');
   const rejected=error instanceof ChapaProviderError&&error.category==='request';
   const rows=await measureChapa('persist',()=>client.chapaCheckout.updateManyAndReturn({where:writable,data:{leaseUntil:null,status:rejected?'NEEDS_REVIEW':'PENDING',reason:rejected?'INITIALIZATION_REJECTED':'PROVIDER_CONFIRMATION_REQUIRED',verificationState:'UNAVAILABLE',nextCheckAt:after(rejected?300000:15000),initializationErrorCode:error instanceof ChapaProviderError?error.paymentReason??error.providerCode:null,initializationHttpStatus:error instanceof ChapaProviderError?error.httpStatus:null}}));
   if(rows[0]){void publishChapaCommitted(order.id);return ownChapaCheckout(rows[0])}

@@ -264,6 +264,10 @@ describe('Chapa v2 bounded merchant transport',()=>{
    expect(fetcher).toHaveBeenCalledOnce();
   }
  });
+ it.each([429,503])('preserves Chapa HTTP %s when the response has no body',async status=>{
+  const fetcher=vi.fn<typeof fetch>(async()=>new Response(null,{status}));
+  await expect(createChapaTransport({env:environment(),fetcher}).direct!(mpesa)).rejects.toMatchObject({httpStatus:status,providerCode:'HTTP_ERROR',category:'temporary'});
+ });
  it('does not derive a v2 code from human-readable message text or structured error details',async()=>{
   for(const error of [undefined,{code:null},{code:'invalid_state'},{code:'INVALID_STATE\r\nprivate'},{details:{code:'INVALID_STATE'}}]){
    const fetcher=vi.fn<typeof fetch>(async()=>Response.json({status:'error',message:'Transaction reference has been used before; INVALID_STATE',error},{status:400}));

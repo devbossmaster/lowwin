@@ -36,7 +36,7 @@ import type {PaymentSessionAuthorizer} from './creation-eligibility';
 
 type Tx=Prisma.TransactionClient;
 type Authorize=PaymentSessionAuthorizer;
-type VerificationSource='poll'|'wallet-return'|'receipt';
+type VerificationSource='poll'|'wallet-return'|'receipt'|'webhook-merchant';
 const money=z.string().regex(/^(0|[1-9]\d{0,7})(?:\.\d{1,2})?$/);
 const createSchema=z.discriminatedUnion('purpose',[
  z.object({key:z.string().uuid(),purpose:z.literal('TOP_UP'),amount:money}).strict(),
@@ -323,8 +323,8 @@ export async function reconcileDueChapaCheckouts(client:PrismaClient,scope:Prism
 }
 
 /** Only the authenticated webhook worker supplies this server-read checkout. */
-export function verifyChapaWebhookCheckout(client:PrismaClient,snapshot:ChapaCheckout,transport:ChapaTransport,completion?:ChapaCompletionStatus){
- return runChapaVerification(client,snapshot.id,undefined,undefined,transport,'webhook',undefined,completion,snapshot);
+export function verifyChapaWebhookCheckout(client:PrismaClient,snapshot:ChapaCheckout,transport:ChapaTransport,completion?:ChapaCompletionStatus,source:'poll'|'webhook-merchant'='poll'){
+ return runChapaVerification(client,snapshot.id,undefined,undefined,transport,'webhook',undefined,completion,snapshot,source);
 }
 
 async function readVerificationCheckout(client:PrismaClient,id:string,userId?:string){
@@ -349,7 +349,7 @@ async function runChapaVerification(client:PrismaClient,id:string,userId:string|
   // One retained signal gets a prompt private recheck, without another public
   // validation. Any further signal remains durably due for another caller or
   // worker; this request cannot turn into an unrestricted provider loop.
-  if(work.deferred){work.deferred=false;result=await verifyChapaCheckoutOnce(client,id,userId,reauthorize,transport,'deferred',undefined,work)}
+  if(work.deferred){work.deferred=false;result=await verifyChapaCheckoutOnce(client,id,userId,reauthorize,transport,'deferred',undefined,work,undefined,undefined,source==='webhook-merchant'?source:'poll')}
   return result;
  }finally{
   // Every transaction/autocommit above has finished before publishing. Redis
@@ -450,7 +450,9 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  const retainedDirectCompletion=currentDirect&&chapaCompletionStatus(snapshot.verificationCompletionStatus)!==null&&handledSignal>snapshot.verificationHandledSignalVersion;
  // Give completion events with the original configuration the same fast
  // provider-reference lookup as an active checkout.
- const directReference=currentDirect&&(privateFirst||!recoveryBinding&&(retainedDirectCompletion||completionSignal==='SUCCESS'))?snapshot.authorizationReference:null;
+ const reviewReference=currentDirect&&snapshot.verificationState==='MISMATCH';
+ const directReference=currentDirect&&!reviewReference&&source!=='webhook-merchant'&&
+  (privateFirst||!recoveryBinding&&(retainedDirectCompletion||completionSignal==='SUCCESS'))?snapshot.authorizationReference:null;
  let verificationReference=directReference??snapshot.merchantReference;
  // Remember a reference whose private lookup returned 404 so the single
  // fallback attempt never repeats it within this verification.
@@ -476,7 +478,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   }
   const firstStatus=privateProof&&parseChapaEvidence(privateProof.raw)?.status;
   const refreshAuthorization=source!=='receipt'&&(!privateProof||firstStatus==='PENDING'||firstStatus==='AUTH_NEEDED');
-  if(refreshAuthorization&&eventCheck!=='webhook'&&eventCheck!=='deferred'&&!retainedDirectCompletion&&authorizationFlow&&shouldRefreshChapaAuthorization(snapshot)&&selectedTransport.validate&&(!inlineV2||inlineTransportBinding(snapshot)))try{
+  if(refreshAuthorization&&!reviewReference&&eventCheck!=='webhook'&&eventCheck!=='deferred'&&!retainedDirectCompletion&&authorizationFlow&&shouldRefreshChapaAuthorization(snapshot)&&selectedTransport.validate&&(!inlineV2||inlineTransportBinding(snapshot)))try{
    const validation=await measureChapa('validate',()=>selectedTransport.validate!({reference:snapshot.authorizationReference!,paymentMethod:snapshot.paymentMethod!}));
    authorizationFeedback=chapaAuthorizationFeedback(validation,snapshot);
    const validationProof=parseChapaEvidence(validation),completion=currentV2&&authorizationFeedback?chapaCompletionStatus(validationProof?.status):null;
@@ -512,6 +514,21 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
     privateProof=await readPrivateProof();
    }else throw error;
   }
+  // If a private lookup using the authorization reference returns a different
+  // final reference, confirm that same final reference by merchant reference.
+  // Keep the ordinary exact match path at one private request.
+  if(currentDirect&&!recoveryBinding&&!snapshot.chapaReference&&snapshot.authorizationReference&&
+     verificationReference===snapshot.authorizationReference&&!failedVerificationReferences.has(snapshot.merchantReference)&&
+     verificationLease.getTime()-Date.now()>15000){
+   const candidate=parseChapaEvidence(privateProof.raw);
+   if(candidate?.status==='SUCCESS'&&candidate.chapaReference!==snapshot.authorizationReference&&candidate.merchantReference===snapshot.merchantReference){
+    verificationReference=snapshot.merchantReference;
+    const confirmed=await readPrivateProof();
+    const bound=parseChapaEvidence(confirmed.raw);
+    if(bound?.chapaReference===candidate.chapaReference||bound?.status==='PENDING'||bound?.status==='AUTH_NEEDED')privateProof=confirmed;
+    else verificationReference=snapshot.authorizationReference;
+   }
+  }
  }catch(error){
   const category=error instanceof ChapaProviderError?error.category:'temporary';
   const policy={configuration:{reason:'PROVIDER_CONFIGURATION_REQUIRED',delay:300000},reference:{reason:'PROVIDER_REFERENCE_UNAVAILABLE',delay:60000},state:{reason:'PROVIDER_STATE_UNAVAILABLE',delay:60000},request:{reason:'PROVIDER_REQUEST_REJECTED',delay:60000},temporary:{reason:'PROVIDER_CONFIRMATION_REQUIRED',delay:error instanceof ChapaProviderError&&error.httpStatus===429?60000:30000}}[category];
@@ -546,6 +563,17 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  const metadataMatches=matchesChapaMetadata(snapshot.initialization,evidence?.meta,snapshot.id);
  const savedReferences=[snapshot.authorizationReference,snapshot.chapaReference].filter((value):value is string=>!!value);
  const exactReferenceMatch=!!evidence?.chapaReference&&savedReferences.length>0&&savedReferences.every(value=>value===evidence.chapaReference);
+ // Only an authenticated Verify of the original merchant reference can bind a
+ // different final reference. An already saved final reference is immutable.
+ const differentFinalReference=currentDirect&&!recoveryBinding&&!!snapshot.authorizationReference&&!snapshot.chapaReference&&
+  evidence?.status==='SUCCESS'&&!!evidence.chapaReference&&evidence.chapaReference!==snapshot.authorizationReference&&
+  verificationReference===snapshot.merchantReference&&evidence.paymentMethod===snapshot.paymentMethod&&metadataMatches;
+ let recoveredReference=false;
+ let customerPhoneMatch:boolean|null=null;
+ if(differentFinalReference&&evidence?.customer?.phone_number){
+  try{customerPhoneMatch=normalizePhone(evidence.customer.phone_number)===normalizePhone(decryptPhone(snapshot.payerPhoneCipher!,snapshot.phoneBotId!))}
+  catch{customerPhoneMatch=false}
+ }
  let directBinding=true;
  if(snapshot.chargeType==='DIRECT'&&!currentDirect&&evidence){
   directBinding=(!snapshot.authorizationReference||!evidence.chapaReference||snapshot.authorizationReference===evidence.chapaReference)&&(!evidence.paymentMethod||snapshot.paymentMethod===evidence.paymentMethod);
@@ -554,11 +582,11 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  if(currentV2Charge&&evidence){
   // Recover a lost initialization reply only when private Verify for our
   // original merchant reference echoes the checkout ID we sent to Chapa.
-  const recoveredReference=currentDirect&&savedReferences.length===0&&!recoveryBinding&&
+  recoveredReference=currentDirect&&savedReferences.length===0&&!recoveryBinding&&
    verificationReference===snapshot.merchantReference&&!!evidence.chapaReference&&
    evidence.meta?.checkout_id===snapshot.id&&metadataMatches&&evidence.paymentMethod===snapshot.paymentMethod;
   directBinding=evidence.status==='SUCCESS'
-   ?exactReferenceMatch||recoveredReference
+   ?exactReferenceMatch||differentFinalReference&&customerPhoneMatch!==false||recoveredReference
    :!evidence.chapaReference||savedReferences.length===0||savedReferences.includes(evidence.chapaReference);
   if(inlineV2){
    // Historical Inline uses a public key for initialization and retains its
@@ -576,7 +604,18 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  if(!matches){
   // Log only comparison outcomes and an opaque attempt tag. Never log phone,
   // raw references, credentials, or provider payloads.
-  console.warn(JSON.stringify({event:'chapa_evidence_mismatch',attempt:chapaHash(snapshot.id).slice(0,12),protocol:currentV2?'v2':'legacy',purpose:snapshot.purpose,chargeType:snapshot.chargeType,providerResponseParsed:!!evidence,providerSuccess:evidence?.status==='SUCCESS',merchantReferenceMatch:evidence?.merchantReference===snapshot.merchantReference,amountMatch:amountMatch!==null,amountMatchesReportedServiceFee:amountMatch==='AMOUNT_INCLUDES_REPORTED_FEE',currencyMatch:evidence?.currency===snapshot.currency,providerReferencePresent:!!evidence?.chapaReference,providerReferenceMatch:currentV2Charge?exactReferenceMatch:referenceMatches,modeMatch:!evidence?.mode||evidence.mode===snapshot.mode,methodEchoPresent:!!evidence?.paymentMethod,methodEchoMatch:!evidence?.paymentMethod||evidence.paymentMethod===snapshot.paymentMethod,metadataEchoPresent:!!evidence?.meta,optionalMetadataMatch:metadataMatches,optionalCustomerPhonePresent:!!evidence?.customer?.phone_number}));
+  console.warn(JSON.stringify({
+   event:'chapa_evidence_mismatch',attempt:chapaHash(snapshot.id).slice(0,12),protocol:currentV2?'v2':'legacy',
+   purpose:snapshot.purpose,chargeType:snapshot.chargeType,providerStatus:evidence?.status??null,
+   providerResponseParsed:!!evidence,providerSuccess:evidence?.status==='SUCCESS',
+   merchantReferenceMatch:evidence?.merchantReference===snapshot.merchantReference,amountMatch:amountMatch!==null,
+   amountMatchesReportedServiceFee:amountMatch==='AMOUNT_INCLUDES_REPORTED_FEE',currencyMatch:evidence?.currency===snapshot.currency,
+   authorizationReferenceSaved:!!snapshot.authorizationReference,finalReferenceSaved:!!snapshot.chapaReference,
+   providerReferencePresent:!!evidence?.chapaReference,providerReferenceMatch:currentV2Charge?exactReferenceMatch:referenceMatches,
+   lookupByMerchant:verificationReference===snapshot.merchantReference,modeMatch:!evidence?.mode||evidence.mode===snapshot.mode,
+   methodEchoPresent:!!evidence?.paymentMethod,methodEchoMatch:evidence?.paymentMethod===snapshot.paymentMethod,
+   metadataEchoPresent:!!evidence?.meta,optionalMetadataMatch:metadataMatches,optionalCustomerPhonePresent:!!evidence?.customer?.phone_number,customerPhoneMatch,
+  }));
   await measureChapa('database',()=>client.chapaCheckout.updateMany({where:ownedVerification,data:{status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH',verificationState:'MISMATCH',leaseUntil:null,nextCheckAt:after(60000)}}));return getChapaCheckout(client,snapshot.userId,id)
  }
  const proof=evidence!;
@@ -660,7 +699,9 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   if(!proof.chapaReference)throw new ChapaError(502,'EVIDENCE_MISMATCH','Payment confirmation is pending.');
   // Initialization may have saved its reply while Verify was in flight. Let
   // the next check use that reference if it differs from our older snapshot.
-  if(currentV2Charge&&[order.authorizationReference,order.chapaReference].some(reference=>reference&&reference!==proof.chapaReference)){
+  const referencesChangedDuringVerify=order.authorizationReference!==snapshot.authorizationReference||order.chapaReference!==snapshot.chapaReference;
+  const proofMatchesLatestReference=[order.authorizationReference,order.chapaReference].every(reference=>!reference||reference===proof.chapaReference);
+  if(currentV2Charge&&referencesChangedDuringVerify&&!proofMatchesLatestReference){
    return ownChapaCheckout(await tx.chapaCheckout.update({where:{id},data:{leaseUntil:null,nextCheckAt:new Date()}}));
   }
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`chapa-reference:${proof.chapaReference}`},0))`;
@@ -689,7 +730,13 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    await enqueuePaymentAlert(tx,{key:`chapa:${id}:credited`,kind:'DEPOSIT_CREDITED',payload:{checkoutId:id,recipientUserId:order.userId}},creditedChapaNotification(updated,order.userId));
   }
   return ownChapaCheckout(updated);
- },PAYMENT_TRANSACTION_OPTIONS))).catch(async error=>{
+ },PAYMENT_TRANSACTION_OPTIONS))).then(result=>{
+  if(currentDirect&&proof.status==='SUCCESS'&&process.env.APP_ENV==='production'&&
+     (result.status==='BID_ACCEPTED'||result.status==='CREDITED'||result.fundsPreserved)){
+   console.info('chapa_direct_settled',{attempt:chapaHash(id).slice(0,12),purpose:result.purpose,status:result.status,fundsPreserved:result.fundsPreserved});
+  }
+  return result;
+ }).catch(async error=>{
   if(currentDirect&&proof.status==='SUCCESS'){
    // A rollback leaves the earlier claim in place. Release only our own
    // uncredited claim. A lost commit reply or a newer owner must win.

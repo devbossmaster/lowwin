@@ -206,7 +206,11 @@ export function createdCurrentChapaDirect(raw:unknown,paymentMethod:string,now=D
 }
 const createSchema=z.object({amountCents:centsString.refine(v=>centsPattern.test(v)&&BigInt(v)>=100n),merchantReference,idempotencyKey:z.string().regex(/^[A-Za-z0-9:._-]{16,128}$/),returnUrl:z.url().max(2048).optional(),returnUrlVersion:z.literal(1).optional(),callbackUrl:z.url().max(2048).optional(),customer:customerSchema.strict().optional(),meta:z.record(z.string().max(80),z.string().max(256)).optional(),preferredPaymentMethods:z.array(z.string().regex(/^[a-z0-9_-]{1,80}$/)).min(1).max(10).optional(),preferredPaymentMethodsVersion:z.literal(1).optional(),description:z.string().trim().min(1).max(200).optional()}).strict();
 async function boundedJson(response:Response,directInitialization:boolean){
- const reader=response.body?.getReader();if(!reader)throw new ChapaError(502,'PROVIDER_UNAVAILABLE','Payment confirmation is pending. Check this same payment again.');
+ const reader=response.body?.getReader();
+ if(!reader){
+  if(!response.ok)throw new ChapaProviderError(response.status,'HTTP_ERROR');
+  throw new ChapaError(502,'PROVIDER_UNAVAILABLE','Payment confirmation is pending. Check this same payment again.');
+ }
  let length=0;const chunks:Uint8Array[]=[];
  try{for(;;){const part=await reader.read();if(part.done)break;length+=part.value.byteLength;if(length>MAX_RESPONSE_BYTES){await reader.cancel();throw new Error('Response bound')}chunks.push(part.value)}
   let body:unknown;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{body=null}
@@ -224,7 +228,11 @@ async function boundedJson(response:Response,directInitialization:boolean){
   }
   if(body===null)throw Error('Invalid JSON');return body;
  }
- catch(error){if(error instanceof ChapaProviderError)throw error;throw new ChapaError(502,'PROVIDER_UNAVAILABLE','Payment confirmation is pending. Check this same payment again.')}
+ catch(error){
+  if(error instanceof ChapaProviderError)throw error;
+  if(!response.ok)throw new ChapaProviderError(response.status,'HTTP_ERROR');
+  throw new ChapaError(502,'PROVIDER_UNAVAILABLE','Payment confirmation is pending. Check this same payment again.');
+ }
  finally{reader.releaseLock()}
 }
 export function createChapaTransport(options:{env?:Environment;fetcher?:typeof fetch}={}):ChapaTransport{

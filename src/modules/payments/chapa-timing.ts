@@ -1,7 +1,8 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 
 type Phase='auth'|'auth_session'|'auth_limit'|'reauthorize'|'eligibility'|'intent'|'transaction_wait'|'checkout'|'database'|'locks'|'pricing'|'schema'|'credit'|'fulfill'|'cash_command'|'lookup'|'capabilities'|'prepare'|'persist'|'initialize'|'validate'|'verify_claim'|'verify'|'dispatch'|'settle';
-type Timing={started:number;phases:Map<Phase,number>;authType?:'OTP'|'USSD'};
+type VerificationOutcome={checkoutStatus:string;savedProviderStatus:string|null;verificationState:string};
+type Timing={started:number;phases:Map<Phase,number>;authType?:'OTP'|'USSD';verificationOutcome?:VerificationOutcome};
 const requestTiming=new AsyncLocalStorage<Timing>();
 
 /** Request-scoped durations only: no identifiers, queries or provider data. */
@@ -30,6 +31,11 @@ export function markChapaAuthType(authType:'OTP'|'USSD'){
  if(timing)timing.authType=authType;
 }
 
+export function markChapaVerificationOutcome(outcome:VerificationOutcome){
+ const timing=requestTiming.getStore();
+ if(timing)timing.verificationOutcome=outcome;
+}
+
 export async function timedChapaResponse(operation:()=>Promise<Response>,slowOperation?:'initialize'|'verify'|'authorize'){
  const timing:Timing={started:performance.now(),phases:new Map()};
  return requestTiming.run(timing,async()=>{
@@ -41,7 +47,7 @@ export async function timedChapaResponse(operation:()=>Promise<Response>,slowOpe
      (timing.phases.has('auth')||timing.phases.has('dispatch'))){
    console.info('chapa_slow_request',{operation:slowOperation,httpStatus:response.status,totalMs:Math.round(total),
     stagesMs:Object.fromEntries([...timing.phases].map(([phase,duration])=>[phase,Math.round(duration)])),
-    ...(timing.authType?{authType:timing.authType}:{})});
+    ...(timing.authType?{authType:timing.authType}:{}),...timing.verificationOutcome});
   }
   response.headers.set('Server-Timing',values.join(', '));return response;
  });
