@@ -1,9 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {AdminPrefetchBudget,adminAuctionView,adminMutationResources,adminResourceMatches,adminResourcePath,adminRouteResources} from '../src/lib/admin-query-policy';
 describe('private admin cache policy',()=>{
- it.each(['walletCredit','walletDebit'])('refreshes player balances and audit after %s',action=>{
-  expect(adminMutationResources(action)).toEqual(['workspace/players','users','audit']);
- });
  it('deduplicates equivalent filters while keeping pages and values distinct',()=>{expect(adminResourcePath('products?status=VISIBLE&page=2&q=power')).toBe(adminResourcePath('products?q=power&page=2&status=VISIBLE'));expect(adminResourcePath('products?page=1')).not.toBe(adminResourcePath('products?page=2'));expect(()=>adminResourcePath('https://foreign.test/users')).toThrow();expect(()=>adminResourcePath('users#private')).toThrow()});
  it('invalidates only affected business read models',()=>{expect(adminMutationResources('suspend')).toEqual(['workspace/players','users']);expect(adminMutationResources('broadcast')).not.toContain('dashboard');expect(adminMutationResources('product')).not.toContain('workspace/transactions');expect(adminResourceMatches('workspace/players/example?tab=wallet','workspace/players')).toBe(true);expect(adminResourceMatches('workspace/players-private','workspace/players')).toBe(false);expect(adminMutationResources('unrecognized')).toEqual([])});
  it('refreshes catalog and auction views after replacing a published product',()=>{expect(adminMutationResources('replaceProduct')).toEqual(['auctions','products','dashboard/auctions'])});

@@ -1,4 +1,4 @@
-import {enqueuePaymentAlert} from '../notifications/service';
+import {materializeAlert} from '../notifications/service';
 import {creditedChapaNotification} from '../notifications/private-content';
 import {walletBidsEnabled} from '../wallet/policy';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -16,9 +16,9 @@ import {BidError,submitBidInTransaction,type BidReceipt} from '../auctions/bids'
 import {auctionMaintenance,sharedAuctionMaintenanceLock} from '../auctions/maintenance';
 import {readAuctionPresentation} from '../auctions/presentation';
 import {isSubmissionFeeOnly} from '../auctions/rules';
-import {pointsSchema,postPaymentJournal} from '../wallet/ledger';
+import {ensureWallet,pointsSchema,postPaymentJournal,seedPlatformAccounts} from '../wallet/ledger';
 import {PAYMENT_TRANSACTION_OPTIONS} from './timing';
-import {markChapaTransactionStarted,measureChapa} from './chapa-timing';
+import {measureChapa} from './chapa-timing';
 import {matchesChapaMetadata} from './chapa-metadata';
 import {ChapaError,ChapaProviderError,chapaAvailability,chapaConfigurationFingerprint,chapaHash,chapaTransport,chapaVerificationAmountMatch,createdChapaSession,isChapaHostedSessionReference,parseChapaEvidence,requireChapa,type ChapaCreate,type ChapaTransport} from './chapa-provider';
 import {approvedRecoveryBinding,chapaRecoveryBindings} from './chapa-recovery-binding';
@@ -83,11 +83,7 @@ export function ownChapaCheckout(order:ChapaCheckout&OrderContext){
  // prefix histories; preserve the original single-bid DTO for old consumers.
  const receipt=order.batchId&&order.receipt&&typeof order.receipt==='object'&&!Array.isArray(order.receipt)?Object.fromEntries(Object.entries(order.receipt).filter(([key])=>['bid','hold','charge','wallet','remainingSubmissions','ownBids'].includes(key))):order.receipt;
  let payerPhoneMasked:string|null=null;try{if(order.payerPhoneCipher&&order.phoneBotId)payerPhoneMasked=maskPhoneDisplay(decryptPhone(order.payerPhoneCipher,order.phoneBotId))}catch{}
- // Keep the delayed state across status reads during a provider cooldown.
- const unavailable=isCurrentDirectCheckout(order)&&!paid(order)&&order.verificationRetryAfter&&order.verificationRetryAfter.getTime()>Date.now();
- return {
-  ...(unavailable?{verificationUnavailable:true}:{}),
-  depositBonus:ownDepositBonus(order),id:order.id,flowVersion:order.flowVersion,apiVersion:isLegacyChapaCheckout(order)?'legacy' as const:'v2' as const,unsupportedLegacy:unsupportedLegacyChapaCheckout(order),legacyRecoveryAvailable:legacyChapaRecoveryAvailable(order),purpose:order.purpose,mode:order.mode,amount:centsToEtb(order.amountCents),amountCents:order.amountCents.toString(),currency:order.currency,status:order.status,reason:order.reason,providerReasonCode:publicChapaPaymentReason(order),providerCancelledBy:publicChapaCancelledBy(order),authorizationReasonCode:publicChapaAuthorizationReason(order),providerStatus:order.providerStatus??(paid(order)?'SUCCESS':null),verificationState:order.verificationState,completionSignalPending:!paid(order)&&!!order.verificationCompletionStatus&&order.verificationSignalVersion>order.verificationHandledSignalVersion,initializationIssue,initializationReasonCode:order.chargeType==='DIRECT'||isV2InlineCheckout(order)&&order.chargeType==='INLINE'?safeChapaPaymentReason(order.initializationErrorCode):null,merchantReference:order.merchantReference,paymentMethod:order.paymentMethod,chargeType:order.chargeType??'HOSTED',authType:order.authType??null,authorizationReference:order.authorizationReference??null,payerPhoneMasked,batch:batch??null,batchNumbers:batch?.lines?.map(line=>line.number)??[],auctionTitle:auctionProduct?.title??null,auctionTitleAm:auctionProduct?.titleAm??null,auctionCode:order.auction?.publicCode?.toString()??null,auctionStatus:order.auction?.status??null,auctionEndsAt:order.auction?.endsAt?.toISOString()??null,checkoutUrl:order.checkoutUrl,auctionSlug:order.auctionSlug,bidNumber:order.bidNumber?.toString()??null,feeVersion:order.feeVersion,grossFee:order.grossFee?.toString()??null,discountPoints:order.discountPoints.toString(),createdAt:order.createdAt.toISOString(),updatedAt:order.updatedAt.toISOString(),expiresAt:order.expiresAt.toISOString(),pollAfterMs:checkoutPollDelay(order),fundsPreserved:paid(order)&&order.status==='NEEDS_REVIEW',receipt};
+ return {depositBonus:ownDepositBonus(order),id:order.id,flowVersion:order.flowVersion,apiVersion:isLegacyChapaCheckout(order)?'legacy' as const:'v2' as const,unsupportedLegacy:unsupportedLegacyChapaCheckout(order),legacyRecoveryAvailable:legacyChapaRecoveryAvailable(order),purpose:order.purpose,mode:order.mode,amount:centsToEtb(order.amountCents),amountCents:order.amountCents.toString(),currency:order.currency,status:order.status,reason:order.reason,providerReasonCode:publicChapaPaymentReason(order),providerCancelledBy:publicChapaCancelledBy(order),authorizationReasonCode:publicChapaAuthorizationReason(order),providerStatus:order.providerStatus??(paid(order)?'SUCCESS':null),verificationState:order.verificationState,completionSignalPending:!paid(order)&&!!order.verificationCompletionStatus&&order.verificationSignalVersion>order.verificationHandledSignalVersion,initializationIssue,initializationReasonCode:order.chargeType==='DIRECT'||isV2InlineCheckout(order)&&order.chargeType==='INLINE'?safeChapaPaymentReason(order.initializationErrorCode):null,merchantReference:order.merchantReference,paymentMethod:order.paymentMethod,chargeType:order.chargeType??'HOSTED',authType:order.authType??null,authorizationReference:order.authorizationReference??null,payerPhoneMasked,batch:batch??null,batchNumbers:batch?.lines?.map(line=>line.number)??[],auctionTitle:auctionProduct?.title??null,auctionTitleAm:auctionProduct?.titleAm??null,auctionCode:order.auction?.publicCode?.toString()??null,auctionStatus:order.auction?.status??null,auctionEndsAt:order.auction?.endsAt?.toISOString()??null,checkoutUrl:order.checkoutUrl,auctionSlug:order.auctionSlug,bidNumber:order.bidNumber?.toString()??null,feeVersion:order.feeVersion,grossFee:order.grossFee?.toString()??null,discountPoints:order.discountPoints.toString(),createdAt:order.createdAt.toISOString(),updatedAt:order.updatedAt.toISOString(),expiresAt:order.expiresAt.toISOString(),pollAfterMs:checkoutPollDelay(order),fundsPreserved:paid(order)&&order.status==='NEEDS_REVIEW',receipt};
 }
 export async function eligible(tx:Tx,userId:string){
  const [row]=await tx.$queryRaw<{telegramId:string|null;contactTelegramId:string|null;botId:string|null;phoneCipher:string|null;revokedAt:Date|null;staffId:string|null;suspended:boolean}[]>`SELECT u."telegramId",c."telegramId" AS "contactTelegramId",c."botId",c."phoneCipher",c."revokedAt",s."userId" AS "staffId",COALESCE(r.suspended,false) AS suspended FROM "user" u LEFT JOIN "TelegramOwnContact" c ON c."userId"=u.id LEFT JOIN "StaffMember" s ON s."userId"=u.id LEFT JOIN "UserRestriction" r ON r."userId"=u.id WHERE u.id=${userId}`;
@@ -111,7 +107,7 @@ function sameConfiguration(order:ChapaCheckout){const value=isLegacyChapaCheckou
 async function paymentCreditAccounts(tx:Tx,userId:string){
  // Only immutable account identities come from this snapshot. Any later
  // balance reads happen in a fresh statement after the wallet guard is held.
- const readAccounts=()=>tx.$queryRaw<{walletId:string;availableId:string;issuanceId:string}[]>`
+ const [ready]=await tx.$queryRaw<{walletId:string;availableId:string;issuanceId:string}[]>`
   WITH locked_wallet AS MATERIALIZED (
    SELECT id,lock_wallet_hold_state(id) FROM "Wallet" WHERE "userId"=${userId}
   ) SELECT w.id AS "walletId",a.id AS "availableId",p.id AS "issuanceId"
@@ -119,28 +115,12 @@ async function paymentCreditAccounts(tx:Tx,userId:string){
   JOIN "LedgerAccount" a ON a."walletId"=w.id AND a.kind='AVAILABLE'
   JOIN "LedgerAccount" h ON h."walletId"=w.id AND h.kind='HELD'
   JOIN "LedgerAccount" p ON p.name='platform:issuance'`;
- const [ready]=await readAccounts();
- if(ready)return ready;
- // First deposit or incomplete wallet. Avoid a read/create/read cycle for
- // every account. Never overwrite balances. Read again after conflicts so
- // accounts created by a concurrent platform initializer are visible.
- await tx.$executeRaw`INSERT INTO "Wallet" (id,"userId") VALUES (${randomUUID()},${userId}) ON CONFLICT ("userId") DO NOTHING`;
- await tx.$executeRaw`
-  WITH locked AS MATERIALIZED (
-   SELECT id,lock_wallet_hold_state(id) FROM "Wallet" WHERE "userId"=${userId}
-  )
-  INSERT INTO "LedgerAccount" (id,name,kind,"walletId")
-  SELECT a.id,a.name,a.kind,CASE WHEN a.personal THEN w.id END
-  FROM locked w CROSS JOIN (VALUES
-   (${randomUUID()},${'user:'+userId+':available'},'AVAILABLE',true),
-   (${randomUUID()},${'user:'+userId+':held'},'HELD',true),
-   (${randomUUID()},'platform:issuance','ISSUANCE',false),
-   (${randomUUID()},'platform:fees','FEES',false),
-   (${randomUUID()},'platform:settlement','SETTLEMENT',false)
-  ) a(id,name,kind,personal) ON CONFLICT (name) DO NOTHING`;
- const [created]=await readAccounts();
- if(!created)throw new ChapaError(503,'PAYMENT_UNAVAILABLE','The payment accounts could not be loaded. Retry this same payment.');
- return created;
+ if(ready)return {availableId:ready.availableId,issuanceId:ready.issuanceId,walletId:ready.walletId};
+ const wallet=await ensureWallet(tx,userId);await seedPlatformAccounts(tx);
+ const accounts=await tx.ledgerAccount.findMany({where:{OR:[{walletId:wallet.id,kind:'AVAILABLE'},{name:'platform:issuance'}]},select:{id:true,name:true,kind:true,walletId:true}});
+ const available=accounts.find(a=>a.walletId===wallet.id&&a.kind==='AVAILABLE'),issuance=accounts.find(a=>a.name==='platform:issuance');
+ if(!available||!issuance)throw new ChapaError(503,'PAYMENT_UNAVAILABLE','The payment accounts could not be loaded. Retry this same payment.');
+ return {availableId:available.id,issuanceId:issuance.id,walletId:wallet.id};
 }
 
 async function creditChapaPayment(tx:Tx,order:ChapaCheckout,chapaReference:string,evidenceHash:string){
@@ -390,12 +370,12 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  const earlyReturn=waitingForPoll&&returnedFromWallet;
  const telebirrAuthorization=openDirectAuthorization&&snapshot.paymentMethod==='telebirr';
  const earlyTelebirrCheck=!eventCheck&&telebirrAuthorization&&snapshot.attempts<lastEarlyTelebirrVerificationAttempt&&now-snapshot.createdAt.getTime()<telebirrEarlyVerificationWindowMs;
- // Validate can continue returning PENDING after private Verify has settled.
- // On each due Direct USSD follow-up check the saved reference first. The
- // lease, retry deadline and ordinary poll cadence still limit provider calls.
- const pendingFollowUp=!eventCheck&&openDirectAuthorization&&snapshot.verificationState==='VERIFIED'&&
-  ['PENDING','AUTH_NEEDED'].includes(snapshot.providerStatus??'')&&!!snapshot.lastPrivateCheckAt;
- const privateFirst=returnedFromWallet||earlyTelebirrCheck||pendingFollowUp;
+ // Only a matched private pending response writes this due time relative
+ // to its private check. A normal retry must actually read private status.
+ const shortAuthorizationFollowUp=!eventCheck&&openDirectAuthorization&&snapshot.verificationState==='VERIFIED'&&
+  ['PENDING','AUTH_NEEDED'].includes(snapshot.providerStatus??'')&&!!snapshot.lastPrivateCheckAt&&
+  snapshot.nextCheckAt.getTime()===snapshot.lastPrivateCheckAt.getTime()+STATUS_REFRESH_MS;
+ const privateFirst=returnedFromWallet||earlyTelebirrCheck||shortAuthorizationFollowUp;
  if(snapshot.leaseUntil&&snapshot.leaseUntil.getTime()>now||snapshot.verificationRetryAfter&&snapshot.verificationRetryAfter.getTime()>now||!eventCheck&&waitingForPoll&&!earlyReturn)return ownChapaCheckout(snapshot);
  let verificationLease=after(CHAPA_VERIFICATION_LEASE_MS);const handledSignal=snapshot.verificationSignalVersion??0;
  const claimWhere=():Prisma.ChapaCheckoutWhereInput=>{
@@ -463,8 +443,8 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  try{
   // USSD polling refreshes the provider's charge state. An authenticated event
   // or its retained, unhandled Direct5 terminal signal already requests private
-  // verification. Check private evidence first on wallet return, early
-  // Telebirr checks and due follow-ups after a pending Direct USSD proof.
+  // verification. Ask for private evidence first after an owned wallet return
+  // and during the initial Telebirr checks, even when no resume event arrives.
   const authorizationFlow=snapshot.chargeType==='DIRECT'||inlineV2&&snapshot.chargeType==='INLINE';
   if(privateFirst&&!retainedDirectCompletion)try{
    privateProof=await readPrivateProof();
@@ -492,7 +472,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
     if(snapshot.verificationCompletionStatus!==completion||snapshot.verificationSignalVersion<=snapshot.verificationHandledSignalVersion)await recordChapaVerificationSignal(client,snapshot,authorizationFeedback,completion);
    }
    const matchingPending=currentV2&&authorizationFeedback?.kind==='waiting'&&validationProof?.status==='PENDING';
-   if(!currentDirect&&!privateFirst&&canSkipChapaPrivateVerification(snapshot,matchingPending,!!eventCheck||handledSignal>(snapshot.verificationHandledSignalVersion??0))){
+   if(!privateFirst&&canSkipChapaPrivateVerification(snapshot,matchingPending,!!eventCheck||handledSignal>(snapshot.verificationHandledSignalVersion??0))){
     const [waiting]=await measureChapa('database',()=>client.chapaCheckout.updateManyAndReturn({where:{...ownedVerification,verificationSignalVersion:handledSignal},data:{leaseUntil:null,nextCheckAt:after(chapaPendingVerificationDelay(snapshot,authorizationFlow)),verificationRetryAfter:null,...(publicChapaAuthorizationReason(snapshot)?{reason:'PAYMENT_NOT_COMPLETED'}:{})}}));
     // Bid destinations and payment summaries still need the current auction join.
     if(waiting)return waiting.auctionId?getChapaCheckout(client,snapshot.userId,id):ownChapaCheckout(waiting);
@@ -624,16 +604,14 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   })));
   if(updated){work.deferred=deferred;work.deferredSuccess=deferredSuccess;return ownChapaCheckout(updated)}
  }
- const queuedAt=performance.now();
  return measureChapa('settle',()=>measureChapa('database',()=>client.$transaction(async tx=>{
-  markChapaTransactionStarted(queuedAt);
   // Non-success Direct5 evidence only changes this checkout. Keep the exact
   // checkout lease and row lock below without queuing behind financial writes.
   if(!currentDirect||proof.status==='SUCCESS'){
    // Materialized dependencies take the maintenance barrier, then the
    // optional auction, then the wallet. Read the checkout in a fresh statement
    // after the locks so a concurrent commit is visible to the lease check.
-   await measureChapa('locks',()=>tx.$executeRaw`
+   await tx.$executeRaw`
     WITH maintenance_guard AS MATERIALIZED (
      SELECT ${sharedAuctionMaintenanceLock}, ${snapshot.auctionId}::text AS auction_id
     ), locked_auction AS MATERIALIZED (
@@ -642,7 +620,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
     )
     SELECT pg_advisory_xact_lock(hashtextextended(${`wallet:${snapshot.userId}`},0))
     FROM maintenance_guard CROSS JOIN (SELECT count(*) AS acquired FROM locked_auction) AS guard
-    WHERE guard.acquired>=0`);
+    WHERE guard.acquired>=0`;
   }
   const [order]=await tx.$queryRaw<ChapaCheckout[]>`SELECT * FROM "ChapaCheckout" WHERE id=${id} FOR UPDATE`;
   if(!order)throw new ChapaError(404,'NOT_FOUND','Payment not found.');
@@ -665,8 +643,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   }
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`chapa-reference:${proof.chapaReference}`},0))`;
   if(await tx.chapaCheckout.findFirst({where:{chapaReference:proof.chapaReference,id:{not:id}}}))return ownChapaCheckout(await tx.chapaCheckout.update({where:{id},data:{status:'NEEDS_REVIEW',reason:'DUPLICATE_PROVIDER_REFERENCE',leaseUntil:null,nextCheckAt:after(60000)}}));
-  const reference=proof.chapaReference;
-  const creditJournalId=await measureChapa('credit',()=>creditChapaPayment(tx,order,reference,proof.hash));
+  const creditJournalId=await creditChapaPayment(tx,order,proof.chapaReference,proof.hash);
   let receipt:BidReceipt|null=null,reason:string|null=null;
   if(order.purpose==='BID'){
    await tx.$executeRawUnsafe('SAVEPOINT chapa_bid');
@@ -686,20 +663,11 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
   }
   const updated=await tx.chapaCheckout.update({where:{id},data:{...verifiedFields(order),creditJournalId,status:receipt?'BID_ACCEPTED':order.purpose==='TOP_UP'?'CREDITED':'NEEDS_REVIEW',reason,...(receipt?{bidId:receipt.bid.id,receipt:json(receipt)}:{})}});
   if(!receipt){
-   await enqueuePaymentAlert(tx,{key:`chapa:${id}:credited`,kind:'DEPOSIT_CREDITED',payload:{checkoutId:id,recipientUserId:order.userId}},creditedChapaNotification(updated,order.userId));
+   const alert=await tx.outbox.create({data:{key:`chapa:${id}:credited`,kind:'DEPOSIT_CREDITED',payload:{checkoutId:id,recipientUserId:order.userId}}});
+   await materializeAlert(tx,alert,creditedChapaNotification(updated,order.userId));
   }
   return ownChapaCheckout(updated);
- },PAYMENT_TRANSACTION_OPTIONS))).catch(async error=>{
-  if(currentDirect&&proof.status==='SUCCESS'){
-   // A rollback leaves the earlier claim in place. Release only our own
-   // uncredited claim. A lost commit reply or a newer owner must win.
-   await measureChapa('database',()=>client.chapaCheckout.updateMany({
-    where:{...ownedVerification,OR:[{verificationRetryAfter:null},{verificationRetryAfter:{lte:new Date()}}]},
-    data:{leaseUntil:null,nextCheckAt:after(CHAPA_DIRECT_USSD_VERIFICATION_INTERVAL_MS)},
-   })).catch(()=>{/* If the database is unavailable the original lease still expires. */});
-  }
-  throw error;
- });
+ },PAYMENT_TRANSACTION_OPTIONS)));
 }
 export async function recoverChapaCheckouts(client:PrismaClient,limit=20,transport:ChapaTransport=chapaTransport){
  const health=chapaAvailability(),legacy=chapaLegacyRecoveryAvailability(),versions:Prisma.ChapaCheckoutWhereInput[]=[];

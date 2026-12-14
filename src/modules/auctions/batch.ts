@@ -15,7 +15,7 @@ import {readWalletProjection} from '../wallet/balance';
 import {measureChapa} from '../payments/chapa-timing';
 import {consumeDepositBonusInTransaction,readDepositBonusFunds} from '../wallet/deposit-bonus';
 import {bidPurchaseNotificationCopy} from '../notifications/amharic-copy';
-import {enqueuePaymentAlert} from '../notifications/service';
+import {materializeAlert} from '../notifications/service';
 import type {PaymentSessionAuthorizer as Authorize} from '../payments/session';
 
 type Tx=Prisma.TransactionClient;
@@ -183,9 +183,10 @@ export async function fulfillBatchInTransaction(tx:Tx,batch:BidBatchOrder,{valid
  await tx.bidBatchOrder.update({where:{id:batch.id},data:{status:'ACCEPTED',receipt:JSON.parse(JSON.stringify(receipt))}});
  // One immutable notification intent for the committed complete purchase,
  // instead of a message per bid. Replay returns above without another intent.
+ const alert=await tx.outbox.create({data:{key:`bid-batch:${batch.id}:accepted`,kind:'BID_ACCEPTED',payload:{auctionId:batch.auctionId,recipientUserId:batch.userId,batchId:batch.id,bidId:initial.bid.id}}});
  const snapshot=current.auction.presentation as {title?:string;titleAm?:string}|null;
  const copy=bidPurchaseNotificationCopy({productTitle:snapshot?.titleAm||current.auction.product?.titleAm||snapshot?.title||current.auction.product?.title||'',numbers:lines.map(line=>line.number),paidFee:centsToEtb(batch.totalCents),ruleVersion:batch.ruleVersion});
- await enqueuePaymentAlert(tx,{key:`bid-batch:${batch.id}:accepted`,kind:'BID_ACCEPTED',payload:{auctionId:batch.auctionId,recipientUserId:batch.userId,batchId:batch.id,bidId:initial.bid.id}},copy?{...copy,href:'/my-bids'}:null);
+ if(copy)await materializeAlert(tx,alert,{...copy,userId:batch.userId,kind:'BID_ACCEPTED',href:'/my-bids'});
  return receipt;
 }
 export async function payBidBatchWallet(client:PrismaClient,userId:string,id:string,raw:unknown,reauthorize?:Authorize){

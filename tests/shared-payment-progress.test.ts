@@ -166,7 +166,7 @@ describe('shared bid and deposit status surface',()=>{
    expect(html).not.toContain('one-time-code');
   }
  });
- it('keeps an interrupted Direct request recoverable without an endless spinner or another charge',()=>{
+ it('keeps the Direct waiting screen active through a lost reply and reconnect',()=>{
   const intent={key:'00000000-0000-4000-8000-000000000001',purpose:'TOP_UP' as const,amount:'35.00',paymentMethod:'telebirr',phone:'251911000000',apiVersion:'v2' as const,kind:'direct' as const,flow:'DIRECT' as const};
   const interrupted={...base,order:null,directAttempt:intent,error:'Interrupted',errorCode:'UNAVAILABLE'};
   const directOrder={...order,apiVersion:'v2' as const,flowVersion:5};
@@ -177,25 +177,11 @@ describe('shared bid and deposit status surface',()=>{
    {...interrupted,order:{...directOrder,status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'}},
   ]){
    const html=render('TOP_UP',payment);
-   expect(html).toContain('Confirmation pending');
-   expect(html).toContain('Please do not pay again');
+   expect(html).toContain('Waiting for authorization…');
    expect(html).not.toContain('Payment request interrupted');
-   expectQuietPending(html);
+   expect(html).not.toContain('Confirming your payment');
+   expectSteadyAuthorization(html);
   }
- });
- it.each(['BID','TOP_UP'] as const)('%s stops the Direct spinner after 30 seconds or when the provider is unavailable',purpose=>{
-  const direct={...order,apiVersion:'v2' as const,flowVersion:5};
-  expectSteadyAuthorization(render(purpose,{...base,order:direct}));
-  const confirming=render(purpose,{...base,order:{...direct,status:'PENDING',providerStatus:'SUCCESS',verificationState:'VERIFIED'}});
-  expect(confirming).toContain('Confirming your payment');
-  expect(confirming).not.toContain('Waiting for authorization');
-  const unavailable=render(purpose,{...base,order:{...direct,verificationUnavailable:true}});
-  expectQuietPending(unavailable);
-  expect(unavailable).toContain('Please do not pay again');
-  clock.now=started+30000;
-  const delayed=render(purpose,{...base,order:direct},true);
-  expectQuietPending(delayed);
-  expect(delayed).toContain('እንደገና አይክፈሉ');
  });
  it('waits for a usable OTP reference before asking for a code',()=>{
   const pending={...order,apiVersion:'v2' as const,paymentMethod:'cbebirr',status:'PENDING',providerStatus:'PENDING',authType:'OTP' as const,authorizationReference:null};

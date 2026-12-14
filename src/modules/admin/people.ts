@@ -4,7 +4,6 @@ import {deliveryQueue} from './workspace-read';
 import {AdminError} from './errors';
 import {bidNumbersPublished} from './bid-publication';
 import type {StaffRole} from './permissions';
-import {playerCash} from './wallet-adjustment';
 
 const identity={id:true,name:true,telegramId:true,telegramUsername:true,createdAt:true,
  ownContact:{select:{telegramId:true,botId:true,phoneCipher:true,revokedAt:true}}} satisfies Prisma.UserSelect;
@@ -39,7 +38,6 @@ export async function peopleRead(client:PrismaClient,actor:{id:string;role:Staff
   const restrictions=await client.userRestriction.findMany({where:{userId:{in:users.map(u=>u.id)}},select:{userId:true,suspended:true,reason:true}});
   const items=users.map(u=>({...contact(u),bidCount:u._count.bids,winCount:u._count.wonSettlements,suspended:restrictions.find(r=>r.userId===u.id)?.suspended??false,...(path[1]?{restrictionReason:restrictions.find(r=>r.userId===u.id)?.reason??null}:{})}));
   if(users.length)await client.adminAudit.create({data:{actorId:actor.id,action:path[1]?'PLAYER_DETAILS_READ':'PLAYER_CONTACT_LIST_READ',target:path[1]??'players',details:{count:users.length}}});
-  if(path[1]&&actor.role==='OWNER')return {...items[0],wallet:await playerCash(client,path[1])};
   return path[1]?items[0]:result(items,total);
  }
  if(section!=='fulfillment')throw new AdminError(404,'People task not found.');

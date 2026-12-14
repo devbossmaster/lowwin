@@ -11,7 +11,6 @@ const affected:Record<string,readonly string[]>={
  deleteDraft:['auctions','dashboard'],deleteUpcoming:['auctions','products','dashboard','notifications'],deleteProduct:['products'],removeCancelled:['auctions','dashboard'],replace:['auctions','dashboard'],replaceProduct:['auctions','products','dashboard/auctions'],auctionBroadcastSchedule:['auctions','notifications'],
  cancel:['auctions','dashboard','workspace/players','users','workspace/transactions','workspace/winners','fulfillment','results'],
  suspend:['workspace/players','users'],
- walletCredit:['workspace/players','users','audit'],walletDebit:['workspace/players','users','audit'],
  deliveryDone:['workspace/winners','fulfillment','dashboard/summary','dashboard/lifetime'],
  winnerPurchaseCost:['workspace/winners','fulfillment','dashboard/lifetime'],
  fulfillment:['workspace/winners','fulfillment','dashboard/summary','dashboard/lifetime'],

@@ -1,6 +1,5 @@
 import {campaignContent,scheduleAutomaticAuctionBroadcasts,scheduleGlobalAlerts,telegramKinds} from './campaigns';
 import {Prisma,type Outbox,type PrismaClient} from '@prisma/client';
-import {randomUUID} from 'node:crypto';
 import {InputFile} from 'grammy';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -49,25 +48,6 @@ export async function materializeAlert(tx:DB,row:Pick<Outbox,'key'|'kind'|'paylo
  if(preference?.inApp===false)return;
 
  await tx.notificationInbox.upsert({where:{key:row.key},create:{key:row.key,userId:content.userId,kind:content.kind,title:content.title,body:content.body,href:content.href,testRunId:row.testRunId},update:{}});
-}
-/** The payment transaction already has the receipt. Persist its durable
- * delivery and optional inbox copy together, respecting in-app preferences. */
-export async function enqueuePaymentAlert(tx:DB,input:{key:string;kind:'BID_ACCEPTED'|'DEPOSIT_CREDITED';payload:Record<string,string>&{recipientUserId:string}},content:{title:string;body:string;href:string}|null){
- const {key,kind,payload}=input;
- if(!content||notificationRetired(kind)){
-  await tx.outbox.create({data:input});
-  return;
- }
- await tx.$executeRaw`
-  WITH notice AS (
-   INSERT INTO "Outbox" (id,key,kind,payload) VALUES (${randomUUID()},${key},${kind},${JSON.stringify(payload)}::jsonb)
-   RETURNING key,kind
-  )
-  INSERT INTO "NotificationInbox" (id,key,"userId",kind,title,body,href)
-  SELECT ${randomUUID()},n.key,${payload.recipientUserId},n.kind,${content.title},${content.body},${content.href}
-  FROM notice n
-  WHERE NOT EXISTS (SELECT 1 FROM "NotificationPreference" WHERE "userId"=${payload.recipientUserId} AND NOT "inApp")
-  ON CONFLICT (key) DO NOTHING`;
 }
 export async function enqueueAlert(tx:DB,input:{key:string;kind:string;auctionId:string;userId:string;bidId?:string;batchId?:string}){
  const auction=await tx.auction.findUnique({where:{id:input.auctionId},select:{testRunId:true}});
