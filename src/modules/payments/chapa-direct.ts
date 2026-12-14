@@ -11,7 +11,7 @@ import {ChapaError,ChapaProviderError,chapaHash,chapaTransport,createdChapaDirec
 import {createDirectMethodCatalog,directMethodCatalog} from './chapa-direct-methods';
 import {eligible,getChapaCheckout,ownChapaCheckout,reconcileDueChapaCheckouts,verifyChapaCheckout} from './chapa';
 import {PAYMENT_TRANSACTION_OPTIONS} from './timing';
-import {markChapaDispatch,measureChapa} from './chapa-timing';
+import {markChapaAuthType,markChapaDispatch,measureChapa} from './chapa-timing';
 import {chapaAuthorizationErrorFeedback,chapaAuthorizationFeedback,type ChapaAuthorizationFeedback} from './chapa-authorization-feedback';
 import {classifyChapaApiError} from '@/lib/chapa-api-error';
 import {paymentPhoneProblem,paymentPhoneProblemMessage} from '@/lib/payment-phone';
@@ -136,6 +136,7 @@ async function dispatchDirectCheckout(client:PrismaClient,order:ChapaCheckout,us
   const initialization=order.initialization as Record<string,unknown>,request={amountCents:String(order.amountCents),merchantReference:order.merchantReference,idempotencyKey:String(initialization.idempotencyKey),paymentMethod:order.paymentMethod!,phone:decryptPhone(order.payerPhoneCipher!,order.phoneBotId!)};
   markChapaDispatch();const raw=await measureChapa('initialize',()=>transport.direct!(request)),created=createdChapaDirect(raw);
   if(!created)throw new ChapaError(502,'PROVIDER_UNAVAILABLE','We have not confirmed this payment yet. Check Transactions.');
+  markChapaAuthType(created.authType);
   const authorization={authorizationReference:created.reference,providerRequestId:created.requestId,authType:created.authType,providerCreatedAt:created.createdAt??null,...(created.expiresAt?{expiresAt:created.expiresAt}:{})};
   // The replay has now supplied valid authorization data for this immutable
   // request. Supersede only the old initialization transport error; this narrow

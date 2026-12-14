@@ -101,21 +101,17 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  if(legacyRecovery&&phase==='uncertain'){headings.uncertain=['Checking your previous payment','የቀድሞ ክፍያዎን እያረጋገጥን ነው'];messages.uncertain=['We are checking the original payment. Please do not pay again yet.','የጀመሩትን ክፍያ እያረጋገጥን ነው። እስከዚያው ድረስ እንደገና አይክፈሉ።']}
  const reviewIssue=!completionPending&&(order?.verificationState==='MISMATCH'||order?.status==='NEEDS_REVIEW');
  const steadyPending=simpleDirect&&!result;
- // USSD can interrupt the connection before the initiation response arrives.
- // Keep the same waiting screen through recovery and server-side settlement.
- const waitingForDirect=currentDirect&&steadyPending&&!otpNeeded&&
-  (phase==='authorization'||phase==='confirming'||phase==='uncertain'||phase==='connecting'&&!busy);
- const delayed=!currentDirect&&steadyPending&&!otpNeeded&&
-  (now>=foregroundDeadline||connectionDelayed||phase==='uncertain'&&!preparing||reviewIssue);
+ // A pending provider request stays attached to the original checkout.
+ // Bound the spinner even when the Direct stream or the phone goes offline.
+ const delayed=steadyPending&&!otpNeeded&&
+  (now>=foregroundDeadline||connectionDelayed||phase==='uncertain'&&!preparing||reviewIssue||payment.paused);
  const inlineIssue=reasonMessage??(editableRejection?error||payment.error:null);
  if(steadyPending&&phase==='authorization'&&!otpNeeded&&!delayed){
   messages.authorization=['Approve the request on your phone when it appears. Your result will update here.','ጥያቄው በስልክዎ ሲታይ ያጽድቁ። ውጤቱ እዚህ ይታያል።'];
  }
- if(waitingForDirect){
-  headings[phase]=headings.authorization;
-  if(phase!=='confirming')messages[phase]=order?.authType==='OTP'
-   ?['Your result will update here.','ውጤቱ እዚህ ይታያል።']
-   :messages.authorization;
+ if(currentDirect&&delayed&&!authorizationError){
+  headings[phase]=reviewIssue?['Payment needs review','ክፍያው ማረጋገጥ ያስፈልገዋል']:['Confirmation pending','ማረጋገጫ በመጠባበቅ ላይ'];
+  messages[phase]=['Please do not pay again. You can close this window and check Transactions for updates.','እንደገና አይክፈሉ። ይህን መስኮት ዘግተው የክፍያዎን ሁኔታ በግብይቶች ውስጥ ማየት ይችላሉ።'];
  }else if(delayed&&!reviewIssue&&!authorizationError){
   headings[phase]=['Confirmation pending','ማረጋገጫ በመጠባበቅ ላይ'];
   if(phase==='authorization'&&order&&now<Date.parse(order.expiresAt))headings.authorization=['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…'];
@@ -152,7 +148,7 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
     <div role={terminalReason?'alert':'status'} aria-live={terminalReason?'assertive':'polite'} aria-atomic="true"><h3 id={`${id}-heading`}>{text(...headings[phase])}</h3><p data-payment-reason={terminalReason?true:undefined}>{terminalReason??text(...messages[phase])}</p></div>
    </div>
    {steadyPending&&!delayed&&<div className={styles.activity} data-payment-activity aria-hidden="true"><span/></div>}
-   {inlineIssue&&(!simpleDirect||otpNeeded||editableRejection||authorizationError&&!waitingForDirect)&&<p className={styles.inlineError} role="alert" data-payment-reason data-payment-inline-error>{inlineIssue}</p>}
+   {inlineIssue&&(!simpleDirect||otpNeeded||editableRejection||authorizationError)&&<p className={styles.inlineError} role="alert" data-payment-reason data-payment-inline-error>{inlineIssue}</p>}
    {!simpleDirect&&connectionDelayed&&<p className={styles.connection} role="status" data-payment-connection>{text('We’re still checking the original payment. Do not pay again.','የመጀመሪያውን ክፍያ እያረጋገጥን ነው። እንደገና አይክፈሉ።')}</p>}
    {!simpleDirect&&!finished&&(phase==='uncertain'||connectionDelayed||completionPending)&&supportReference&&<p className={styles.connection} data-payment-support-reference>{text('Support reference','የእርዳታ መለያ')}: {supportReference}</p>}
    <dl className={styles.summary}>

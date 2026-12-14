@@ -1,7 +1,7 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 
-type Phase='auth'|'auth_session'|'auth_limit'|'reauthorize'|'eligibility'|'intent'|'transaction_wait'|'checkout'|'database'|'locks'|'pricing'|'schema'|'fulfill'|'cash_command'|'lookup'|'capabilities'|'prepare'|'persist'|'initialize'|'validate'|'verify_claim'|'verify'|'dispatch'|'settle';
-type Timing={started:number;phases:Map<Phase,number>};
+type Phase='auth'|'auth_session'|'auth_limit'|'reauthorize'|'eligibility'|'intent'|'transaction_wait'|'checkout'|'database'|'locks'|'pricing'|'schema'|'credit'|'fulfill'|'cash_command'|'lookup'|'capabilities'|'prepare'|'persist'|'initialize'|'validate'|'verify_claim'|'verify'|'dispatch'|'settle';
+type Timing={started:number;phases:Map<Phase,number>;authType?:'OTP'|'USSD'};
 const requestTiming=new AsyncLocalStorage<Timing>();
 
 /** Request-scoped durations only: no identifiers, queries or provider data. */
@@ -24,7 +24,13 @@ export function markChapaTransactionStarted(queuedAt:number){
  if(timing)timing.phases.set('transaction_wait',(timing.phases.get('transaction_wait')??0)+Math.max(0,performance.now()-queuedAt));
 }
 
-export async function timedChapaResponse(operation:()=>Promise<Response>,slowOperation?:'initialize'|'verify'){
+/** Log only the provider's documented authentication mode, never OTP data. */
+export function markChapaAuthType(authType:'OTP'|'USSD'){
+ const timing=requestTiming.getStore();
+ if(timing)timing.authType=authType;
+}
+
+export async function timedChapaResponse(operation:()=>Promise<Response>,slowOperation?:'initialize'|'verify'|'authorize'){
  const timing:Timing={started:performance.now(),phases:new Map()};
  return requestTiming.run(timing,async()=>{
   const response=await operation();
@@ -34,7 +40,8 @@ export async function timedChapaResponse(operation:()=>Promise<Response>,slowOpe
   if(slowOperation&&process.env.APP_ENV==='production'&&total>=2500&&
      (timing.phases.has('auth')||timing.phases.has('dispatch'))){
    console.info('chapa_slow_request',{operation:slowOperation,httpStatus:response.status,totalMs:Math.round(total),
-    stagesMs:Object.fromEntries([...timing.phases].map(([phase,duration])=>[phase,Math.round(duration)]))});
+    stagesMs:Object.fromEntries([...timing.phases].map(([phase,duration])=>[phase,Math.round(duration)])),
+    ...(timing.authType?{authType:timing.authType}:{})});
   }
   response.headers.set('Server-Timing',values.join(', '));return response;
  });
