@@ -1,0 +1,35 @@
+.panel {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  margin-block: 20px 28px;
+  background: #f4f7ff;
+  border: 1px solid #dce4f9;
+  border-radius: 18px;
+  color: #19284c;
+  overflow-wrap: anywhere;
+}
+.balance, .editor, .summary {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.balance span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #304fc8;
+  font-weight: 600;
+}
+.balance strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.balance small, .summary small { color: #506183; }
+.editor { gap: 14px; }
+.editor small[role="alert"] { color: #9b2d22; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.actions button { flex: 1 1 auto; }
+.summary {
+  padding: 14px;
+  border-radius: 12px;
+  background: white;
+}
+.summary span { font-size: 14px; }

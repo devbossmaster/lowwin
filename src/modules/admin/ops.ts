@@ -1,5 +1,6 @@
 import {arifPayAvailability} from '../payments/arifpay-provider';
 import {peopleRead} from './people';
+import {adjustPlayerCash,walletChange} from './wallet-adjustment';
 import {broadcastHistory,stopBroadcast,resendBroadcast,deleteBroadcastMessages,broadcastTarget} from './broadcast-history';
 import {deliveryQueue} from './workspace-read';
 import {paymentHealth} from '../payments/service';
@@ -40,6 +41,7 @@ const schemas={
  auctionBroadcastSchedule:z.object({key,reason,auctionId:z.string().uuid(),version:z.number().int().min(0),enabled:z.boolean(),intervalMinutes:z.number().int().min(15).max(1440).nullable(),dailyTimes:z.array(z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)).max(12)}).strict().refine(value=>new Set(value.dailyTimes).size===value.dailyTimes.length,'Remove duplicate broadcast times.'),
  broadcast:z.object({key,reason,text:broadcastText,auctionCode:z.string().regex(/^[1-9]\d{0,8}$/).optional(),imageId:z.string().uuid().optional(),buttonLabel:broadcastLabel.optional(),miniAppPath:z.string().max(100).refine(v=>{try{broadcastMiniAppPath(v);return true}catch{return false}},'Choose a supported Mini App page.').optional(),confirmation:z.literal('SEND')}).strict(),
  suspend:z.object({key,userId:uid,suspended:z.boolean(),reason}).strict(),
+ walletCredit:walletChange,walletDebit:walletChange,
  deliveryDone:z.object({...deliveryInput,purchaseCostEtb}).strict(),
  winnerPurchaseCost:z.object({...deliveryInput,purchaseCostEtb}).strict(),
  winnerPhoto:winnerPhotoSchema,
@@ -56,7 +58,7 @@ const schemas={
  testClean:z.object({key,id:z.string().uuid(),confirmation:z.literal('CLEAN TEST RUN'),reason}).strict(),
 };
 export type OpsAction=keyof typeof schemas;
-const commandPermission:Record<OpsAction,Permission>={auctionBroadcast:'jobs',auctionBroadcastSchedule:'jobs',resultPublish:'audit',deliveryDone:'fulfillment',winnerPurchaseCost:'fulfillment',winnerPhoto:'fulfillment',winnerBanner:'fulfillment',broadcastStop:'jobs',broadcastResend:'jobs',broadcastDelete:'jobs',notificationDelete:'jobs',broadcast:'jobs',suspend:'support',fulfillment:'fulfillment',retry:'jobs',testStart:'settings',testFinish:'settings',testClean:'settings'};
+const commandPermission:Record<OpsAction,Permission>={auctionBroadcast:'jobs',auctionBroadcastSchedule:'jobs',resultPublish:'audit',deliveryDone:'fulfillment',winnerPurchaseCost:'fulfillment',winnerPhoto:'fulfillment',winnerBanner:'fulfillment',broadcastStop:'jobs',broadcastResend:'jobs',broadcastDelete:'jobs',notificationDelete:'jobs',broadcast:'jobs',suspend:'support',walletCredit:'wallets',walletDebit:'wallets',fulfillment:'fulfillment',retry:'jobs',testStart:'settings',testFinish:'settings',testClean:'settings'};
 export const sectionPermission:Record<string,Permission>={users:'support',results:'audit',fulfillment:'fulfillment',wallets:'wallets',notifications:'jobs',jobs:'jobs',analytics:'audit',audit:'audit',team:'team',settings:'settings'};
 export const serialize=(v:unknown)=>JSON.parse(JSON.stringify(v,(_,x)=>typeof x==='bigint'?x.toString():x));
 export function pageInput(params:URLSearchParams){return z.object({page:z.coerce.number().int().min(1).max(100000).default(1),q:z.string().trim().max(100).default(''),status:z.string().max(40).default(''),category:z.union([z.literal(''),z.string().uuid()]).default('')}).parse(Object.fromEntries(params))}
@@ -70,11 +72,14 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
  if(action==='resultPublish'||action==='winnerPhoto')throw new AdminError(410,'Results publish automatically. Only Winners banners can be edited.');
  const input=schemas[action].parse(raw),hash=digest(JSON.stringify({action,input}));
  if(action==='suspend'&&actor.role!=='OWNER')throw new AdminError(403,'Only the Owner can change bidding access.');
+ const adjusting=action==='walletCredit'||action==='walletDebit';
+ if(adjusting&&actor.role!=='OWNER')throw new AdminError(403,'Only an administrator can adjust wallets.');
  const result=await measureAdmin('transaction',()=>client.$transaction(async tx=>{
   // Auction -> wallet (for bidding policy) -> staff. Team lock serializes grants.
   if(action==='auctionBroadcast'||action==='auctionBroadcastSchedule'||action==='fulfillment'||action==='deliveryDone'||action==='winnerPurchaseCost'||action==='winnerBanner')await tx.$queryRaw`SELECT id FROM "Auction" WHERE id=${(input as {auctionId:string}).auctionId} FOR UPDATE`;
   if('userId' in input)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wallet:${input.userId}`},0))`;
   const owner=await requireAdmin(tx,headers,{permission:commandPermission[action],lock:true});
+  if(adjusting&&(owner.role!=='OWNER'||owner.id!==actor.id||owner.sessionId!==actor.sessionId))throw new AdminError(403,'Sign in again to adjust a wallet.');
   const operationKey=`${actor.id}:${input.key}`;await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`admin:${operationKey}`},0))`;
   const old=await tx.adminAudit.findUnique({where:{operationKey}});if(old){if(old.requestHash!==hash)throw new AdminError(409,'Idempotency key changed.');return (old.details as {receipt:unknown}).receipt}
   let receipt:Record<string,unknown>={},target='';
@@ -119,6 +124,10 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
    const d=schemas.notificationDelete.parse(input);if(owner.role!=='OWNER')throw new AdminError(403,'Only the Owner can delete Telegram notifications.');
    const deletion=await queueNotificationDeletion(tx,d.id);
    receipt={id:d.id,deletionJobId:deletion.id,deletionState:deletion.state};target=d.id;
+  }else if(adjusting){
+   const d=walletChange.parse(input);
+   receipt=await adjustPlayerCash(tx,action,d,owner.id,hash);
+   target=d.userId;
   }else if(action==='suspend'){
    const d=schemas.suspend.parse(input);if(await tx.staffMember.findUnique({where:{userId:d.userId}}))throw new AdminError(409,'Manage staff access through Team.');
    if(owner.role!=='OWNER')throw new AdminError(403,'Only the Owner can change bidding access.');

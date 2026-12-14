@@ -20,7 +20,7 @@ export async function seedPlatformAccounts(tx: Prisma.TransactionClient) {
  * The caller owns the required locks and the ledger triggers still validate and project both postings. */
 export async function postPaymentJournal(tx:Prisma.TransactionClient,input:{
   operationId:string;userId:string;key:string;requestHash:string;result:Prisma.InputJsonValue;
-  kind:'CHAPA_RECEIPT'|'BID_FEE'|'DEPOSIT_BONUS';reference:string;amount:Prisma.Decimal;debitAccountId:string;creditAccountId:string;
+  kind:'CHAPA_RECEIPT'|'BID_FEE'|'DEPOSIT_BONUS'|'WALLET_CREDIT'|'WALLET_DEBIT';reference:string;amount:Prisma.Decimal;debitAccountId:string;creditAccountId:string;
 }){
   const journalId=randomUUID(),scope=input.kind==='BID_FEE'?'BID':input.kind;
   const postings=await tx.$executeRaw`
