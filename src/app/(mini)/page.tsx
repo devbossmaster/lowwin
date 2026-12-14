@@ -8,13 +8,34 @@ import {listHomeAuctions,listCategories,serverNow,type CatalogQuery} from '@/mod
 import {databaseErrorSummary} from '@/lib/database-error';
 import {catalogProductPreview} from '@/lib/catalog-preview';
 import {HomeAuctionImagePreload} from '@/components/catalog-image';
+import {HomeDepositBanner,type HomeDepositOffer} from '@/components/home-deposit-banner';
+import {db} from '@/lib/db';
+import {getDepositBonusPolicy} from '@/modules/wallet/deposit-bonus';
+import {currentDirectAvailability} from '@/modules/payments/chapa-current-direct-provider';
+import {depositBonusPreview} from '@/lib/deposit-bonus-preview';
+import {cachedPublicData} from '@/modules/cache/public-data';
 export default async function Home({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const params=await searchParams,query=parseHomeQuery(params);
  const clock=serverNow();
- return <HomePageContent query={query}>
+ return <HomePageContent query={query} depositBanner={<Suspense fallback={null}><HomeDepositBonus/></Suspense>}>
   <Suspense fallback={null}><HomeShellData clock={clock}/></Suspense>
   <Suspense fallback={null}><HomeAuctionData query={query} clock={clock}/></Suspense>
  </HomePageContent>;
+}
+async function HomeDepositBonus(){
+ if(!currentDirectAvailability().enabled)return null;
+ try{
+  const offer=await cachedPublicData<HomeDepositOffer|null>('home-deposit-bonus',30000,async()=>{
+   const policy=await getDepositBonusPolicy(db);
+   if(!depositBonusPreview(policy.minAmount,policy).qualifies)return null;
+   const {percent,minAmount,endsAt,version}=policy;
+   return {percent,minAmount,endsAt,version};
+  });
+  return offer&&<HomeDepositBanner offer={offer}/>;
+ }catch(error){
+  console.warn('home_deposit_offer_unavailable',databaseErrorSummary(error));
+  return null;
+ }
 }
 async function HomeShellData({clock}:{clock:Promise<Date>}){
  try{

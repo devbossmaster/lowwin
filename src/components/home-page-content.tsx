@@ -39,7 +39,7 @@ const tutorialTipDismissedKey='lowwin-tutorial-tip-dismissed';
 export function HomeDataSeed({data}:{data:StreamedHome}){
  const receive=useContext(HomeDataContext);useEffect(()=>{receive?.(data)},[receive,data]);return null;
 }
-export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;children:ReactNode}){
+export function HomePageContent({query:seedQuery,depositBanner,children}:{query:CatalogQuery;depositBanner?:ReactNode;children:ReactNode}){
  const query=homeFilterQuery(useSearchParams());
  const [{initial,error,batch},setStreamed]=useState<StreamedHome>({}),router=useRouter();
  const receive=useCallback((data:StreamedHome)=>setStreamed(previous=>({...previous,...data})),[]);
@@ -97,6 +97,7 @@ export function HomePageContent({query:seedQuery,children}:{query:CatalogQuery;c
  const content=<HomePageSections view={view} categories={categories} auctions={auctions} counts={summary.data??undefined} winners={winners} query={query} error={!!error} auctionError={currentBatch?.failed} awaitingAuctions={!currentBatch&&!auctions&&href===homeAuctionHref(seedQuery)} onRetry={()=>router.refresh()} onOpenTutorial={openTutorial} tutorialButtonRef={heroTutorialButton}/>;
  return <>
   <div className="home-header-slot" hidden={!ready&&!error}>
+   {depositBanner}
    <MiniHeader showTutorialTip={ready&&!!view?.media&&welcomeChecked&&!tutorial&&canShowWelcomeUI&&tutorialTipDismissed===false}
     onOpenTutorial={openTutorial} onDismissTutorialTip={dismissTutorialTip}/>
   </div>
