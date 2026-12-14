@@ -1,9 +1,10 @@
 ﻿'use client';
 import {useEffect,useRef,useState} from 'react';
 import {Send,Megaphone,AlertCircle} from 'lucide-react';
-import {adminRequest} from './admin-query';
+import {adminRequest,useAdminQuery} from './admin-query';
 import {AdminActionToast,notifyAdminAction} from './admin-action-toast';
 import {TELEGRAM_CHANNEL_BUTTON} from '@/lib/telegram-community';
+import type {BroadcastAudience} from '@/modules/notifications/result-audience';
 import styles from './admin-broadcast.module.css';
 
 const command=<T,>(action:string,input:unknown)=>adminRequest<T>('command',{action,input});
@@ -15,6 +16,8 @@ export function AdminBroadcast({initial,onQueued}:{initial?:BroadcastDraft;onQue
  const [text,setText]=useState(initial?.text??''),[buttonLabel,setButtonLabel]=useState(initial?.buttonLabel??'Open Lowwin'),[miniAppPath,setMiniAppPath]=useState((initial?.miniAppPath==='/auctions/all'?'/':initial?.miniAppPath)||(initial?.auctionCode?`/auctions/${initial.auctionCode}`:'/'));
  const [file,setFile]=useState<File|null>(null),[review,setReview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[queued,setQueued]=useState(false),[key,setKey]=useState(''),[imageId,setImageId]=useState<string|undefined>(initial?.imageId??undefined),[preview,setPreview]=useState<string|undefined>(),pending=useRef(false),imageInput=useRef<HTMLInputElement>(null);
  const [productImage,setProductImage]=useState(initial?.imagePath??undefined);
+ const audienceQuery=useAdminQuery<BroadcastAudience>('notifications/audience',{enabled:review});
+ const audience=audienceQuery.data;
  const invalidImage=!!file&&(!acceptedImage.includes(file.type)||file.size===0||file.size>2097152);
  useEffect(()=>{if(!file||invalidImage){setPreview(imageId?`/api/media/${imageId}`:productImage);return}const url=URL.createObjectURL(file);setPreview(url);return()=>URL.revokeObjectURL(url)},[file,invalidImage,imageId,productImage]);
  const change=()=>{setKey('');setReview(false);setQueued(false);setError('')};
@@ -56,8 +59,18 @@ export function AdminBroadcast({initial,onQueued}:{initial?:BroadcastDraft;onQue
      {!initial?.auctionId&&<label>Open page<select value={miniAppPath} disabled={busy||queued} onChange={e=>{setMiniAppPath(e.target.value);change()}}>{destinations.map(([path,label])=><option key={path} value={path}>{label}</option>)}{!destinations.some(([path])=>path===miniAppPath)&&<option value={miniAppPath}>Linked auction</option>}</select></label>}
     </div>
    </details>
-   <p className={styles.help}>Sends to eligible players who have started the bot. Blocked chats and staff are excluded.</p>
-   {review?<div className={styles.confirm}><p>Send this message to all eligible Telegram recipients?</p><div className="admin-actions"><button disabled={busy||queued} onClick={()=>void send()}><Send size={16}/>{busy?'Queuing…':'Send to players'}</button><button className="secondary" disabled={busy} onClick={()=>setReview(false)}>Back</button></div></div>:<button disabled={busy||invalidImage||!text.trim()||!buttonLabel.trim()||queued} onClick={()=>setReview(true)}><Send size={16}/>Review &amp; send</button>}
+   <p className={styles.help}>Sends to players who started the bot or granted it permission to message them.</p>
+   {review?<div className={styles.confirm}>
+    <p>Send this message to all eligible Telegram recipients?</p>
+    {audience?<div className={styles.audience} aria-label="Current Telegram audience">
+     <p><strong>{audience.eligible.toLocaleString()} currently eligible</strong> of {audience.registered.toLocaleString()} Telegram-linked accounts</p>
+     <dl>{([
+      ['noChat','No confirmed bot chat'],['blocked','Blocked bot'],['optedOut','Opted out'],['staff','Staff'],
+     ] as const).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{audience[key].toLocaleString()}</dd></div>)}</dl>
+     {audience.noChatWithWebLogin>0&&<small>{audience.noChatWithWebLogin.toLocaleString()} of the accounts without a confirmed bot chat have used website sign-in.</small>}
+    </div>:<p role="status" className={styles.help}>{audienceQuery.error?'Audience count unavailable.':'Checking the current Telegram audience…'}</p>}
+    <div className="admin-actions"><button disabled={busy||queued} onClick={()=>void send()}><Send size={16}/>{busy?'Queuing…':'Send to players'}</button><button className="secondary" disabled={busy} onClick={()=>setReview(false)}>Back</button></div>
+   </div>:<button disabled={busy||invalidImage||!text.trim()||!buttonLabel.trim()||queued} onClick={()=>setReview(true)}><Send size={16}/>Review &amp; send</button>}
    {invalidImage&&<p role="alert" className={styles.error}><AlertCircle size={16} aria-hidden="true"/>{imageInputError}</p>}<AdminActionToast message={error} kind="error"/>
   </section>
   <aside className={styles.preview} aria-label="Broadcast preview"><h2>Telegram preview</h2><div className={styles.message}>{preview&&<img src={preview} alt="Broadcast product preview"/>}<p>{text?text.replaceAll('{name}','Abebe'):'Your message will appear here.'}</p><span>{buttonLabel||'Open LowWin'}</span><span lang="am">{TELEGRAM_CHANNEL_BUTTON.text}</span></div></aside>

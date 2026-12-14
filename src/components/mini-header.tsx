@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {useEffect,useId,useRef} from 'react';
-import {CircleHelp,CirclePlay,Gift,LogIn,Play,Plus,Wallet,X} from 'lucide-react';
+import {CircleHelp,Gift,LogIn,Play,Plus,Wallet,X} from 'lucide-react';
 import {AlertBell} from './alert-bell';
 import {WalletTopUpTrigger} from './wallet-top-up-trigger';
 import {WalletOverviewTrigger} from './wallet-overview-trigger';
@@ -73,7 +73,6 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
   </IntentPrefetchLink>}
   <MiniLanguageMenu/>
   {showTutorialTip&&<aside className={styles.tutorialTip} aria-label={am?'የቪዲዮ መመሪያ':'Video guide'}>
-   <span className={styles.tutorialTipIcon} aria-hidden="true"><CirclePlay size={19} strokeWidth={2}/></span>
    <p id={tutorialTipId} className={styles.tutorialTipCopy}>{am?'የLowWin አጠቃቀምን በቪዲዮ ይመልከቱ።':'Watch how LowWin works, step by step.'}</p>
    <button ref={tipCloseButton} type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={15} aria-hidden="true"/></button>
   </aside>}

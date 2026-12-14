@@ -228,8 +228,11 @@ export function TelegramProvider({children,devEnabled,botUrl,initialAccount}:{ch
     // Visibility only, never authentication proof. This also hides the action
     // when a proxy has rewritten all server-visible headers to localhost.
     setLocalBrowser(['localhost','127.0.0.1','[::1]'].includes(window.location.hostname));
+    let disposed=false;
     let stopFullscreen=()=>{};
     let missingLaunch:ReturnType<typeof setTimeout>|undefined;
+    // Let a replayed or discarded mount finish cleanup before posting signed data.
+    const startAuthentication=()=>{void Promise.resolve().then(()=>{if(!disposed)autoAuthenticate()})};
     const sdkUnavailable=()=>{
       // Browser login and existing browser sessions do not depend on WebApp JS.
       if(!window.Telegram?.WebApp?.initData&&resolveEnvironment()==='browser'){autoAuthenticate();return}
@@ -239,14 +242,14 @@ export function TelegramProvider({children,devEnabled,botUrl,initialAccount}:{ch
     };
     const sdkReady=()=>{
       stopFullscreen();stopFullscreen=enableTelegramFullscreen(window.Telegram?.WebApp);
-      autoAuthenticate();
+      startAuthentication();
       if(miniDetected.current&&!window.Telegram?.WebApp?.initData)missingLaunch=setTimeout(()=>{
         if(window.Telegram?.WebApp?.initData)autoAuthenticate();else sdkUnavailable();
       },8000);
     };
     const stop=observeTelegramSdk(sdkReady,sdkUnavailable);
-    autoAuthenticate();
-    return()=>{clearTimeout(missingLaunch);stopFullscreen();stop()};
+    startAuthentication();
+    return()=>{disposed=true;clearTimeout(missingLaunch);stopFullscreen();stop()};
   }, [autoAuthenticate,clearAccount,resolveEnvironment]);
   return <Context.Provider value={{ status, environment, queryIdentity, verifyingTelegram, me, error, needsReopen, retry: () => {if(needsReopen)return;void authenticate()}, finishContact:authenticate, refreshMe, signOut, devLogin: accessKey => void authenticate(true, accessKey), devEnabled: devEnabled && localBrowser, botUrl,newMiniRegistration,completeMiniIntroduction,registrationOpen,openRegistration,closeRegistration }}>
     {children}

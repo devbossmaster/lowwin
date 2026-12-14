@@ -1,7 +1,7 @@
 import {BotError,type Bot} from 'grammy';
 import type {Update} from 'grammy/types';
 import {Prisma,type PrismaClient} from '@prisma/client';
-import {acceptOwnContact} from '../auth/own-contact';
+import {acceptOwnContact,contactBotId} from '../auth/own-contact';
 import {TelegramRateDeferredError} from '../notifications/telegram-rate';
 
 /** Contact proof is committed before any optional bot delivery. Ordinary bot
@@ -16,6 +16,16 @@ export async function processOneUpdate(client:PrismaClient,bot:Bot,updateId?:big
    ORDER BY "updateId" FOR UPDATE SKIP LOCKED LIMIT 1`;
   const row=rows[0];if(!row)return null;
   const update=row.payload as Update,m='message' in update?update.message:undefined;
+  // The private chat itself identifies the recipient of this service event.
+  // Telegram can grant write access without a /start command or a contact share.
+  if(m?.write_access_allowed&&m.chat?.type==='private'&&Number.isSafeInteger(m.chat.id)&&m.chat.id>0&&
+    !m.forward_origin&&row.botId===contactBotId()){
+   const chatId=String(m.chat.id);
+   // A queued grant may predate a block already recorded by the sender.
+   await tx.botChat.createMany({data:[{telegramId:chatId,chatId}],skipDuplicates:true});
+   await tx.botUpdate.update({where:{updateId:row.updateId},data:{processedAt:new Date(),payload:{},lastError:null}});
+   return {handled:true as const};
+  }
   if(m?.chat.type==='private'&&m.from&&!m.from.is_bot&&m.from.id===m.chat.id&&!m.forward_origin&&(m.contact||m.text?.match(/^\/start(?:@[a-zA-Z0-9_]+)?(?:\s|$)/)&&m.entities?.some(e=>e.type==='bot_command'&&e.offset===0)))await tx.botChat.upsert({where:{telegramId:String(m.from.id)},create:{telegramId:String(m.from.id),chatId:String(m.chat.id)},update:{blocked:false}});
   const contact=await acceptOwnContact(tx,row.payload,row.botId,row.updateId);
   if(contact){

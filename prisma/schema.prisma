@@ -1274,7 +1274,7 @@ model NotificationInbox {
   @@index([testRunId])
 }
 
-// Populated only from authenticated webhook /start updates, never a browser ID.
+// Populated from authenticated private bot updates, never a browser ID.
 model BotChat {
   telegramId String   @id
   chatId     String   @unique

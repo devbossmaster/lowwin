@@ -4,6 +4,7 @@ import {broadcastHistory,stopBroadcast,resendBroadcast,deleteBroadcastMessages,b
 import {deliveryQueue} from './workspace-read';
 import {paymentHealth} from '../payments/service';
 import {queueGlobal} from '../notifications/campaigns';
+import {broadcastAudience} from '../notifications/result-audience';
 import {queueNotificationDeletion} from '../notifications/broadcast-delete';
 import {Prisma,type PrismaClient} from '@prisma/client';
 import {z} from 'zod';
@@ -200,6 +201,7 @@ export async function opsRead(client:PrismaClient,headers:Headers,path:string[],
   const where:Prisma.WalletWhereInput=q?{OR:[{userId:{contains:q}},{user:{name:{contains:q,mode:'insensitive'}}}]}:{};return result(await client.wallet.findMany({where,select:{id:true,userId:true,user:{select:{name:true}},accounts:{select:{kind:true,balance:true}},holds:{select:{points:true}}},orderBy:{id:'asc'},skip,take}),await client.wallet.count({where}));
  }
  if(section==='notifications'&&path[1]==='auction'&&path[2]){if(actor.role!=='OWNER')throw new AdminError(403,'Only the Owner can broadcast.');return serialize(await auctionBroadcastDraft(client,z.string().uuid().parse(path[2])))}
+ if(section==='notifications'&&path[1]==='audience'&&path.length===2){if(actor.role!=='OWNER')throw new AdminError(403,'Only the Owner can view the broadcast audience.');return broadcastAudience(client,actor.now)}
  if(section==='notifications'){
   const source=params.get('source');
   return serialize(await broadcastHistory(client,{

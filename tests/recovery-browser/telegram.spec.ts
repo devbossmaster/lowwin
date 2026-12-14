@@ -3,6 +3,12 @@ import {test,expect,type Page,type TestInfo} from '@playwright/test';
 const botUrl='https://t.me/lowin_fixture_bot?start=lowin';
 const signInPath='**/api/auth/telegram/miniapp/signin';
 
+async function mockAuthenticatedHome(page:Page){
+  await page.route('**/api/wallet',route=>route.fulfill({json:{available:'0',held:'0'}}));
+  await page.route('**/api/profile/registered-phone',route=>route.fulfill({json:{phone:null}}));
+  await page.route(url=>url.origin==='http://localhost:3116'&&url.pathname==='/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body><h1>Authenticated Home fixture</h1></body></html>'}));
+}
+
 async function fixture(page:Page,{native=true,throwPresentation=false}={}){
   const errors:string[]=[];
   const accountFallbacks:string[]=[];
@@ -59,10 +65,11 @@ for(const failure of ['503','network'] as const)test(`${failure} retries once on
     if(attempts===1)return failure==='network'?route.abort('failed'):route.fulfill({status:503,json:{error:'Temporary interruption'}});
     return route.fulfill({json:{status:'authenticated',me:{user:{id:'fixture',name:'Test player'},wallet:{available:'0',held:'0'}}}});
   });
-  await page.route('http://localhost:3116/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body><h1>Authenticated Home fixture</h1></body></html>'}));
+  await mockAuthenticatedHome(page);
   await page.goto('/telegram#fixture-launch-fragment');
   await expect(page.getByRole('button',{name:'Retry connection'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Reload app'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Reload app'})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Reopen from the bot'})).toBeVisible();
   await noProtectedContent(page);
   expect(attempts).toBe(1);
   await capture(page,info,`retry-${failure}`);
@@ -72,25 +79,22 @@ for(const failure of ['503','network'] as const)test(`${failure} retries once on
   expect(attempts).toBe(2);expect(accountFallbacks).toEqual([]);expect(errors).toEqual([]);
 });
 
-test('Reload app reloads the same query and launch hash before a rejected launch',async({page},info)=>{
+test('a WebView without the modern abort helpers still authenticates',async({page})=>{
   const {errors,accountFallbacks}=await fixture(page);
-  let attempts=0;
-  const launches:unknown[]=[];
-  await page.route(signInPath,route=>{
-    attempts++;launches.push(route.request().postDataJSON());
-    return route.fulfill({status:attempts===1?503:401,json:{error:'Fixture failure'}});
+  await page.addInitScript(()=>{
+    Object.defineProperty(AbortSignal,'timeout',{value:undefined,writable:true,configurable:true});
+    Object.defineProperty(AbortSignal,'any',{value:undefined,writable:true,configurable:true});
   });
-  const path='/telegram?recovery=fixture#tgWebAppData=fixture-launch&tgWebAppPlatform=android';
-  await page.goto(path);
-  await expect(page.getByRole('button',{name:'Retry connection'})).toBeVisible();
-  await page.getByRole('button',{name:'Reload app'}).click();
-  await expect(page.getByRole('heading',{name:'Reopen Lowwin',exact:true})).toBeVisible();
-  await expect(page).toHaveURL(`http://localhost:3116${path}`);
-  expect(await page.evaluate(()=>(performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload');
-  expect(launches).toEqual([{initData:'fixture-signed-launch'},{initData:'fixture-signed-launch'}]);
-  await expect(page.getByRole('button',{name:'Reload app'})).toHaveCount(0);
-  await noProtectedContent(page);await capture(page,info,'reload-rejected');
-  expect(attempts).toBe(2);expect(accountFallbacks).toEqual([]);expect(errors).toEqual([]);
+  let launches=0;
+  await page.route(signInPath,route=>{
+    launches++;
+    expect(route.request().postDataJSON()).toEqual({initData:'fixture-signed-launch'});
+    return route.fulfill({json:{status:'authenticated',me:{user:{id:'fixture',name:'Test player'}}}});
+  });
+  await mockAuthenticatedHome(page);
+  await page.goto('/telegram');
+  await expect(page.getByRole('heading',{name:'Authenticated Home fixture'})).toBeVisible();
+  expect(launches).toBe(1);expect(accountFallbacks).toEqual([]);expect(errors).toEqual([]);
 });
 
 test('SDK ready and theme exceptions leave authentication and manual retry usable',async({page})=>{
