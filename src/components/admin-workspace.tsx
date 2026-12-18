@@ -180,23 +180,16 @@ export function AdminWorkspace({path}:{path:string[]}){
         event.preventDefault();
         const fields=new FormData(event.currentTarget);
         const next=parseAuctionScheduleTime(String(fields.get('endsAt')??''));
-        const confirmation=String(fields.get('overrideConfirmation')??'').trim();
         run('deadline',async()=>{
           if(!next)throw Error('Enter a valid date and time with AM or PM.');
           await save('deadline',{
             auctionId,version:item.controlVersion,endsAt:next.toISOString(),reason:fields.get('reason'),
-            ...(confirmation?{overrideConfirmation:confirmation}:{}),
-          },result=>result.paidShorteningOverride?'Shorter deadline saved and recorded as an owner override.':'Auction deadline saved.');
+          },'Auction deadline saved.');
         });
       }}>
         <h3>Deadline</h3>
         <AdminAuctionDeadlineField key={`deadline-editor:${item.endsAt}`} endsAt={item.endsAt} showPreview={manageTab==='deadline'}/>
-        <p className="admin-group-note">Maximum extension: {item.terms?.maxExtensionMinutes} minutes after the published deadline. Shortening after bids: {item.terms?.allowPaidShortening?`allowed with ${item.terms.shortenNoticeMinutes} minutes notice`:'restricted by the published rules'}.</p>
-        {item.terms?.allowPaidShortening===false&&Number(item.acceptedBidCount??item.acceptedBids)>0&&<details key={`deadline-override:${item.endsAt}`} className="admin-evidence">
-          <summary>Override shortening restriction</summary>
-          <p>This owner action closes the auction earlier than its published rules permit. Choose an earlier end time at least five minutes from now and give a reason for the audit record.</p>
-          <label>Type {item.code} to authorize this override<input name="overrideConfirmation" autoComplete="off" maxLength={100}/></label>
-        </details>}
+        <p className="admin-group-note">Choose a future end time after the auction starts.</p>
         <label>Reason<textarea name="reason" required maxLength={1000}/></label>
         <button disabled={busy} aria-busy={pendingAction==='deadline'}>{pendingAction==='deadline'?'Updating deadline…':'Change deadline'}</button>
       </form></div><div hidden={manageTab!=='presentation'}><form key={item.product?.id} className="admin-form" onChange={changePresentation} onSubmit={event=>{event.preventDefault();const f=new FormData(event.currentTarget);run('presentation',async()=>{const saved=await save('presentation',{auctionId,version:item.controlVersion,title:f.get('title'),titleAm:f.get('titleAm'),description:f.get('description'),descriptionAm:f.get('descriptionAm'),condition:f.get('condition'),conditionAm:f.get('conditionAm'),imageIds:media,reason:f.get('reason')});presentationEdited.current=false;setPresentationDirty(false);setMedia(saved.presentation.images.map((image:Row)=>String(image.path).split('/').at(-1)!))})}}><h3>Public presentation</h3><Field name="title" label="Title (English)" value={item.presentation?.title??item.product?.title}/><Field name="titleAm" label="Title (Amharic)" value={item.presentation?.titleAm??item.product?.titleAm??''}/><AdminProductDescription description={item.presentation?.description??item.product?.description} descriptionAm={item.presentation?.descriptionAm??item.product?.descriptionAm}/><Field name="condition" label="Condition (English)" value={item.presentation?.condition??item.product?.condition}/><Field name="conditionAm" label="Condition (Amharic)" value={item.presentation?.conditionAm??item.product?.conditionAm??''}/><div className="admin-image-strip">{media.map(id=><figure key={id}><img src={`/api/media/${id}`} alt="Auction presentation"/><button type="button" className="admin-text-button" disabled={busy||uploading} onClick={()=>{changePresentation();setMedia(v=>v.filter(value=>value!==id))}}>Remove</button>{media[0]===id?<small>Cover photo</small>:<button type="button" className="admin-text-button" disabled={busy||uploading} onClick={()=>{changePresentation();setMedia(v=>[id,...v.filter(value=>value!==id)])}}>Use as cover</button>}</figure>)}</div><AdminImageUpload onBusyChange={setUploading} disabled={busy||uploading||media.length>=8} onAttach={id=>{changePresentation();setMedia(v=>v.length<8?[...v,id]:v);notifyAdminAction('Photo uploaded. Save public corrections below to publish it.')}}/><p className="admin-group-note">The first photo is the cover. Uploads and removals appear publicly only after you save.</p><label>Reason<textarea name="reason" required maxLength={1000}/></label><button disabled={busy||uploading||!media.length}>{pendingAction==='presentation'?'Saving…':'Save public corrections'}</button>{presentationDirty&&<small role="status">Unsaved public corrections</small>}</form></div>{null}</section>}

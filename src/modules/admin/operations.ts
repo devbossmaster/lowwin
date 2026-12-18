@@ -21,7 +21,6 @@ import {workspaceRead} from './workspace';
 import {experienceSchema,legalSchema} from './content-schema';
 import {lockAuctionMaintenance,readAuctionMaintenance,sharedAuctionMaintenanceLock} from '../auctions/maintenance';
 import {defaultHomeCopy} from '@/components/home-copy';
-import {formatAddisTimestamp} from '@/lib/addis-time';
 import {measureAdmin} from './timing';
 import {bidNumbersPublished} from './bid-publication';
 import {lockHomeOrder,maxHomeOrder,moveHomeOrderOccupants} from './home-order';
@@ -230,21 +229,18 @@ async function replacePublishedAuctionProduct(tx:Prisma.TransactionClient,data:z
 }
 
 type ScheduleSnapshot = {
-  id:string; code:string; status:string; publishedAt:Date|null; startsAt:Date|null; endsAt:Date|null;
-  controlVersion:number; acceptedBidCount:number; publishedEndsAt:Date|null;
-  maxExtensionMinutes:number|null; allowPaidShortening:boolean|null; shortenNoticeMinutes:number|null;
-  finalized:boolean; now:Date;
+  id:string; status:string; publishedAt:Date|null; startsAt:Date|null; endsAt:Date|null;
+  controlVersion:number; acceptedBidCount:number; hasTerms:boolean; finalized:boolean; now:Date;
 };
 
 async function readScheduleForUpdate(tx:Prisma.TransactionClient,auctionId:string,expectedVersion:number) {
   // The caller holds the auction row lock. Take a fresh snapshot after waiting
   // for the locks, using the same database clock as the published-auction guard.
   const [auction]=await tx.$queryRaw<ScheduleSnapshot[]>`
-    SELECT a.id,a.code,a.status,a."publishedAt",a."startsAt",a."endsAt",a."controlVersion",a."acceptedBidCount",
-      terms."publishedEndsAt",terms."maxExtensionMinutes",terms."allowPaidShortening",terms."shortenNoticeMinutes",
+    SELECT a.id,a.status,a."publishedAt",a."startsAt",a."endsAt",a."controlVersion",a."acceptedBidCount",
+      EXISTS (SELECT 1 FROM "AuctionTerms" t WHERE t."auctionId"=a.id) AS "hasTerms",
       (settlement.id IS NOT NULL OR result.id IS NOT NULL) AS finalized,clock_timestamp() AS now
     FROM "Auction" a
-    LEFT JOIN "AuctionTerms" terms ON terms."auctionId"=a.id
     LEFT JOIN "AuctionSettlement" settlement ON settlement."auctionId"=a.id
     LEFT JOIN "PublicAuctionResult" result ON result."auctionId"=a.id
     WHERE a.id=${auctionId}
@@ -276,34 +272,21 @@ async function advanceAuctionStart(tx:Prisma.TransactionClient,data:z.infer<type
 
 async function changeDeadline(tx:Prisma.TransactionClient, data:z.infer<typeof schemas.deadline>, actorId:string, operationKey:string) {
   const auction=await measureAdmin('deadline_read',()=>readScheduleForUpdate(tx,data.auctionId,data.version));
-  const {endsAt:previous,startsAt,now,maxExtensionMinutes,shortenNoticeMinutes}=auction;
-  if(maxExtensionMinutes===null||shortenNoticeMinutes===null||!auction.publishedAt||!startsAt||!previous||previous<=now||!['LIVE','SCHEDULED'].includes(auction.status)||auction.finalized)throw new AdminError(409,'The deadline can change only for an open, unsettled published auction.');
+  const {endsAt:previous,startsAt,now,publishedAt}=auction;
+  if(!auction.hasTerms||!publishedAt||publishedAt>now||!startsAt||!previous||previous<=now||!['LIVE','SCHEDULED'].includes(auction.status)||auction.finalized)throw new AdminError(409,'The deadline can change only for an open, unsettled published auction.');
 
   const next=new Date(data.endsAt);
   if(next.getTime()===previous.getTime())throw new AdminError(422,'Enter a different deadline.');
-  if(next.getTime()<now.getTime()+5*60000)throw new AdminError(422,'The new deadline must be at least five minutes in the future.');
+  if(next<=now)throw new AdminError(422,'The new deadline must be in the future.');
   if(next<=startsAt)throw new AdminError(422,'The new deadline must be after the auction starts.');
-  const publishedEnd=auction.publishedEndsAt??previous,maxEnd=new Date(publishedEnd.getTime()+maxExtensionMinutes*60000);
-  if(next>maxEnd)throw new AdminError(422,`The published policy permits extension only until ${formatAddisTimestamp(maxEnd)}.`);
-  const paidShortening=next<previous&&auction.acceptedBidCount>0;
-  const paidShorteningOverride=paidShortening&&!auction.allowPaidShortening;
-  if(paidShorteningOverride){
-    if(data.overrideConfirmation===undefined)throw new AdminError(422,'The published policy does not permit shortening after bids. Use the one-time override to confirm.','DEADLINE_OVERRIDE_REQUIRED');
-    if(data.overrideConfirmation!==auction.code)throw new AdminError(422,'Type the exact auction code to confirm this deadline override.','DEADLINE_OVERRIDE_CONFIRMATION');
-  }else if(data.overrideConfirmation!==undefined){
-    throw new AdminError(422,'A deadline override is only available for shortening that the published policy blocks.');
-  }else if(paidShortening){
-    if(next.getTime()<now.getTime()+shortenNoticeMinutes*60000)throw new AdminError(422,`Bidders must retain at least ${shortenNoticeMinutes} minutes of notice.`);
-  }
 
   const controlVersion=auction.controlVersion+1,endsAt=next.toISOString();
-  const override=paidShorteningOverride?{paidShorteningOverride:true}:{};
   await measureAdmin('deadline_write',async()=>{
-    await tx.auctionControlRevision.create({data:{auctionId:auction.id,version:controlVersion,kind:'DEADLINE',before:{endsAt:previous.toISOString()},after:{endsAt,...(paidShorteningOverride?{...override,overrideConfirmation:auction.code}:{})},actorId,reason:data.reason,operationKey}});
+    await tx.auctionControlRevision.create({data:{auctionId:auction.id,version:controlVersion,kind:'DEADLINE',before:{endsAt:previous.toISOString()},after:{endsAt},actorId,reason:data.reason,operationKey}});
     await tx.auction.update({where:{id:auction.id},data:{endsAt:next,controlVersion,nextCloseAttemptAt:null,closeErrorCode:null}});
   });
   const retired=await measureAdmin('deadline_alerts',()=>retireAuctionEndingAlerts(tx,auction.id,now));
-  return {auctionId:auction.id,controlVersion,endsAt,...override,...retired};
+  return {auctionId:auction.id,controlVersion,endsAt,...retired};
 }
 
 export async function cancellationImpact(tx:Prisma.TransactionClient,auctionId:string) {
@@ -333,7 +316,7 @@ export async function publicationPreflight(tx:Prisma.TransactionClient,auctionId
   if(product?.isDemo&&!demoBidAllowed(process.env))errors.push('DEMO publication requires an isolated local/test database.');
   const startsAt=body.startOnPublish?now:new Date(body.startsAt),endsAt=new Date(body.endsAt);
   if(!body.startOnPublish&&startsAt.getTime()<now.getTime()+60000)errors.push('Choose Start when published or schedule the start at least one minute ahead.');
-  if(endsAt<=startsAt||endsAt.getTime()-startsAt.getTime()>30*86400000)errors.push('End must follow start, within 30 days.');
+  if(endsAt<=startsAt)errors.push('End must follow start.');
   const min=new Prisma.Decimal(body.minPoints),step=new Prisma.Decimal(body.stepPoints);
   if(!min.eq(1)||!step.eq('0.01'))errors.push('Minimum bid number must be 1.00 with 0.01 steps.');
   return {auction,body,product,errors,now,startsAt,endsAt};

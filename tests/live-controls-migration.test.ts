@@ -5,6 +5,7 @@ import {readdirSync,readFileSync} from 'node:fs';
 
 const base=process.env.TEST_DATABASE_URL;
 const migration='202609300006_live_controls_and_test_runs';
+const deadlineMigration='202612180001_flexible_auction_deadlines';
 describe.skipIf(!base)('live controls migration over accepted bids',()=>{
  it('backfills revision references without rewriting receipts or money and restores immutability',async()=>{
   const url=new URL(base!);
@@ -65,26 +66,33 @@ describe.skipIf(!base)('live controls migration over accepted bids',()=>{
    expect(linked.rows).toEqual([{id:'upgrade-bid',version:1,fee:'2',deadline:true}]);
    await expect(pg.query(`UPDATE "Bid" SET amount=5 WHERE id='upgrade-bid'`)).rejects.toThrow('Immutable');
    await expect(pg.query(`UPDATE "AuctionTerms" SET "entryFeePoints"=3 WHERE id='upgrade-terms'`)).rejects.toThrow('Immutable');
-   for(const dir of dirs.filter(d=>d>migration))await pg.query(readFileSync(`prisma/migrations/${dir}/migration.sql`,'utf8'));
-   expect(await snapshot()).toEqual(before);
+   for(const dir of dirs.filter(d=>d>migration&&d<deadlineMigration))await pg.query(readFileSync(`prisma/migrations/${dir}/migration.sql`,'utf8'));
+   const beforeDeadlineMigration=await snapshot();
+   await pg.query(readFileSync(`prisma/migrations/${deadlineMigration}/migration.sql`,'utf8'));
+   expect(await snapshot()).toEqual(beforeDeadlineMigration);
+   await pg.query(`INSERT INTO "user" (id,name,role,"emailVerified","updatedAt")
+    VALUES ('upgrade-admin','Upgrade admin','admin',true,now());
+    INSERT INTO "StaffMember" ("userId","recoveryHashes") VALUES ('upgrade-admin',ARRAY[]::text[]);`);
    const deadlineBefore=(await pg.query(`SELECT "endsAt" AT TIME ZONE 'UTC' AS "endsAt" FROM "Auction" WHERE id='upgrade-auction'`)).rows[0].endsAt as Date;
-   const deadlineAfter=new Date(deadlineBefore.getTime()+60*60*1000);
+   const deadlineAfter=new Date(deadlineBefore.getTime()+45*86_400_000);
    // Later additive migrations may have already written a fee-policy control
    // revision. Extend from the current durable sequence instead of reusing 1.
    const nextVersion=Number((await pg.query(`SELECT "controlVersion" FROM "Auction" WHERE id='upgrade-auction'`)).rows[0].controlVersion)+1;
    await expect(pg.query(`UPDATE "Auction" SET "endsAt"=($1::timestamptz AT TIME ZONE 'UTC') WHERE id='upgrade-auction'`,[deadlineAfter])).rejects.toThrow(/control revision/);
    await pg.query(`INSERT INTO "AuctionControlRevision"
      (id,"auctionId",version,kind,"before","after","actorId",reason,"operationKey")
-     VALUES ('upgrade-deadline','upgrade-auction',$3,'DEADLINE',$1::jsonb,$2::jsonb,'upgrade-user','Test controlled extension','upgrade-deadline-op')`,
+     VALUES ('upgrade-deadline','upgrade-auction',$3,'DEADLINE',$1::jsonb,$2::jsonb,'upgrade-admin','Test controlled extension','upgrade-deadline-op')`,
      [JSON.stringify({endsAt:deadlineBefore.toISOString()}),JSON.stringify({endsAt:deadlineAfter.toISOString()}),nextVersion]);
    await pg.query(`UPDATE "Auction" SET "endsAt"=($1::timestamptz AT TIME ZONE 'UTC'),"controlVersion"=$2 WHERE id='upgrade-auction'`,[deadlineAfter,nextVersion]);
    expect((await pg.query(`SELECT "endsAt" AT TIME ZONE 'UTC' AS "endsAt" FROM "Auction" WHERE id='upgrade-auction'`)).rows[0].endsAt).toEqual(deadlineAfter);
-   const prematureEnd=new Date(Date.now()+60*60*1000);
+   const earlierEnd=new Date(Date.now()+3*60*1000);
    await pg.query(`INSERT INTO "AuctionControlRevision"
      (id,"auctionId",version,kind,"before","after","actorId",reason,"operationKey")
-     VALUES ('upgrade-shortening','upgrade-auction',$3,'DEADLINE',$1::jsonb,$2::jsonb,'upgrade-user','Test rejected shortening','upgrade-shortening-op')`,
-     [JSON.stringify({endsAt:deadlineAfter.toISOString()}),JSON.stringify({endsAt:prematureEnd.toISOString()}),nextVersion+1]);
-   await expect(pg.query(`UPDATE "Auction" SET "endsAt"=($1::timestamptz AT TIME ZONE 'UTC'),"controlVersion"=$2 WHERE id='upgrade-auction'`,[prematureEnd,nextVersion+1])).rejects.toThrow(/control revision/);
+     VALUES ('upgrade-shortening','upgrade-auction',$3,'DEADLINE',$1::jsonb,$2::jsonb,'upgrade-admin','Test controlled shortening','upgrade-shortening-op')`,
+     [JSON.stringify({endsAt:deadlineAfter.toISOString()}),JSON.stringify({endsAt:earlierEnd.toISOString()}),nextVersion+1]);
+   await pg.query(`UPDATE "Auction" SET "endsAt"=($1::timestamptz AT TIME ZONE 'UTC'),"controlVersion"=$2 WHERE id='upgrade-auction'`,[earlierEnd,nextVersion+1]);
+   expect((await pg.query(`SELECT "endsAt" AT TIME ZONE 'UTC' AS "endsAt" FROM "Auction" WHERE id='upgrade-auction'`)).rows[0].endsAt).toEqual(earlierEnd);
+   expect(await snapshot()).toEqual(beforeDeadlineMigration);
   }finally{await pg.query('ROLLBACK').catch(()=>{});await pg.end()}
  },60000);
 });

@@ -211,7 +211,7 @@ test('verified members cannot sign in as admin and signup/reset forms stay simpl
 test.describe('Addis Ababa auction deadline in a US browser',()=>{
  test.use({locale:'en-US',timezoneId:'America/Los_Angeles'});
 
- test('uses 12-hour deadline input and confirms restricted shortening',async({page},info)=>{
+ test('saves an earlier deadline from the 12-hour editor after bids',async({page},info)=>{
   const db=fixtureDatabase();
   const admin=await credential(db,'admin',`deadline-${info.project.name}`);
   const id=randomUUID(),code='LW-DEADLINE-FIXTURE';
@@ -227,10 +227,9 @@ test.describe('Addis Ababa auction deadline in a US browser',()=>{
   await page.route('**/api/admin/command',route=>{
    const command=route.request().postDataJSON();
    attempts.push(command);
-   if(command.input.overrideConfirmation!==code)return route.fulfill({status:422,json:{error:'Confirm the owner override with the auction code.'}});
    auction.endsAt=shorterEnd;
    auction.controlVersion++;
-   return route.fulfill({json:{auctionId:id,endsAt:auction.endsAt,controlVersion:auction.controlVersion,paidShorteningOverride:true}});
+   return route.fulfill({json:{auctionId:id,endsAt:auction.endsAt,controlVersion:auction.controlVersion}});
   });
   try{
    await signIn(page,admin.email);
@@ -254,18 +253,12 @@ test.describe('Addis Ababa auction deadline in a US browser',()=>{
    await page.getByRole('textbox',{name:'Reason',exact:true}).fill(reason);
    const save=page.getByRole('button',{name:'Change deadline',exact:true});
    await save.click();
-   await expect(page.locator('[data-sonner-toast][data-type="error"]').filter({hasText:'Confirm the owner override'})).toBeVisible();
+   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toContainText('Auction deadline saved.');
+   await expect(time).toHaveValue('01:22');
+   await expect(page.getByText('Override shortening restriction',{exact:true})).toHaveCount(0);
    expect(attempts).toHaveLength(1);
    expect(attempts[0]).toMatchObject({action:'deadline',input:{auctionId:id,endsAt:shorterEnd,version:1,reason}});
    expect(attempts[0].input).not.toHaveProperty('overrideConfirmation');
-
-   await page.getByText('Override shortening restriction',{exact:true}).click();
-   await page.getByLabel(`Type ${code} to authorize this override`,{exact:true}).fill(code);
-   await save.click();
-   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toContainText('Shorter deadline saved and recorded as an owner override.');
-   await expect(time).toHaveValue('01:22');
-   expect(attempts).toHaveLength(2);
-   expect(attempts[1]).toMatchObject({action:'deadline',input:{auctionId:id,endsAt:shorterEnd,version:1,reason,overrideConfirmation:code}});
   }finally{await db.$disconnect()}
  });
 });

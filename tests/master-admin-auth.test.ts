@@ -120,7 +120,8 @@ describe.skipIf(!database)('Master Guide Admin on disposable PostgreSQL',()=>{
 
   const product=await db.product.create({data:{slug:marker,title:marker,description:'Fixture product',condition:'New',categoryId:soon.categoryId!,images:{create:{path:'/catalog/accessory.svg',alt:'Fixture product photo',sourceType:'ORIGINAL'}}}});
   const now=Date.now();
-  const draft=await submit('draft',{key:randomUUID(),version:0,body:{productId:product.id,startsAt:new Date(now+3600000).toISOString(),endsAt:new Date(now+7200000).toISOString(),minPoints:'1.00',stepPoints:'0.01',entryFeePoints:'1',fulfillmentSummary:'Fixture delivery',fulfillmentRegion:'Addis Ababa',homeOrder:10,featured:true}});
+  const longDeadline=new Date(now+45*86_400_000);
+  const draft=await submit('draft',{key:randomUUID(),version:0,body:{productId:product.id,startsAt:new Date(now+3600000).toISOString(),endsAt:longDeadline.toISOString(),minPoints:'1.00',stepPoints:'0.01',entryFeePoints:'1',fulfillmentSummary:'Fixture delivery',fulfillmentRegion:'Addis Ababa',homeOrder:10,featured:true}});
   expect(draft.status,await draft.clone().text()).toBe(200);
   const stored=await draft.json();
   expect(stored.draft.body.homeOrder).toBe(10);
@@ -128,7 +129,7 @@ describe.skipIf(!database)('Master Guide Admin on disposable PostgreSQL',()=>{
   expect(published.status,await published.clone().text()).toBe(200);
   expect(await published.json()).toMatchObject({movedAuctions:[{auctionId:later.id,homeOrder:11}]});
   const scheduled=await db.auction.findUniqueOrThrow({where:{id:stored.auctionId}});
-  expect(scheduled).toMatchObject({status:'SCHEDULED',homeOrder:10,featured:true});
+  expect(scheduled).toMatchObject({status:'SCHEDULED',homeOrder:10,featured:true,endsAt:longDeadline});
   const unfeaturedDraft=await submit('homeOrder',{key:randomUUID(),auctionId:scheduled.id,version:scheduled.controlVersion,homeOrder:10,featured:false});
   expect(unfeaturedDraft.status).toBe(200);
   expect(await unfeaturedDraft.json()).toMatchObject({homeOrder:10,featured:false});
@@ -208,13 +209,13 @@ describe.skipIf(!database)('Master Guide Admin on disposable PostgreSQL',()=>{
   await db.auction.update({where:{id:running.id},data:{status:'SCHEDULED'}});
   expect((await submit({...input,key:randomUUID(),auctionId:running.id,version:running.controlVersion})).status).toBe(409);
  });
- it('moves a deadline in both directions and requires an audited override after accepted bids',async()=>{
+ it('extends beyond the old cap and allows audited short-notice shortening after accepted bids',async()=>{
   const {POST,GET}=await import('../src/app/api/admin/[...path]/route');
   const auction=await bidAuction(db,{ruleVersion:'lowest-unique-v5',fee:1,endDelayMs:3600000});
   const reminder=await db.outbox.create({data:{key:`test-ending:${auction.id}`,kind:'AUCTION_ENDING_1_HOUR',payload:{auctionId:auction.id}}});
-  const next=new Date((Math.floor(auction.endsAt!.getTime()/60000)+30)*60000);
+  const next=new Date((Math.floor(auction.endsAt!.getTime()/60000)+45*24*60)*60000);
   const input={key:randomUUID(),auctionId:auction.id,version:auction.controlVersion,endsAt:parseAddisDateTimeLocal(formatAddisDateTimeLocal(next)).toISOString(),reason:'Extend fixture auction'};
-  const submit=(fields:typeof input&{overrideConfirmation?:string}=input,session=cookie)=>POST(new Request(origin+'/api/admin/command',{method:'POST',headers:{cookie:session,origin,'content-type':'application/json'},body:JSON.stringify({action:'deadline',input:fields})}),{params:Promise.resolve({path:['command']})});
+  const submit=(fields:typeof input=input,session=cookie)=>POST(new Request(origin+'/api/admin/command',{method:'POST',headers:{cookie:session,origin,'content-type':'application/json'},body:JSON.stringify({action:'deadline',input:fields})}),{params:Promise.resolve({path:['command']})});
   const response=await submit();
   expect(response.status,await response.clone().text()).toBe(200);
   expect(response.headers.get('Server-Timing')).toContain('admin_transaction;dur=');
@@ -236,58 +237,40 @@ describe.skipIf(!database)('Master Guide Admin on disposable PostgreSQL',()=>{
   const {submitBid}=await import('../src/modules/auctions/bids');
   const bidder=await fundedBidUser();
   await submitBid(db,{userId:bidder,auctionSlug:auction.slug!,amount:'1.02',key:randomUUID(),feeVersion:1});
-  const endsAt=new Date(shorter.getTime()-60000).toISOString();
-  const requested={...input,key:randomUUID(),version:receipt.controlVersion+1,endsAt,reason:'Owner confirmed one deadline change'};
-  const denied=await submit(requested);
-  expect(denied.status).toBe(422);
-  expect(await denied.json()).toMatchObject({code:'DEADLINE_OVERRIDE_REQUIRED'});
-  const incorrect=await submit({...requested,overrideConfirmation:'wrong-code'});
-  expect(incorrect.status).toBe(422);
-  expect(await incorrect.json()).toMatchObject({code:'DEADLINE_OVERRIDE_CONFIRMATION'});
-  expect(await db.auctionControlRevision.count({where:{auctionId:auction.id,kind:'DEADLINE'}})).toBe(2);
+  const endsAt=new Date(Date.now()+3*60000).toISOString();
+  const requested={...input,key:randomUUID(),version:receipt.controlVersion+1,endsAt,reason:'Shorten the deadline after bids'};
+  expect((await submit(requested,'')).status).toBe(401);
+  const past=await submit({...requested,endsAt:new Date(Date.now()-60000).toISOString()});
+  expect(past.status).toBe(422);
+  expect(await past.json()).toMatchObject({error:'The new deadline must be in the future.'});
 
-  const confirmed={...requested,overrideConfirmation:auction.code};
-  expect((await submit(confirmed,'')).status).toBe(401);
-  const tooSoon=await submit({...confirmed,endsAt:new Date(Date.now()+3*60000).toISOString()});
-  expect(tooSoon.status).toBe(422);
-  expect(await tooSoon.json()).toMatchObject({error:'The new deadline must be at least five minutes in the future.'});
-  // A matching timestamp alone still cannot authorize a paid shortening.
-  for(const [actorId,after] of [
-   [userId,{endsAt}],
-   [userId,{endsAt,paidShorteningOverride:true,overrideConfirmation:'wrong-code'}],
-   [bidder,{endsAt,paidShorteningOverride:true,overrideConfirmation:auction.code}],
-  ] as const){
+  for(const [actorId,before] of [[userId,{endsAt:next.toISOString()}],[bidder,{endsAt:shorter.toISOString()}]] as const){
    await expect(db.$transaction(async tx=>{
-    await tx.auctionControlRevision.create({data:{auctionId:auction.id,version:requested.version+1,kind:'DEADLINE',before:{endsAt:shorter.toISOString()},after,actorId,reason:requested.reason,operationKey:randomUUID()}});
+    await tx.auctionControlRevision.create({data:{auctionId:auction.id,version:requested.version+1,kind:'DEADLINE',before,after:{endsAt},actorId,reason:requested.reason,operationKey:randomUUID()}});
     await tx.auction.update({where:{id:auction.id},data:{endsAt,controlVersion:requested.version+1}});
    })).rejects.toThrow('Published auction deadline requires a matching control revision');
   }
 
-  const saved=await submit(confirmed);
+  const saved=await submit(requested);
   expect(saved.status,await saved.clone().text()).toBe(200);
-  const overrideReceipt=await saved.json();
-  expect(overrideReceipt).toMatchObject({endsAt,controlVersion:requested.version+1,paidShorteningOverride:true});
-  expect(await (await submit(confirmed)).json()).toEqual(overrideReceipt);
-  expect((await submit({...confirmed,endsAt:new Date(shorter.getTime()-120000).toISOString()})).status).toBe(409);
+  const shorteningReceipt=await saved.json();
+  expect(shorteningReceipt).toMatchObject({endsAt,controlVersion:requested.version+1});
+  expect(await (await submit(requested)).json()).toEqual(shorteningReceipt);
+  expect((await submit({...requested,endsAt:new Date(shorter.getTime()-120000).toISOString()})).status).toBe(409);
   const committed=await db.auction.findUniqueOrThrow({where:{id:auction.id},include:{terms:true,controlRevisions:{orderBy:{version:'desc'},take:1}}});
-  expect(committed).toMatchObject({endsAt:new Date(endsAt),terms:{allowPaidShortening:false,shortenNoticeMinutes:1440,publishedEndsAt:auction.endsAt},controlRevisions:[{kind:'DEADLINE',before:{endsAt:shorter.toISOString()},after:{endsAt,paidShorteningOverride:true,overrideConfirmation:auction.code},actorId:userId,reason:requested.reason}]});
+  expect(committed).toMatchObject({endsAt:new Date(endsAt),terms:{allowPaidShortening:false,shortenNoticeMinutes:1440,publishedEndsAt:auction.endsAt},controlRevisions:[{kind:'DEADLINE',before:{endsAt:shorter.toISOString()},after:{endsAt},actorId:userId,reason:requested.reason}]});
   const audit=await db.adminAudit.findUniqueOrThrow({where:{operationKey:`${userId}:${requested.key}`}});
-  expect(audit.details).toMatchObject({receipt:overrideReceipt});
+  expect(audit.details).toMatchObject({receipt:shorteningReceipt});
  });
- it('preserves the required notice on an auction published with shortening allowed',async()=>{
+ it('uses the same deadline editor for an auction with an old shortening notice',async()=>{
   const {POST}=await import('../src/app/api/admin/[...path]/route');
   const {submitBid}=await import('../src/modules/auctions/bids');
   const auction=await bidAuction(db,{ruleVersion:'lowest-unique-v5',fee:1,endDelayMs:2*3600000,allowPaidShortening:true,shortenNoticeMinutes:30});
   await submitBid(db,{userId:await fundedBidUser(),auctionSlug:auction.slug!,amount:'1.02',key:randomUUID(),feeVersion:1});
-  const input={key:randomUUID(),auctionId:auction.id,version:auction.controlVersion,endsAt:new Date(Date.now()+15*60000).toISOString(),reason:'Retain published bidder notice'};
-  const submit=(fields:typeof input&{overrideConfirmation?:string})=>POST(new Request(origin+'/api/admin/command',{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify({action:'deadline',input:fields})}),{params:Promise.resolve({path:['command']})});
-  const early=await submit(input);
-  expect(early.status).toBe(422);
-  expect(await early.json()).toMatchObject({error:'Bidders must retain at least 30 minutes of notice.'});
-  expect((await submit({...input,overrideConfirmation:auction.code})).status).toBe(422);
-  const withinPolicy=await submit({...input,endsAt:new Date(Date.now()+3600000).toISOString()});
-  expect(withinPolicy.status,await withinPolicy.clone().text()).toBe(200);
-  expect(await withinPolicy.json()).not.toHaveProperty('paidShorteningOverride');
+  const input={key:randomUUID(),auctionId:auction.id,version:auction.controlVersion,endsAt:new Date(Date.now()+15*60000).toISOString(),reason:'Shorten to the requested time'};
+  const saved=await POST(new Request(origin+'/api/admin/command',{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify({action:'deadline',input})}),{params:Promise.resolve({path:['command']})});
+  expect(saved.status,await saved.clone().text()).toBe(200);
+  expect(await saved.json()).toMatchObject({endsAt:input.endsAt});
  });
  it('fails a contested deadline promptly and saves the same operation after its lock clears',async()=>{
   const {POST}=await import('../src/app/api/admin/[...path]/route');

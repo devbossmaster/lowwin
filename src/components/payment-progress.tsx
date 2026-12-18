@@ -35,7 +35,8 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
   ?order.apiVersion==='v2'&&order.chargeType==='DIRECT'
   :payment.directAttempt?.apiVersion==='v2'&&payment.directAttempt.kind==='direct'||payment.started&&payment.recoveryProtocol==='direct';
  const currentInline=!!order&&chapaCurrentInline(order),hosted=currentInline&&order?.chargeType==='HOSTED';
- const otpNeeded=phase==='authorization'&&order?.authType==='OTP'&&!!order.authorizationReference&&Date.parse(order.expiresAt)>now;
+ const approvalOpen=Date.parse(order?.expiresAt??'')>now;
+ const otpNeeded=phase==='authorization'&&order?.authType==='OTP'&&!!order.authorizationReference&&approvalOpen;
  const finished=phase==='success'||phase==='preserved';
  const completionPending=!finished&&order?.completionSignalPending===true;
  const terminal=phase==='terminal';
@@ -104,9 +105,12 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  const steadyPending=simpleDirect&&!result;
  const promptUnconfirmed=currentDirect&&phase==='uncertain'&&!reviewIssue&&!completionPending&&
   !order?.authorizationReference&&order?.providerStatus!=='SUCCESS'&&!busy;
- // A pending provider request stays attached to the original checkout.
- // Bound the spinner even when the Direct stream or the phone goes offline.
- const delayed=steadyPending&&!otpNeeded&&
+ const waitingForPhone=currentDirect&&phase==='authorization'&&order?.authType!=='OTP'&&approvalOpen;
+ const confirmingApproval=currentDirect&&phase==='confirming'&&!connectionDelayed&&
+  (completionPending||order?.providerStatus==='SUCCESS');
+ // The display timer can surface a stalled request. It cannot cut short an
+ // open phone approval or replace an active confirmation after approval.
+ const delayed=steadyPending&&!otpNeeded&&!waitingForPhone&&!confirmingApproval&&
   (now>=foregroundDeadline||connectionDelayed||phase==='uncertain'&&!preparing||reviewIssue||payment.paused);
  const showManualCheck=delayed&&canCheck&&!reviewIssue;
  const hasPrimaryAction=showRetry||editableRejection||otpNeeded||showManualCheck;
