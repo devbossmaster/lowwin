@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {useEffect,useId,useState} from 'react';
-import {ArrowUpRight,Check,Clock3,LoaderCircle,ShieldCheck,TriangleAlert} from 'lucide-react';
+import {ArrowUpRight,Check,Clock3,LoaderCircle,TriangleAlert} from 'lucide-react';
 import type {BidBatchReceipt} from '@/lib/bid-batch-client';
 import {bidPaymentAuthorizationError,bidPaymentConnectionDelayed,bidPaymentCanRetry,bidPaymentCanRetryOriginal,bidPaymentProgressPhase,maskedBidPaymentPhone,type BidPaymentProgressPhase} from '@/lib/bid-payment-progress';
 import {chapaPaymentReasonMessage,chapaRequestReasonMessage} from '@/lib/chapa-payment-reason';
@@ -57,8 +57,9 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  const reasonMessage=!finished?(invalidOtp?text('That code was not accepted. Check the code and try again.','ኮዱ አልተቀበለም። ኮዱን ያረጋግጡና እንደገና ይሞክሩ።'):safeReason??chapaRequestReasonMessage(authorizationError,am)??requestReason):null;
  const connectionDelayed=!finished&&!terminal&&!authorizationError&&!invalidOtp&&!requestReason&&bidPaymentConnectionDelayed({...payment,error:payment.error||error,now});
  const supportReference=order?.merchantReference??order?.id??payment.directAttempt?.key;
- const safeRetry=terminal&&bidPaymentCanRetry(order)&&payment.canStartAgain&&!busy;
  const retryAction=onChangePayment??onRetry;
+ const showRetry=terminal&&!!retryAction&&bidPaymentCanRetry(order)&&payment.canStartAgain;
+ const safeRetry=showRetry&&!busy;
  const retryLabel=insufficientBalance&&onChangePayment?text('Change payment method','የክፍያ መንገድ ይቀይሩ'):text('Try again','እንደገና ይሞክሩ');
  const canRetryOriginal=phase==='uncertain'&&!authorizationError&&!busy&&!!payment.directAttempt&&bidPaymentCanRetryOriginal(order);
  // A slow display clock is not a reason to ask the customer to verify. The
@@ -107,6 +108,9 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
  // Bound the spinner even when the Direct stream or the phone goes offline.
  const delayed=steadyPending&&!otpNeeded&&
   (now>=foregroundDeadline||connectionDelayed||phase==='uncertain'&&!preparing||reviewIssue||payment.paused);
+ const showManualCheck=delayed&&canCheck&&!reviewIssue;
+ const hasPrimaryAction=showRetry||editableRejection||otpNeeded||showManualCheck;
+ const showClose=(result||delayed)&&(!onClose||!hasPrimaryAction);
  const inlineIssue=reasonMessage??(editableRejection?error||payment.error:null);
  if(steadyPending&&phase==='authorization'&&!otpNeeded&&!delayed){
   messages.authorization=['Approve the request on your phone when it appears. Your result will update here.','ጥያቄው በስልክዎ ሲታይ ያጽድቁ። ውጤቱ እዚህ ይታያል።'];
@@ -158,24 +162,24 @@ export default function PaymentProgress({purpose='BID',footerPortal=true,payment
    {!simpleDirect&&connectionDelayed&&<p className={styles.connection} role="status" data-payment-connection>{text('We’re still checking the original payment. Do not pay again.','የመጀመሪያውን ክፍያ እያረጋገጥን ነው። እንደገና አይክፈሉ።')}</p>}
    {!simpleDirect&&!finished&&(phase==='uncertain'||connectionDelayed||completionPending)&&supportReference&&<p className={styles.connection} data-payment-support-reference>{text('Support reference','የእርዳታ መለያ')}: {supportReference}</p>}
    <dl className={styles.summary}>
-    {deposit?<div><dt>{text('For','ለ')}</dt><dd>{text('Wallet top-up','የዋሌት ገቢ')}</dd></div>:<><div><dt>{text('Auction','ጨረታ')}</dt><dd className={styles.auction}>{title}</dd></div><div><dt>{text(numbers.length===1?'Your bid amount':'Bid count',numbers.length===1?'የጨረታ መጠንዎ':'የጨረታ ብዛት')}</dt><dd>{numbers.length===1?numbers[0]:numbers.length?text(`${numbers.length} selected`,`${numbers.length} ተመርጠዋል`):'—'}</dd></div></>}
+    {!steadyPending&&!deposit&&<><div><dt>{text('Auction','ጨረታ')}</dt><dd className={styles.auction}>{title}</dd></div><div><dt>{text(numbers.length===1?'Your bid amount':'Bid count',numbers.length===1?'የጨረታ መጠንዎ':'የጨረታ ብዛት')}</dt><dd>{numbers.length===1?numbers[0]:numbers.length?text(`${numbers.length} selected`,`${numbers.length} ተመርጠዋል`):'—'}</dd></div></>}
     <div className={styles.total}><dt>{text(finished?'Paid':'Total payable',finished?'የተከፈለ':'ጠቅላላ ክፍያ')}</dt><dd>{total===null?'—':formatEtb(total)}</dd></div>
     {deposit&&finished&&order?.depositBonus?.credited&&<><div className={styles.bonusCredit} data-deposit-bonus-credited><dt>{text('Bidding bonus credited','የጨረታ ጉርሻ ገብቷል')}</dt><dd>+{formatEtb(order.depositBonus.amount)}</dd></div><div className={styles.total}><dt>{text('Total wallet credit','ጠቅላላ የዋሌት ገቢ')}</dt><dd>{formatEtb(order.depositBonus.totalCredit)}</dd></div></>}
     <div><dt>{text('Payment method','የክፍያ መንገድ')}</dt><dd><span className={styles.provider}>{provider&&providerImages[provider]&&<img src={providerImages[provider]} width={24} height={22} alt=""/>}{providerName}</span>{phone&&<span className={styles.phone}>{phone}</span>}</dd></div>
-    {terminal&&order?.merchantReference&&<div data-payment-support-reference><dt>{text('Payment reference','የክፍያ መለያ')}</dt><dd dir="ltr">{order.merchantReference}</dd></div>}
+    {(terminal||delayed)&&order?.merchantReference&&<div data-payment-support-reference><dt>{text('Payment reference','የክፍያ መለያ')}</dt><dd dir="ltr">{order.merchantReference}</dd></div>}
    </dl>
    {otpNeeded&&<form className={styles.otp} id={`${id}-otp-form`} onSubmit={event=>{event.preventDefault();if(busy||!/^\d{4,10}$/.test(otp))return;const code=otp;setOtp('');void payment.authorize(code)}}>
     <label htmlFor={`${id}-otp`}>{text('One-time code','የአንድ ጊዜ ኮድ')}</label>
     <input id={`${id}-otp`} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={otp} disabled={busy} aria-invalid={invalidOtp||undefined} onChange={event=>{if(/^\d{0,10}$/.test(event.target.value))setOtp(event.target.value)}}/>
    </form>}
-   <p className={styles.security}><ShieldCheck size={14}/>{text('Secure payment · LowWin','የተጠበቀ ክፍያ · LowWin')}{order?.mode==='test'&&<span>{text('Test','ሙከራ')}</span>}</p>
+   {order?.mode==='test'&&<p className={styles.security}>{text('Test payment','የሙከራ ክፍያ')}</p>}
   </section>
-  {simpleDirect?((result||otpNeeded||delayed)&&renderActions(<div className={styles.actions} data-payment-result-actions={result||undefined}>
-   {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}
+  {simpleDirect?((hasPrimaryAction||showClose)&&renderActions(<div className={styles.actions} data-payment-result-actions={result||undefined}>
+   {showRetry&&<button type="button" className={styles.primary} disabled={busy} onClick={retryAction}>{retryLabel}</button>}
    {editableRejection&&<button type="button" className={styles.primary} onClick={onEditPayment}>{text('Try again','እንደገና ይሞክሩ')}</button>}
    {otpNeeded&&<button type="submit" form={`${id}-otp-form`} className={styles.primary} disabled={busy||!/^\d{4,10}$/.test(otp)}>{payment.busy&&<LoaderCircle className={styles.spin} size={17} aria-hidden="true"/>}{text('Confirm code','ኮዱን ያረጋግጡ')}</button>}
-   {delayed&&canCheck&&<button type="button" className={styles.primary} disabled={busy} onClick={()=>void payment.check()}>{text(busy?'Checking payment…':'Check payment status',busy?'ክፍያው በማረጋገጥ ላይ…':'የክፍያውን ሁኔታ ያረጋግጡ')}</button>}
-   {(result||delayed)&&(onClose?<button type="button" className={terminal||editableRejection||delayed&&canCheck?styles.outline:styles.primary} onClick={onClose}>{text('Close','ዝጋ')}</button>:<Link className={delayed&&canCheck?styles.outline:styles.primary} href={delayed?'/payments':deposit?'/profile#wallet':'/my-bids'}>{text('Close','ዝጋ')}</Link>)}
+   {showManualCheck&&<button type="button" className={styles.primary} disabled={busy} onClick={()=>void payment.check()}>{text(busy?'Checking payment…':'Check payment status',busy?'ክፍያው በማረጋገጥ ላይ…':'የክፍያውን ሁኔታ ያረጋግጡ')}</button>}
+   {showClose&&(onClose?<button type="button" className={styles.primary} onClick={onClose}>{text('Close','ዝጋ')}</button>:<Link className={hasPrimaryAction?styles.outline:styles.primary} href={delayed?'/payments':deposit?'/profile#wallet':'/my-bids'}>{text('Close','ዝጋ')}</Link>)}
   </div>)):!normalWaiting&&renderActions(<div className={styles.actions}>
    {finished&&(onClose?<button type="button" className={styles.primary} onClick={onClose}>{text('Done','ተጠናቋል')}</button>:<Link className={styles.primary} href={deposit?'/profile#wallet':'/my-bids'}>{text('Done','ተጠናቋል')}</Link>)}
    {terminal&&retryAction&&<button type="button" className={styles.primary} disabled={!safeRetry} onClick={retryAction}>{retryLabel}</button>}

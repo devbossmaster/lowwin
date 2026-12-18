@@ -53,10 +53,10 @@ export function ReferencePaymentMethods({name,method,onChange,allowed,available,
    <span id={titleId} className={styles.methodTitle}><CreditCard size={13} aria-hidden="true"/><span>{am?'የክፍያ መንገድ ይምረጡ':'Select payment method'}</span></span>
    {headerAction}
   </div>
-  {children&&<div className={styles.details}>{children}</div>}
   <div className={styles.grid}>
-   {referencePaymentProviders.filter(provider=>!available||available.includes(provider.slug)).map(provider=><label key={provider.slug} className={styles.method} data-provider={provider.slug} data-selected={method===provider.slug} data-unavailable={!allowed(provider.slug)}><input type="radio" name={name} value={provider.slug} checked={method===provider.slug} disabled={!allowed(provider.slug)} onChange={()=>onChange(provider.slug)} aria-label={provider.name}/><img src={provider.image} alt="" width={48} height={38}/><strong>{provider.name}</strong>{method===provider.slug&&<span className={styles.check}><Check size={12} strokeWidth={3} aria-hidden="true"/></span>}</label>)}
    {wallet&&<label className={`${styles.method} ${styles.wallet}`} data-provider="wallet" data-selected={method==='wallet'} data-unavailable={!wallet.enabled}><input type="radio" name={name} value="wallet" checked={method==='wallet'} disabled={!wallet.enabled} onChange={()=>onChange('wallet')} aria-label="LowWin Wallet"/><span className={styles.walletIcon}><Wallet size={23} aria-hidden="true"/></span><span><strong>{am?'LowWin ዋሌት':'LowWin Wallet'}</strong>{wallet.balance!==undefined&&<small>{wallet.balance===null?'—':`${wallet.balance} ETB`}</small>}</span>{method==='wallet'&&<span className={styles.check}><Check size={12} strokeWidth={3} aria-hidden="true"/></span>}</label>}
+   {referencePaymentProviders.filter(provider=>!available||available.includes(provider.slug)).map(provider=><label key={provider.slug} className={styles.method} data-provider={provider.slug} data-selected={method===provider.slug} data-unavailable={!allowed(provider.slug)}><input type="radio" name={name} value={provider.slug} checked={method===provider.slug} disabled={!allowed(provider.slug)} onChange={()=>onChange(provider.slug)} aria-label={provider.name}/><img src={provider.image} alt="" width={48} height={38}/><strong>{provider.name}</strong>{method===provider.slug&&<span className={styles.check}><Check size={12} strokeWidth={3} aria-hidden="true"/></span>}</label>)}
   </div>
+  {children&&<div className={styles.details}>{children}</div>}
  </fieldset>;
 }

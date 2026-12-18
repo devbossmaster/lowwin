@@ -11,7 +11,7 @@ const notifications=vi.hoisted(()=>({publish:vi.fn(async(_id:string)=>{})}));
 vi.mock('../src/modules/payments/chapa-committed',()=>({publishChapaCommitted:notifications.publish}));
 
 const id='8d845028-bb7a-4cce-bca6-510bb149ed01',privateKey='CHAPA_TEST_'+'a'.repeat(40);
-function fixture(patch:Partial<ChapaCheckout>={}){
+function fixture(patch:Partial<ChapaCheckout>={},beforeSignalWrite?:()=>Promise<void>){
  let order={id,userId:'owner',key:id,initialization:{},flowVersion:2,chargeType:'DIRECT',mode:'test',credentialFingerprint:chapaHash(privateKey),merchantReference:'LWowned',amountCents:4000n,currency:'ETB',paymentMethod:'telebirr',status:'AUTH_NEEDED',providerStatus:null,verificationState:'UNVERIFIED',reason:null,creditJournalId:null,authorizationReference:'CHowned',authType:'USSD',payerPhoneCipher:'encrypted-fixture',phoneBotId:'fixture-bot',discountPoints:new Prisma.Decimal(0),attempts:1,leaseUntil:null,nextCheckAt:new Date(0),verificationSignalVersion:0,verificationHandledSignalVersion:0,verificationCompletionStatus:null,lastPrivateCheckAt:null,verificationRetryAfter:null,createdAt:new Date(),updatedAt:new Date(),expiresAt:new Date(Date.now()+300000),...patch} as ChapaCheckout;
  const snapshot=()=>({...order});
  const matches=(where:Record<string,any>):boolean=>Object.entries(where).every(([key,value])=>{
@@ -37,6 +37,7 @@ function fixture(patch:Partial<ChapaCheckout>={}){
  };
  const tx={chapaCheckout:checkout,chapaWebhookEvent:{findFirst:vi.fn(async()=>null)},adminAudit:{findFirst:vi.fn(async()=>null)},$queryRaw:vi.fn(async(strings:TemplateStringsArray,...values:unknown[])=>{
   if(strings.join('').includes('"verificationSignalVersion"="verificationSignalVersion"+1')){
+   await beforeSignalWrite?.();
    if(order.creditJournalId)return [];
    const [feedbackPresent,feedbackReason,completion]=values;
    const canRecord=feedbackPresent&&['SUBMITTING','PENDING','VERIFYING','AUTH_NEEDED'].includes(order.status)&&order.verificationState!=='MISMATCH'&&(!order.providerStatus||['PENDING','AUTH_NEEDED'].includes(order.providerStatus))&&(!order.reason||!order.reason.startsWith('CHAPA_')||order.reason.startsWith('CHAPA_AUTHORIZATION_'));
@@ -59,6 +60,24 @@ beforeEach(()=>{
 afterEach(()=>{vi.unstubAllEnvs();vi.useRealTimers()});
 
 describe('bounded Chapa authorization refresh and private verification',()=>{
+ it('starts a private Direct lookup while the successful authorization hint is being saved',async()=>{
+  let release!:()=>void;
+  const signalWrite=new Promise<void>(resolve=>{release=resolve});
+  const f=fixture({createdAt:new Date(Date.now()-120000),flowVersion:5,initialization:{apiVersion:'v2',flowVersion:5,flow:'DIRECT'}},()=>signalWrite);
+  const pending={status:'success',data:{chapa_reference:'CHowned',merchant_reference:'LWowned',amount:4000,currency:'ETB',payment_method:'telebirr',status:'PENDING',mode:'test'}};
+  f.validate.mockResolvedValueOnce({...pending,data:{...pending.data,status:'SUCCESS'}});
+  const checkout=f.verify();
+  try{
+   await vi.waitFor(()=>expect(f.lookup).toHaveBeenCalledExactlyOnceWith('CHowned'));
+   expect(f.row().verificationSignalVersion).toBe(0);
+   expect(f.row().creditJournalId).toBeNull();
+  }finally{release()}
+  await checkout;
+  // The existing deferred check gets a fresh lookup when the first is pending.
+  expect(f.lookup).toHaveBeenCalledTimes(2);
+  expect(f.row().verificationCompletionStatus).toBe('SUCCESS');
+  expect(f.row().creditJournalId).toBeNull();
+ });
  const inlinePatch=():Partial<ChapaCheckout>=>({flowVersion:4,chargeType:'INLINE',initialization:{apiVersion:'v2',flowVersion:4,flow:'INLINE',publicKeyFingerprint:chapaHash(process.env.CHAPA_PUBLIC_KEY!)}});
  it('clears stale authorization rejection when matching pending validation saves a redundant private GET',async()=>{
   const f=fixture({...inlinePatch(),purpose:'TOP_UP',auctionId:null,status:'PENDING',providerStatus:'PENDING',verificationState:'VERIFIED',reason:'CHAPA_AUTHORIZATION_INVALID_PIN',lastPrivateCheckAt:new Date()});

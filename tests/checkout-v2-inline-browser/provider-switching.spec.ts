@@ -1,6 +1,30 @@
 import {expect,test} from '@playwright/test';
 import {inlineFixture,selectBids,walletFixture} from './fixtures';
 
+test('funded bidders can pay from the wallet immediately or choose a phone payment',async({page},info)=>{
+ test.skip(info.project.name!=='360','One mobile wallet-default lifecycle.');
+ const f=await inlineFixture(page),wallet=await walletFixture(page,f);
+ await page.route('**/api/profile/registered-phone',route=>route.fulfill({json:{userId:f.user.id,phone:'+251911652904'}}));
+ try{
+  await page.goto('/telegram?next='+encodeURIComponent(f.home));
+  const dialog=await selectBids(page,f.title);
+  const walletChoice=dialog.getByRole('radio',{name:'LowWin Wallet',exact:true});
+  const phone=dialog.getByRole('textbox',{name:'Payment phone number',exact:true});
+  await expect(walletChoice).toBeChecked();
+  await expect(phone).toHaveCount(0);
+  await expect(dialog.getByRole('radio',{name:'CBE Birr',exact:true})).toBeEnabled();
+  await dialog.getByRole('radio',{name:'telebirr',exact:true}).check();
+  await expect(phone).toHaveValue('0911652904');
+  await dialog.getByRole('radio',{name:'M-Pesa',exact:true}).check();
+  await expect(phone).toHaveValue('');
+  await walletChoice.check();
+  await dialog.locator('[data-payment-action]').click();
+  await expect(dialog.locator('[data-wallet-bid-progress=success]')).toBeVisible();
+  expect(wallet.debits()).toBe(1);
+  expect(f.commands).toHaveLength(0);
+ }finally{await f.cleanup()}
+});
+
 test('switching external providers keeps one outstanding fee quote without charging',async({page})=>{
  const f=await inlineFixture(page);let release!:()=>void,requests=0,aborted=0;
  const response=new Promise<void>(resolve=>{release=resolve});

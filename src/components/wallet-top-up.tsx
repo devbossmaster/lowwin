@@ -1,6 +1,6 @@
 ﻿'use client';
 import {useCallback,useEffect,useId,useRef,useState,type RefObject} from 'react';
-import {ArrowLeft,Gift,Info,LoaderCircle,Wallet} from 'lucide-react';
+import {Info,LoaderCircle,Wallet} from 'lucide-react';
 import {AccountSheet,AccountSheetFooter} from './account-sheet';
 import {useMiniLocale} from './mini-locale';
 import {useMiniNotice} from './mini-notice';
@@ -12,6 +12,7 @@ import {ReferencePaymentMethods,ReferencePaymentPhone} from './reference-payment
 import {centsToEtb,etbToCents,formatEtb} from '@/lib/money';
 import {normalizePaymentPhone} from '@/lib/bid-batch-client';
 import {paymentPhoneProblem,paymentPhoneProblemMessage} from '@/lib/payment-phone';
+import {REGISTERED_PAYMENT_PHONE_URL,suggestedPaymentPhone,type RegisteredPaymentPhone} from '@/lib/registered-payment-phone';
 import {depositBonusPreview} from '@/lib/deposit-bonus-preview';
 import {DepositBonusCard} from './deposit-bonus-card';
 import {chapaConfirmed,type ChapaCheckoutView,type ChapaCheckoutConfig} from '@/lib/chapa-client';
@@ -38,7 +39,7 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
  const {language}=useMiniLocale(),am=language==='am',text=(en:string,translated:string)=>am?translated:en;
  const {status,me,queryIdentity,openRegistration}=useTelegram(),authenticated=status==='authenticated'&&!!me?.user?.id&&!!queryIdentity;
  const payment=useChapaPayment('topup',initialChapaId,{retainOriginal:true});
- const [amount,setAmount]=useState(()=>retryDraft?.amount??''),[method,setMethod]=useState(()=>retryDraft?.paymentMethod??''),[phone,setPhone]=useState(''),[error,setError]=useState(''),[retrying,setRetrying]=useState(false),[stage,setStage]=useState<'amount'|'bonus'|'payment'>(retryDraft?'payment':'amount'),[showProgress,setShowProgress]=useState(!!initialChapaId);
+ const [amount,setAmount]=useState(()=>retryDraft?.amount??''),[method,setMethod]=useState(()=>retryDraft?.paymentMethod??''),[phoneDraft,setPhone]=useState<string|null>(null),[error,setError]=useState(''),[retrying,setRetrying]=useState(false),[stage,setStage]=useState<'amount'|'payment'>(retryDraft?'payment':'amount'),[showProgress,setShowProgress]=useState(!!initialChapaId);
  const id=useId(),submitting=useRef(false),reportedCredit=useRef<string|null>(null),alive=useRef(true);
  const [preparing,setPreparing]=useState(false);
  const authResumeRestored=useRef(false),authResumeDraft=useRef<TelegramTopupResumeDraft|null>(null);
@@ -48,7 +49,7 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
   if(!authenticated||!me?.user?.id||authResumeRestored.current||payment.started)return;
   authResumeRestored.current=true;
   const saved=consumeTelegramResumeDraft(me.user.id,'topup');if(!saved)return;
-  setAmount(saved.amount);setMethod(saved.method??'');setStage(saved.stage);
+  setAmount(saved.amount);setMethod(saved.method??'');setStage(saved.stage==='amount'?'amount':'payment');
  },[authenticated,me?.user?.id,payment.started]);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  const reportError=(message:string)=>{setError(message);if(message&&!showProgress)notice(message,'error',{id:`topup-validation:${id}`,duration:6000})};
@@ -56,6 +57,8 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
  // One cached reader stays mounted while the customer moves through this sheet.
  const savedSettings=queryIdentity?readPrivateQuery<TopupConfig>(queryIdentity,TOP_UP_CONFIG_URL,{freshnessMs:60000})?.value:null;
  const methods=usePrivateQuery<TopupConfig>(TOP_UP_CONFIG_URL,{enabled:authenticated,freshnessMs:topUpConfigFreshness(savedSettings)}),settings=methods.data;
+ const registeredPhone=usePrivateQuery<RegisteredPaymentPhone>(REGISTERED_PAYMENT_PHONE_URL,{enabled:authenticated&&!showProgress});
+ const phone=phoneDraft??suggestedPaymentPhone(registeredPhone.data,me?.user?.id,method);
  const progressVisible=showProgress;
  useEffect(()=>{if(stage==='payment'&&!progressVisible)payment.warmRecovery()},[stage,progressVisible,payment.warmRecovery]);
  const backToAmount=useCallback(()=>{setStage('amount');setError('')},[]);
@@ -104,8 +107,7 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
    const config=await loadTopUpConfiguration(queryIdentity!);
    if(!alive.current||!isPrivateQueryIdentity(queryIdentity))return;
    if(!amountAllowed(amount,config)){reportError(text(`Enter ${config.minTopup}–${config.maxTopup} ETB.`,`ከ ${config.minTopup} እስከ ${config.maxTopup} ብር ያስገቡ።`));return}
-   const offer=depositBonusPreview(total,config.depositBonus);
-   setStage(offer.active&&config.depositBonus&&cents<etbToCents(config.depositBonus.minAmount)?'bonus':'payment');
+   setStage('payment');
   }catch{if(alive.current&&isPrivateQueryIdentity(queryIdentity))reportError(text('Could not load payment methods. Check your connection and try again.','የክፍያ መንገዶችን መጫን አልቻልንም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።'))}
   finally{submitting.current=false;if(alive.current)setPreparing(false)}
  };
@@ -127,8 +129,8 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
   }catch{reportError(text('Could not check your previous top-up. Reconnect and try again.','የቀድሞውን የዋሌት ገቢ ማረጋገጥ አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።'))}
   finally{submitting.current=false;if(alive.current)setPreparing(false)}
  };
- const action=<div className={reference.actions}><button className={reference.pay} type="submit" form={id} data-payment-action data-top-up-submit disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle className={reference.spin} size={17} aria-hidden="true"/>}{preparing?stage==='payment'?text('Sending payment request…','የክፍያ ጥያቄን በመላክ ላይ…'):text('Loading payment options…','የክፍያ መንገዶች በመጫን ላይ…'):!authenticated?text('Log in to top up','ለመሙላት ይግቡ'):stage==='amount'?text('Continue to payment','ወደ ክፍያ ይቀጥሉ'):stage==='bonus'?text('Continue without bonus','ያለ ጉርሻ ይቀጥሉ'):text(`Pay ${formatEtb(total)}`,`${formatEtb(total)} ይክፈሉ`)}</button>{stage==='bonus'&&<button className={reference.secondary} type="button" onClick={backToAmount}><ArrowLeft size={15} aria-hidden="true"/>{text('Change amount','መጠኑን ይቀይሩ')}</button>}</div>;
- const contents=progressVisible?<WalletTopUpProgress payment={{...payment,busy,error:error||payment.error}} amount={initialChapaId&&!payment.order?null:total} provider={method} phone={phone} onRetry={()=>void retry()} onChangePayment={()=>void retry()} onEditPayment={()=>{if(payment.started)return;setShowProgress(false);setStage('payment');reportError('')}} onClose={onClose?finishTopUp:undefined} footerPortal={!!onClose}/>:<form id={id} className={reference.form} data-wallet-top-up data-top-up-step={stage} data-payment-method-form={stage==='payment'?true:undefined} noValidate onSubmit={event=>{event.preventDefault();if(stage==='amount')continueToPayment();else if(stage==='bonus'){reportError('');setStage('payment')}else void pay()}}>
+ const action=<div className={reference.actions}><button className={reference.pay} type="submit" form={id} data-payment-action data-top-up-submit disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle className={reference.spin} size={17} aria-hidden="true"/>}{preparing?stage==='payment'?text('Sending payment request…','የክፍያ ጥያቄን በመላክ ላይ…'):text('Loading payment options…','የክፍያ መንገዶች በመጫን ላይ…'):!authenticated?text('Log in to top up','ለመሙላት ይግቡ'):stage==='amount'?text('Continue to payment','ወደ ክፍያ ይቀጥሉ'):text(`Pay ${formatEtb(total)}`,`${formatEtb(total)} ይክፈሉ`)}</button></div>;
+ const contents=progressVisible?<WalletTopUpProgress payment={{...payment,busy,error:error||payment.error}} amount={initialChapaId&&!payment.order?null:total} provider={method} phone={phone} onRetry={()=>void retry()} onChangePayment={()=>void retry()} onEditPayment={()=>{if(payment.started)return;setShowProgress(false);setStage('payment');reportError('')}} onClose={onClose?finishTopUp:undefined} footerPortal={!!onClose}/>:<form id={id} className={reference.form} data-wallet-top-up data-top-up-step={stage} data-payment-method-form={stage==='payment'?true:undefined} noValidate onSubmit={event=>{event.preventDefault();if(stage==='amount')void continueToPayment();else void pay()}}>
   {stage==='amount'?<>
    <div className={reference.balance}><span>{text('Available balance','ያለዎት ቀሪ ሂሳብ')}</span><strong data-wallet-top-up-balance>{walletDisplay(wallet.data?.available)??(authenticated?<span className={reference.placeholder} aria-label={text('Loading balance','ቀሪ ሂሳብ በመጫን ላይ')}/>:text('Log in','ይግቡ'))}</strong></div>
    <p className={reference.intro}>{text('Add funds for your next bid.','ለሚቀጥለው ጨረታዎ ገንዘብ ያስገቡ።')}</p>
@@ -138,12 +140,13 @@ function TopUp({onClose,returnFocusRef,initialChapaId,retryDraft,embedded=false,
    <div className={reference.presets} aria-label={text('Suggested top-up amounts','የመሙያ መጠኖች')}>{presets.map(preset=><button key={preset} type="button" disabled={busy} aria-pressed={amount===preset} onClick={()=>{setAmount(preset);reportError('')}}>{formatEtb(preset).replace('ETB ','')} <span>ETB</span></button>)}</div>
    <DepositBonusCard policy={policy} amount={valid?total:undefined} compact/>
    <p className={reference.walletNote}><Info size={14} aria-hidden="true"/><span>{text('Wallet funds are for bidding. Withdrawals are not available.','የዋሌት ገንዘብ ለጨረታ ነው። ማውጣት አይቻልም።')}</span></p>
-  </>:stage==='bonus'?<section className={reference.confirmation} data-bonus-minimum-confirmation><span className={reference.gift}><Gift size={26} aria-hidden="true"/></span><h3>{text(`${policy?.percent}% bonus starts at ${formatEtb(policy?.minAmount??'0')}`,`${policy?.percent}% ጉርሻ ከ ${formatEtb(policy?.minAmount??'0')} ይጀምራል`)}</h3><p>{text(`Your ${formatEtb(total)} deposit is below the bonus minimum. Continue with no bonus, or change the amount.`,`${formatEtb(total)} ከጉርሻ ዝቅተኛ መጠን በታች ነው። ያለ ጉርሻ ይቀጥሉ ወይም መጠኑን ይቀይሩ።`)}</p></section>:<>
-   <div className={reference.paymentHeading}><div><h3>{text('Pay securely','ይክፈሉ')}</h3><p>{text('Choose how to add your funds.','ገንዘብ የሚያስገቡበትን መንገድ ይምረጡ።')}</p></div><button type="button" className={reference.edit} onClick={backToAmount}>{text('Edit','ያስተካክሉ')}</button></div>
-   <dl className={reference.summary}><div><dt>{text('Deposit','የሚገባ ገንዘብ')}</dt><dd>{formatEtb(total)}</dd></div>{bonus.active&&<><div data-deposit-bonus-preview><dt>{text('Bidding bonus','የጨረታ ጉርሻ')}</dt><dd>+{formatEtb(bonus.bonusAmount)}</dd></div><div className={reference.total}><dt>{text('Total after credit','ከገባ በኋላ ጠቅላላ')}</dt><dd>{formatEtb(bonus.totalCredit)}</dd></div></>}</dl>
-   {bonus.active&&etbToCents(bonus.bonusAmount)>0n&&<p className={reference.bonusNote}>{text(`Bonus is valid for ${policy!.validityDays} days after verified credit.`,`ጉርሻው ክፍያው ከተረጋገጠ በኋላ ለ ${policy!.validityDays} ቀናት ይቆያል።`)}</p>}
+  </>:<>
+   <div className={reference.paymentHeading}><h3>{text('Review deposit','የዋሌት ገቢዎን ይመልከቱ')}</h3><button type="button" className={reference.edit} onClick={backToAmount}>{text('Edit amount','መጠኑን ያስተካክሉ')}</button></div>
+   <dl className={reference.summary}><div><dt>{text('Deposit','የሚገባ ገንዘብ')}</dt><dd>{formatEtb(total)}</dd></div>{bonus.qualifies&&<><div data-deposit-bonus-preview><dt>{text('Bidding bonus','የጨረታ ጉርሻ')}</dt><dd>+{formatEtb(bonus.bonusAmount)}</dd></div><div className={reference.total}><dt>{text('Total after credit','ከገባ በኋላ ጠቅላላ')}</dt><dd>{formatEtb(bonus.totalCredit)}</dd></div></>}</dl>
+   {bonus.qualifies&&policy&&<p className={reference.bonusNote}>{text(`Bonus is valid for ${policy.validityDays} days after verified credit.`,`ጉርሻው ክፍያው ከተረጋገጠ በኋላ ለ ${policy.validityDays} ቀናት ይቆያል።`)}</p>}
+   {bonus.active&&!bonus.qualifies&&<p className={reference.bonusNote}>{text(`Bidding bonus starts at ${formatEtb(bonus.minimum)}.`,`የጨረታ ጉርሻ ከ ${formatEtb(bonus.minimum)} ይጀምራል።`)}</p>}
    <ReferencePaymentMethods name={`${id}-method`} method={method||null} onChange={value=>{setMethod(value);reportError('')}} available={methodsFor(settings).map(item=>item.slug)} allowed={allowed} disabled={busy}>
-    <ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onChange={value=>{setPhone(value);reportError('')}}/>
+    {method&&<ReferencePaymentPhone id={`${id}-phone`} method={method} value={phone} disabled={busy} invalid={!!phone&&!!phoneProblem} onChange={value=>{setPhone(value);reportError('')}}/>}
    </ReferencePaymentMethods>
   </>}
   {stage==='payment'&&!methods.fetching&&(methods.error&&!methodsFor(settings).length||settings&&!methodsFor(settings).length)&&<p className={reference.error} role="status">{text('Top-up methods could not be loaded.','የመሙያ መንገዶችን መጫን አልተቻለም።')} <button type="button" onClick={()=>{reportError('');methods.reload()}}>{text('Retry','እንደገና')}</button></p>}

@@ -7,6 +7,7 @@ import type {WalletBidCommand} from '../../src/lib/wallet-bid-command';
 import type {ChapaCheckoutView} from '../../src/lib/chapa-client';
 import type {BidReceipt} from '../../src/modules/auctions/bids';
 import {etbToCents} from '../../src/lib/money';
+import {HOME_WELCOME_SEEN_KEY} from '../../src/lib/home-welcome';
 
 export type InlineCommand={key:string;purpose:'BID'|'TOP_UP';amount?:string;batchId?:string;quoteHash?:string;flow:'DIRECT'|'INLINE'|'HOSTED';paymentMethod:string;phone:string};
 
@@ -23,7 +24,7 @@ export async function inlineFixture(page:Page,am=false){
  page.on('requestfailed',request=>activeChecks.delete(request));
  const title=am?'የሙከራ 45W 20,000mAh ፓወር ባንክ — '+f.title:f.title;
  if(am)await f.db.product.update({where:{id:f.auction.productId!},data:{titleAm:title}});
- await page.addInitScript(()=>localStorage.setItem('lowwin:introduction:v1','dismissed'));
+ await page.addInitScript(key=>localStorage.setItem(key,'seen'),HOME_WELCOME_SEEN_KEY);
  await page.route(/https:\/\/(?:api|checkout)\.chapa\.(?:co|global)\//,route=>{unexpected.push(route.request().url());return route.abort()});
  await page.route('https://inline.chapaservices.net/**',route=>{unexpected.push(route.request().url());return route.abort()});
  await page.route('**/vendor/chapa-inline-v1*.js',route=>{sdkLoads.push(route.request().url());return route.abort()});

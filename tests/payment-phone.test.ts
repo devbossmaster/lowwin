@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {normalizePaymentPhone,paymentPhoneProblem,paymentPhoneProblemMessage} from '../src/lib/payment-phone';
+import {suggestedPaymentPhone} from '../src/lib/registered-payment-phone';
 describe('payment method phone validation',()=>{
  it.each(['0713339196','713339196','251713339196','+251713339196','+251 713 339 196'])('accepts M-Pesa format %s',phone=>{
   expect(normalizePaymentPhone(phone)).toBe('251713339196');expect(paymentPhoneProblem(phone,'mpesa')).toBeNull();
@@ -10,6 +11,14 @@ describe('payment method phone validation',()=>{
  it('rechecks the same number when switching wallet providers',()=>{
   expect(paymentPhoneProblem('0713339196','telebirr')).toBe('telebirr_prefix');
   for(const method of ['cbebirr','ebirr'])for(const phone of ['0713339196','0911652904'])expect(paymentPhoneProblem(phone,method)).toBeNull();
+ });
+ it('only prefills a verified number for the current account and chosen provider',()=>{
+  const registration={userId:'owner',phone:'+251911652904'};
+  expect(suggestedPaymentPhone(registration,'owner','telebirr')).toBe('0911652904');
+  expect(suggestedPaymentPhone(registration,'owner','cbebirr')).toBe('0911652904');
+  expect(suggestedPaymentPhone(registration,'owner','mpesa')).toBe('');
+  expect(suggestedPaymentPhone(registration,'owner','')).toBe('');
+  expect(suggestedPaymentPhone(registration,'other','telebirr')).toBe('');
  });
  it.each(['','+2510911652904','+2519713','+251foo','07133391960','0811652904'])('rejects malformed or incomplete input %s',phone=>{
   for(const method of ['telebirr','mpesa','cbebirr'])expect(paymentPhoneProblem(phone,method)).toBe('invalid');

@@ -4,7 +4,7 @@ import {inlineFixture,selectBids,wakePayment} from './fixtures';
 async function authorizationView(dialog:Locator,panel:Locator,am=false,otp=false){
  await expect(panel).toHaveAttribute('data-payment-view','authorization');
  const phase=await panel.getAttribute('data-payment-progress');
- const label=otp?['Enter your verification code','የማረጋገጫ ኮዱን ያስገቡ']:phase==='authorization'||phase==='confirming'?['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…']:['Sending payment request…','የክፍያ ጥያቄን በመላክ ላይ…'];
+ const label=otp?['Enter your verification code','የማረጋገጫ ኮዱን ያስገቡ']:phase==='authorization'?['Waiting for authorization…','የክፍያ ፈቃድን በመጠባበቅ ላይ…']:phase==='confirming'?['Confirming your payment','ክፍያዎን በማረጋገጥ ላይ']:['Sending payment request…','የክፍያ ጥያቄን በመላክ ላይ…'];
  await expect(panel.getByRole('heading',{name:label[am?1:0],exact:true})).toBeVisible();
  const activity=panel.locator('[data-payment-activity]');await expect(activity).toBeVisible();
  const line=await activity.evaluate(node=>{const segment=node.firstElementChild!,track=getComputedStyle(node),color=getComputedStyle(segment).backgroundColor.match(/\d+/g)!.map(Number);return {height:node.getBoundingClientRect().height,ratio:segment.getBoundingClientRect().width/node.getBoundingClientRect().width,track:track.backgroundColor,color,loop:segment.getAnimations().some(animation=>animation.playState==='running'&&animation.effect?.getTiming().iterations===Infinity)}});
@@ -72,7 +72,7 @@ test('embedded top-up keeps its credited result until Close restores the origina
  }finally{await f.cleanup()}
 });
 
-for(const scenario of [{purpose:'BID',am:false},{purpose:'TOP_UP',am:true}] as const)test(`only a verified failed ${scenario.purpose} changes authorization into Try again and Close`,async({page},info)=>{
+for(const scenario of [{purpose:'BID',am:false},{purpose:'TOP_UP',am:true}] as const)test(`only a verified failed ${scenario.purpose} offers Try again`,async({page},info)=>{
  const {purpose,am}=scenario,f=await inlineFixture(page,am),text=(en:string,translated:string)=>am?translated:en;
  try{
   let dialog:Locator;
@@ -84,7 +84,7 @@ for(const scenario of [{purpose:'BID',am:false},{purpose:'TOP_UP',am:true}] as c
   f.setOrder({status:'PENDING',providerStatus:'FAILED',verificationState:'UNVERIFIED'});const hintRead=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/payments/chapa/checkouts/${original}`&&response.request().method()==='POST'&&response.status()===200);await wakePayment(page);await hintRead;await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await authorizationView(dialog,panel,am);
   f.setOrder({status:'FAILED',providerStatus:'FAILED',verificationState:'VERIFIED',providerReasonCode:'PAYMENT_FAILED'});await wakePayment(page);
   await expect(panel).toHaveAttribute('data-payment-view','result');await expect(panel).toHaveAttribute('data-payment-state','failed');await expect(panel.getByRole('heading',{name:text('Payment not completed','ክፍያው አልተጠናቀቀም'),exact:true})).toBeVisible();
-  const actions=dialog.locator('[data-payment-result-actions]');await expect(actions.locator('button,a')).toHaveText([text('Try again','እንደገና ይሞክሩ'),text('Close','ዝጋ')]);await expect(panel.locator('[data-payment-activity],[data-payment-inline-error]')).toHaveCount(0);expect(await originalPanel!.evaluate(node=>node.isConnected)).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(1);
+  const actions=dialog.locator('[data-payment-result-actions]');await expect(actions.locator('button,a')).toHaveText([text('Try again','እንደገና ይሞክሩ')]);await expect(dialog.locator('[data-sheet-close]')).toBeVisible();await expect(panel.locator('[data-payment-activity],[data-payment-inline-error]')).toHaveCount(0);expect(await originalPanel!.evaluate(node=>node.isConnected)).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(1);
   // The provider reason appears once, rather than as both body text and alert.
   await expect(panel.getByText(text('Your provider could not complete this payment.','የክፍያ አቅራቢዎ ይህን ክፍያ ማጠናቀቅ አልቻለም።'),{exact:true})).toHaveCount(1);
   await dialog.screenshot({path:info.outputPath(`persistent-${purpose}-${am?'am':'en'}-failed.png`)});
@@ -102,12 +102,12 @@ test('offline and review keep the same payment panel active until verification c
   const firstCheck=page.waitForResponse(response=>response.request().method()==='POST'&&/\/api\/payments\/chapa\/checkouts\/[0-9a-f-]+$/.test(new URL(response.url()).pathname)&&response.status()===200);
   await dialog.locator('[data-payment-action]').click();const panel=dialog.locator('[data-payment-panel=persistent]');await expect(panel).toHaveAttribute('data-payment-progress','authorization');await firstCheck;await authorizationView(dialog,panel);
   const originalPanel=await panel.elementHandle(),originalDialog=await dialog.elementHandle(),original=f.order().id,path=`/api/payments/chapa/checkouts/${original}`;
-  const samePanel=async()=>{await expect(panel.locator('[data-payment-activity]')).toBeVisible();await expect(panel.getByRole('heading',{name:'Waiting for authorization…',exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:/^(Check payment status|Try again)$/})).toHaveCount(0);expect(await originalPanel!.evaluate(node=>node.isConnected)).toBe(true);expect(await dialog.evaluate((node,original)=>node===original,originalDialog)).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(1)};
+  const samePanel=async(heading:string)=>{await expect(panel.locator('[data-payment-activity]')).toHaveCount(0);await expect(panel.getByRole('heading',{name:heading,exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:'Try again',exact:true})).toHaveCount(0);expect(await originalPanel!.evaluate(node=>node.isConnected)).toBe(true);expect(await dialog.evaluate((node,original)=>node===original,originalDialog)).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(1)};
 
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'))});const count=f.checks.length;
   f.setUnavailable(true);await page.clock.fastForward(360000);expect(f.checks).toHaveLength(count);
-  const failedRead=page.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'&&response.status()===503);await wakePayment(page);await failedRead;await samePanel();expect(f.commands).toHaveLength(1);
-  f.setUnavailable(false);f.setOrder({status:'NEEDS_REVIEW',providerStatus:'FAILED',verificationState:'MISMATCH'});await page.clock.fastForward(1000);const review=page.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'&&response.status()===200);await wakePayment(page);await review;await expect(panel).toHaveAttribute('data-payment-progress','uncertain');await samePanel();
+  const failedRead=page.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'&&response.status()===503);await wakePayment(page);await failedRead;await samePanel('Confirmation pending');expect(f.commands).toHaveLength(1);
+  f.setUnavailable(false);f.setOrder({status:'NEEDS_REVIEW',providerStatus:'FAILED',verificationState:'MISMATCH'});await page.clock.fastForward(1000);const review=page.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'&&response.status()===200);await wakePayment(page);await review;await expect(panel).toHaveAttribute('data-payment-progress','uncertain');await samePanel('Payment needs review');
   f.acceptBids();await page.clock.fastForward(1000);await wakePayment(page);await expect(panel).toHaveAttribute('data-payment-state','confirmed');await expect(dialog.locator('[data-payment-result-actions] button')).toHaveText(['Close']);expect(f.commands).toHaveLength(1);expect(new Set(f.checks)).toEqual(new Set([original]));expect(f.maxActiveChecks()).toBeLessThanOrEqual(1);expect(f.unexpected).toHaveLength(0);
  }finally{await f.cleanup()}
 });

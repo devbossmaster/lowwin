@@ -471,6 +471,7 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
  let recoveredByFinalLookup=false;
  let recoveryPhoneMatch:boolean|null=null;
  let privateProof:Awaited<ReturnType<typeof readPrivateProof>>|undefined,authorizationFeedback=providedAuthorizationFeedback;
+ let verificationDuringSignalWrite:PromiseSettledResult<Awaited<ReturnType<typeof readPrivateProof>>>|undefined;
  try{
   // USSD polling refreshes the provider's charge state. An authenticated event
   // or its retained, unhandled Direct5 terminal signal already requests private
@@ -500,7 +501,16 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
     }
     // Only a new private lookup can confirm a terminal wallet refresh.
     privateProof=undefined;
-    if(snapshot.verificationCompletionStatus!==completion||snapshot.verificationSignalVersion<=snapshot.verificationHandledSignalVersion)await recordChapaVerificationSignal(client,snapshot,authorizationFeedback,completion);
+    if(snapshot.verificationCompletionStatus!==completion||snapshot.verificationSignalVersion<=snapshot.verificationHandledSignalVersion){
+     const saveSignal=recordChapaVerificationSignal(client,snapshot,authorizationFeedback,completion);
+     if(completion==='SUCCESS'&&currentDirect&&!recoveryBinding){
+      // The private read can run while the completion hint is saved. Both
+      // finish before the checkout is evaluated under the existing lease.
+      const [verification,signal]=await Promise.allSettled([readPrivateProof(),saveSignal]);
+      verificationDuringSignalWrite=verification;
+      if(signal.status==='rejected')throw signal.reason;
+     }else await saveSignal;
+    }
    }
    const matchingPending=currentV2&&authorizationFeedback?.kind==='waiting'&&validationProof?.status==='PENDING';
    if(!currentDirect&&!privateFirst&&canSkipChapaPrivateVerification(snapshot,matchingPending,!!eventCheck||handledSignal>(snapshot.verificationHandledSignalVersion??0))){
@@ -510,7 +520,8 @@ async function verifyChapaCheckoutOnce(client:PrismaClient,id:string,userId:stri
    }
   }catch(error){if(error instanceof ChapaProviderError&&error.httpStatus===429)throw error;authorizationFeedback=chapaAuthorizationErrorFeedback(error)}
   if(!privateProof)try{
-   privateProof=await readPrivateProof();
+   if(verificationDuringSignalWrite?.status==='rejected')throw verificationDuringSignalWrite.reason;
+   privateProof=verificationDuringSignalWrite?.value??await readPrivateProof();
   }catch(error){
    // The verify endpoint accepts either reference. When the reference we
    // tried is not found, the saved authorization reference is one bounded
