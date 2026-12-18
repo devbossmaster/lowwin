@@ -4,6 +4,7 @@ import {miniNavigationState} from './mini-navigation-state';
 import {matchesPrivateResource,miniQueryPolicy} from './mini-query-policy';
 import {chapaConfirmed,type ChapaCheckoutView} from '@/lib/chapa-client';
 import {REGISTERED_PAYMENT_PHONE_URL} from '@/lib/registered-payment-phone';
+import {loadCurrentAccount} from './current-account-query';
 
 export type CacheEvent={identity:string|null;kind:'session'|'stored'|'mutation'|'authorization';keys?:readonly string[]};
 type ReadValue<T>={value:T;fresh:boolean;updatedAt:number};
@@ -173,9 +174,15 @@ export async function loadPrivateJson<T>(identity:string,url:string,{force=false
     const body=await response.json().catch(()=>({}));
     if(!response.ok){
       const message=body&&typeof body.error==='string'?body.error:'Could not load this page.';
-      // Failure to preload an optional checkout field should not sign out
-      // the whole app. The endpoint still verifies ownership on every read.
-      if(!registeredPhone&&(response.status===401||response.status===403))throw new PrivateAuthorizationError(message,response.status);
+      // Resource errors can come from a restricted feature or a stale edge
+      // response. Confirm the signed session before clearing the account.
+      if(!registeredPhone&&response.status===401){
+        const account=await loadCurrentAccount(cache.queryClient,true).catch(()=>undefined);
+        const owner=identity.slice(0,identity.lastIndexOf(':'));
+        if(account===null||account&&(account.user.id!==owner||account.sessionKey&&`${account.user.id}:${account.sessionKey}`!==identity)){
+          throw new PrivateAuthorizationError(message,401);
+        }
+      }
       throw new PrivateQueryError(message,response.status);
     }
     // A different tab may have replaced the cookie while this tab still

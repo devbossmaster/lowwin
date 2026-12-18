@@ -7,7 +7,7 @@ export async function fetchCurrentAccount({signal}:{signal:AbortSignal}):Promise
  const response=await fetch(CURRENT_ACCOUNT_PATH,{
   cache:'no-store',credentials:'same-origin',signal:AbortSignal.any([signal,AbortSignal.timeout(MINI_AUTH_TIMEOUT_MS)]),
  });
- if(response.status===401||response.status===403)return null;
+ if(response.status===401)return null;
  if(!response.ok)throw Error('Your account could not be loaded. Please retry.');
  const account=await response.json() as MiniAccount;
  if(typeof account?.user?.id!=='string'||!account.user.id||typeof account.user.name!=='string')throw Error('Your account could not be loaded. Please retry.');

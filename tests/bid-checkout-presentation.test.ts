@@ -36,8 +36,27 @@ describe('compact bid payment presentation',()=>{
   expect(confirming).not.toContain('Confirmation pending');
 
   const elapsed=renderProgress(directOrder,Date.parse(order.expiresAt)+1000);
-  expect(elapsed).toContain('Confirmation pending');
+  expect(elapsed).toContain('Processing payment…');
+  expect(elapsed).not.toContain('data-payment-activity');
+  expect(elapsed).not.toContain('Check payment status');
   expect(elapsed).not.toContain('Try again');
+ });
+ it('keeps an ambiguous Direct request on the processing screen',()=>{
+  const html=render({...base,order:{...order,apiVersion:'v2',status:'PENDING',authType:null,authorizationReference:null,providerStatus:null,verificationState:'UNAVAILABLE'},error:'Provider request timed out'});
+  expect(html).toContain('Processing payment…');
+  expect(html).toContain('follow the payment in Transactions');
+  expect(html).not.toContain('not yet confirmed');
+  expect(html).not.toContain('<button');
+ });
+ it('shows the provider reason for a rejected request and explains when it is unavailable',()=>{
+  const rejected:ChapaCheckoutView={...order,apiVersion:'v2',status:'NEEDS_REVIEW',reason:'INITIALIZATION_REJECTED',providerStatus:null,authorizationReference:null,verificationState:'UNAVAILABLE',initializationIssue:'request'};
+  const known=render({...base,order:{...rejected,initializationReasonCode:'INSUFFICIENT_FUNDS'}});
+  expect(known).toContain('Payment could not start');
+  expect(known).toContain('Chapa reports insufficient funds');
+  const unknown=render({...base,order:rejected});
+  expect(unknown).toContain('Payment could not start');
+  expect(unknown).toContain('The reason is unavailable.');
+  expect(unknown).not.toContain('insufficient funds');
  });
  it('keeps received money pending until accepted-bid receipt evidence arrives',()=>{const pending=render({...base,order:{...order,status:'PENDING',providerStatus:'SUCCESS'}});expect(pending).toContain('Confirming your payment');expect(pending).not.toContain('bids accepted');const accepted=render({...base,order:{...order,status:'BID_ACCEPTED',providerStatus:'SUCCESS',receipt:{bid:{id:'accepted'}} as ChapaCheckoutView['receipt']}});expect(accepted).toContain('2 bids accepted');expect(accepted).toContain('>Close</button>')});
  it('only requests an OTP after the provider explicitly requires it and localizes the result',()=>{const html=render({...base,order:{...order,authType:'OTP'}});expect(html).toContain('One-time code');expect(html).toContain('autoComplete="one-time-code"');expect(html).toContain('Confirm code');expect(render(base,true)).toContain('የክፍያ ፈቃድን በመጠባበቅ ላይ…')});

@@ -1,6 +1,7 @@
 import {generateKeyPairSync,randomInt,randomUUID,sign} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {PrismaClient} from '@prisma/client';
+import {makeSignature} from 'better-auth/crypto';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {TEST_TOKEN,signedLaunch} from './helpers';
 import {verifyFixtureContact} from './contact-fixtures';
@@ -74,6 +75,15 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
   expect(current!.session.expiresAt.getTime()-current!.session.createdAt.getTime()).toBe(3_600_000);
   const contact=await db.telegramOwnContact.findUniqueOrThrow({where:{userId:current!.user.id}});expect(contact.verificationSource).toBe('TELEGRAM_OIDC');expect(contact.oidcSubject).toBe(f.claims.sub);expect(contact.phoneCipher).not.toContain(f.claims.phone_number);
   const account=await db.account.findUniqueOrThrow({where:{providerId_accountId:{providerId:'telegram-oidc',accountId:f.claims.sub}}});expect(account.userId).toBe(current!.user.id);expect(account.accessToken).toBeNull();expect(account.idToken).toBeNull();expect((await db.user.findUniqueOrThrow({where:{id:current!.user.id}})).telegramPhoneNumber).toBeNull();
+ });
+ it('issues a persistent one-hour browser cookie even after a session-only staff login',async()=>{
+  const signedPreference=encodeURIComponent(`true.${await makeSignature('true',process.env.BETTER_AUTH_SECRET!)}`);
+  const f=await flow({},'/profile',`better-auth.dont_remember=${signedPreference}`);
+  const response=await f.finish(),session=await getMiniSession(cookie(response),db);
+  const cookies=response.headers.getSetCookie();
+  expect(cookies.find(value=>value.startsWith('better-auth.session_token='))).toMatch(/; Max-Age=3600(?:;|$)/);
+  expect(cookies.find(value=>value.startsWith('better-auth.dont_remember='))).toMatch(/; Max-Age=0(?:;|$)/);
+  expect(session!.session.expiresAt.getTime()-session!.session.createdAt.getTime()).toBe(3_600_000);
  });
  it('reuses a fully bound account with one identity lookup on a returning callback',async()=>{
   const first=await flow(),initialResponse=await first.finish();
@@ -187,6 +197,10 @@ describe.skipIf(!database)('shared Better Auth Telegram browser and Mini App int
   const f=await flow(),headers=cookie(await f.finish()),current=await getMiniSession(headers,db);
   const sessionRequest=()=>handleAuth(new Request(origin+'/api/auth/get-session',{headers}));
   expect((await (await sessionRequest()).json()).session.expiresAt).toBe(current!.session.expiresAt.toISOString());
+  const almostAnHourAgo=new Date(Date.now()-59*60_000);
+  await db.session.update({where:{id:current!.session.id},data:{createdAt:almostAnHourAgo,expiresAt:new Date(Date.now()+7*86_400_000)}});
+  expect((await getMiniSession(headers,db))?.session.id).toBe(current!.session.id);
+  expect((await (await sessionRequest()).json()).session.expiresAt).toBe(new Date(almostAnHourAgo.getTime()+3_600_000).toISOString());
   const past=new Date(Date.now()-3_600_000-1000);
   await db.session.update({where:{id:current!.session.id},data:{createdAt:past,expiresAt:new Date(Date.now()+7*86_400_000)}});
   expect(await getMiniSession(headers,db)).toBeNull();

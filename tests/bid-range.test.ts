@@ -3,8 +3,8 @@ import {defaultBidRangeStep,previewBidRange} from '../src/lib/bid-range';
 const rules={minPoints:'1',maxPoints:'1000',stepPoints:'0.01',remainingSubmissions:100,ownBids:[]};
 
 describe('explicit bid ranges',()=>{
- it('defaults to whole-number ranges and never invents an invalid auction increment',()=>{
-  expect(defaultBidRangeStep('0.01')).toBe('1.00');expect(defaultBidRangeStep('0.03')).toBe('1.02');expect(defaultBidRangeStep('2.00')).toBe('2.00');
+ it('defaults to one cent or the minimum increment allowed by the auction',()=>{
+  expect(defaultBidRangeStep('0.01')).toBe('0.01');expect(defaultBidRangeStep('0.03')).toBe('0.03');expect(defaultBidRangeStep('2.00')).toBe('2.00');
  });
  it('adds 1 through 4 as four numbers at step1 rather than301 amounts',()=>{
   expect(previewBidRange('1','4','1',[],rules)).toEqual({complete:true,count:4,step:'1.00',additions:['1.00','2.00','3.00','4.00'],numbers:['1.00','2.00','3.00','4.00'],error:null});
@@ -25,7 +25,8 @@ describe('explicit bid ranges',()=>{
  });
  it('applies actual remaining capacity before allocating arrays, including huge input',()=>{
   expect(previewBidRange('1','4','1',['10'],{...rules,remainingSubmissions:4})).toMatchObject({count:0,additions:[],error:'limit'});
-  expect(previewBidRange('1','9999999999999999.99','0.01',[],rules)).toMatchObject({count:0,additions:[],error:'limit'});
+  const largeMaximum='9999999999999999.99';
+  expect(previewBidRange('1',largeMaximum,'0.01',[],{...rules,maxPoints:largeMaximum})).toMatchObject({count:0,additions:[],error:'limit'});
  });
  it('allows 100 adjacent cents and distinguishes the inclusive 101-entry range',()=>{
   const contiguous=previewBidRange('45','45.99','0.01',[],rules);

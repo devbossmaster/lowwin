@@ -114,6 +114,20 @@ describe('session private query cache',()=>{
    expect(readPrivateQuery('http-account','/api/private/late')).toBeNull();
   }finally{vi.unstubAllGlobals();invalidatePrivateQueries('http-account');setPrivateQueryIdentity(null)}
  });
+ it.each([401,403])('keeps a valid account signed in after a private resource returns %s',async status=>{
+  const identity='player:browser-session';
+  setPrivateQueryIdentity(identity);
+  seedPrivateQuery(identity,'/api/profile',{displayName:'Player'});
+  const request=vi.fn(async(url:string)=>url==='/api/me'
+   ?Response.json({user:{id:'player',name:'Player'},sessionKey:'browser-session'})
+   :Response.json({error:'This resource is unavailable.'},{status}));
+  vi.stubGlobal('fetch',request);
+  try{
+   await expect(loadPrivateJson(identity,'/api/private/denied')).rejects.toMatchObject({status});
+   expect(readPrivateQuery(identity,'/api/profile')?.value).toEqual({displayName:'Player'});
+   expect(request.mock.calls.map(([url])=>url)).toEqual(status===401?['/api/private/denied','/api/me']:['/api/private/denied']);
+  }finally{vi.unstubAllGlobals();setPrivateQueryIdentity(null)}
+ });
 });
 
 describe('private cache navigation regressions',()=>{

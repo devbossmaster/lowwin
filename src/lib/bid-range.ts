@@ -5,10 +5,10 @@ import {V5_MAX_DISTINCT_BIDS} from '@/modules/auctions/rules';
 export type BidRangeError=BidDraftError|'step'|'alignment';
 export type BidRangePreview={complete:boolean;count:number;step:string|null;additions:string[];numbers:string[];error:BidRangeError|null};
 
-/** Prefer whole-number ranges; respect an auction's exact increment grid. */
+/** Start at the smallest step allowed by the auction. */
 export function defaultBidRangeStep(auctionStep:string):string{
- try{const step=etbToCents(auctionStep);if(step>0n)return centsToEtb(step>=100n?step:((100n+step-1n)/step)*step)}catch{}
- return '1.00';
+ try{const step=etbToCents(auctionStep);if(step>0n)return centsToEtb(step)}catch{}
+ return '0.01';
 }
 
 /** Bounded display-only generation. The normal full-draft validator remains

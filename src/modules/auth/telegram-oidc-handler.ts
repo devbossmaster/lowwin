@@ -15,6 +15,10 @@ async function handleTelegramOIDCRequest(request:Request,path:string){
  if(!settings)return Response.json({error:'Telegram sign-in is not configured.'},{status:503,headers});
  if(!telegramLoginRequestOrigin(request,settings.origin))return Response.json({error:'Invalid login request.'},{status:400,headers});
  const callback=path==='/callback/'+TELEGRAM_LOGIN_PROVIDER;
+ const secure=settings.origin.startsWith('https:');
+ const cookiePrefix=`${secure?'__Secure-':''}better-auth.`;
+ const dontRememberCookie=`${cookiePrefix}dont_remember`;
+ let clearDontRemember=false;
  if(!callback){
   if(request.method!=='POST'||request.headers.get('origin')!==settings.origin)return Response.json({error:'Invalid origin.'},{status:403,headers});
   let body:Record<string,unknown>;
@@ -33,6 +37,15 @@ async function handleTelegramOIDCRequest(request:Request,path:string){
  }else{
   const query=new URL(request.url).searchParams;
   if(request.method!=='GET'||query.getAll('state').length!==1||query.getAll('code').length>1||query.getAll('error').length>1)return loginError(settings.origin,'invalid');
+  // Staff password login uses a session-only preference. A new Telegram web
+  // login must get its own one-hour cookie even in the same browser.
+  const cookies=request.headers.get('cookie')?.split(';')??[];
+  const loginCookies=cookies.filter(value=>!value.trimStart().startsWith(`${dontRememberCookie}=`));
+  clearDontRemember=loginCookies.length!==cookies.length;
+  if(clearDontRemember){
+   const requestHeaders=new Headers(request.headers);requestHeaders.set('cookie',loginCookies.join(';'));
+   request=new Request(request,{headers:requestHeaders});
+  }
  }
  try{
   const authenticate=()=>measureTelegramAuth(callback?'oidc_callback':'oidc_start',()=>createAuth().handler(request));
@@ -56,12 +69,12 @@ async function handleTelegramOIDCRequest(request:Request,path:string){
     return loginError(settings.origin,code,output,next,target.searchParams.get('lang'),code==='contact_required'?referral:null);
    }
    if(!telegramLoginDestination(target.href,settings.origin))return loginError(settings.origin,'invalid',output);
-   const secure=settings.origin.startsWith('https:');
-   const cookiePrefix=`${secure?'__Secure-':''}better-auth.session_token=`;
-   const sessionCookie=output.getSetCookie().filter(value=>value.startsWith(cookiePrefix)).at(-1);
+   const sessionCookiePrefix=`${cookiePrefix}session_token=`;
+   const sessionCookie=output.getSetCookie().filter(value=>value.startsWith(sessionCookiePrefix)).at(-1);
    // The marker chooses the initial rendering path. It carries no account data
    // and the destination still verifies the signed session cookie on the server.
-   if(sessionCookie?.slice(cookiePrefix.length).split(';',1)[0]&&!/;\s*max-age=0(?:;|$)/i.test(sessionCookie)){
+   if(sessionCookie?.slice(sessionCookiePrefix.length).split(';',1)[0]&&!/;\s*max-age=0(?:;|$)/i.test(sessionCookie)){
+    if(clearDontRemember)output.append('Set-Cookie',`${dontRememberCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure?'; Secure':''}`);
     output.append('Set-Cookie',`${TELEGRAM_BROWSER_RESTORE_COOKIE}=1; Path=/; Max-Age=300; HttpOnly; SameSite=Lax${secure?'; Secure':''}`);
     if(request.headers.get('cookie')?.includes(`${WEBSITE_REFERRAL_COOKIE}=`))output.append('Set-Cookie',`${WEBSITE_REFERRAL_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure?'; Secure':''}`);
    }
