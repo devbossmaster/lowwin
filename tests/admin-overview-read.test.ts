@@ -64,13 +64,13 @@ describe('progressive minimal admin Overview',()=>{
   expect(query.text).toContain('r."creditedAt"<=');
   expect(query.text).toContain('fees.paid-refunds.refunded');
  });
- it.each(['LIVE','UPCOMING'])('filters %s auctions and applies newest-first ordering before paging',async status=>{
+ it.each(['LIVE','UPCOMING'])('filters %s auctions and applies soonest-ending ordering before paging',async status=>{
   const findMany=vi.fn().mockResolvedValue([]),count=vi.fn().mockResolvedValue(28);
   await auctionList({auction:{findMany,count}} as unknown as PrismaClient,now,{page:2,status,includeCategories:false});
   const [selection]=findMany.mock.calls[0];
   expect(selection.where.startsAt).toEqual(status==='LIVE'?{lte:now}:{gt:now});
   expect(selection.where.endsAt).toEqual({gt:now});
-  expect(selection.orderBy).toEqual([{publishedAt:{sort:'desc',nulls:'last'}},{publicCode:'desc'}]);
+  expect(selection.orderBy).toEqual([{endsAt:{sort:'asc',nulls:'last'}},{publicCode:'asc'}]);
   expect(selection.skip).toBe(25);
   expect(count).toHaveBeenCalledWith({where:selection.where});
  });

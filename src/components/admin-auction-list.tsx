@@ -39,7 +39,7 @@ export function AdminAuctionList(){
     <ErrorNotice error={query.error} retry={query.reload}/>
     {query.loading&&!query.data&&<div className="admin-loading"><LoadingSpinner label="Loading auctions…"/></div>}
     {query.data&&<>
-      <p className="admin-snapshot">Newest first · Status checked {eat(query.data.serverNow)} · counts include labelled DEMO inventory</p>
+      <p className="admin-snapshot">Soonest ending first · Status checked {eat(query.data.serverNow)} · counts include labelled DEMO inventory</p>
       <div className="admin-table-wrap admin-auction-table" role="region" aria-label="Auction list" tabIndex={0}><table><thead><tr><th>Item / auction</th><th>Status</th><th>Participants</th><th>Accepted bids</th><th>Schedule</th><th>Action</th></tr></thead><tbody>
         {query.data.items.map(item=><tr key={item.id}>
           <td><div className="admin-item"><AdminPhoto src={item.product?.images[0]?.path}/><div><strong>{item.product?.title??'Untitled draft'}</strong><small>{item.code}{item.isDemo?' · DEMO':''}</small></div></div></td>
