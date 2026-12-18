@@ -111,7 +111,7 @@
  align-items:center;
  gap:8px;
  box-sizing:border-box;
- inline-size:clamp(208px,63vw,244px);
+ inline-size:clamp(184px,58vw,208px);
  max-inline-size:calc(100vw - 28px);
  min-block-size:72px;
  padding:10px 8px 10px 12px;

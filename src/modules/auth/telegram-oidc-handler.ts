@@ -1,6 +1,7 @@
 import {createAuth} from './server';
 import {browserLoginConfig,telegramLoginSettings,telegramLoginRequestOrigin,telegramLoginDestination,telegramLoginFailure,TELEGRAM_LOGIN_PROVIDER,TELEGRAM_BROWSER_RESTORE_COOKIE} from './telegram-login';
-import {measureTelegramAuth,timedTelegramAuthResponse} from './telegram-timing';
+import {failedTelegramAuthPhase,measureTelegramAuth,timedTelegramAuthResponse} from './telegram-timing';
+import {databaseErrorSummary} from '@/lib/database-error';
 import {REFERRAL_BOT_RECOVERY_PARAMETER,WEBSITE_REFERRAL_PARAMETER} from '@/lib/referral-invite';
 import {WEBSITE_REFERRAL_COOKIE} from '../referrals/website-cookie';
 import {withTelegramReferralFallback} from './telegram-oidc-referral';
@@ -8,7 +9,14 @@ import {withTelegramReferralFallback} from './telegram-oidc-referral';
 const headers={'Cache-Control':'private, no-store, max-age=0','Vary':'Cookie','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 /** HTTP boundary only: protocol state, PKCE, JWT validation and cookies belong
  * to the installed Telegram plugin and Better Auth's standard social routes. */
-export function handleTelegramOIDC(request:Request,path:string){return timedTelegramAuthResponse(()=>handleTelegramOIDCRequest(request,path))}
+export function handleTelegramOIDC(request:Request,path:string){
+ const callback=path==='/callback/'+TELEGRAM_LOGIN_PROVIDER;
+ return timedTelegramAuthResponse(()=>handleTelegramOIDCRequest(request,path)).catch(error=>{
+  const summary=databaseErrorSummary(error),settings=telegramLoginSettings();
+  console.warn('telegram_login_unavailable',{stage:failedTelegramAuthPhase()??(callback?'callback_boundary':'start_boundary'),provider:TELEGRAM_LOGIN_PROVIDER,code:summary.code,kind:summary.kind,...(summary.sqlState?{sqlState:summary.sqlState}:{}),...(summary.reason?{reason:summary.reason}:{})});
+  return callback&&settings?loginError(settings.origin,'unavailable'):Response.json({error:'Telegram sign-in is temporarily unavailable.'},{status:503,headers});
+ });
+}
 async function handleTelegramOIDCRequest(request:Request,path:string){
  if(path==='/telegram/config')return Response.json(browserLoginConfig(),{headers});
  const settings=telegramLoginSettings();
@@ -44,7 +52,7 @@ async function handleTelegramOIDCRequest(request:Request,path:string){
   clearDontRemember=loginCookies.length!==cookies.length;
   if(clearDontRemember){
    const requestHeaders=new Headers(request.headers);requestHeaders.set('cookie',loginCookies.join(';'));
-   request=new Request(request,{headers:requestHeaders});
+   request=new Request(request.url,{method:request.method,headers:requestHeaders,signal:request.signal,redirect:request.redirect});
   }
  }
  try{
@@ -84,8 +92,9 @@ async function handleTelegramOIDCRequest(request:Request,path:string){
   const result=await response.json() as {url?:unknown};
   if(typeof result.url!=='string'||new URL(result.url).origin!=='https://oauth.telegram.org'||new URL(result.url).pathname!=='/auth')throw Error('Unexpected authorization destination');
   return Response.json({url:result.url,redirect:true},{headers:output});
- }catch{
-  console.warn('telegram_login_unavailable',{stage:callback?'callback':'start',provider:TELEGRAM_LOGIN_PROVIDER});
+ }catch(error){
+  const summary=databaseErrorSummary(error);
+  console.warn('telegram_login_unavailable',{stage:failedTelegramAuthPhase()??(callback?'callback':'start'),provider:TELEGRAM_LOGIN_PROVIDER,code:summary.code,kind:summary.kind,...(summary.sqlState?{sqlState:summary.sqlState}:{}),...(summary.reason?{reason:summary.reason}:{})});
   return callback?loginError(settings.origin,'unavailable'):Response.json({error:'Telegram sign-in is temporarily unavailable.'},{status:503,headers});
  }
 }
