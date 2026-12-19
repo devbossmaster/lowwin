@@ -5,6 +5,14 @@ vi.mock('../src/modules/auth/mini-access',()=>access);
 import {proxy} from '../src/proxy';
 beforeEach(()=>{vi.clearAllMocks();access.getMiniSession.mockReset()});
 describe('private access during database outages',()=>{
+  it('serves the Telegram bio page without a session check',async()=>{
+    access.getMiniSession.mockRejectedValue(Error('Database unavailable'));
+    for(const method of ['GET','HEAD'])expect((await proxy(new NextRequest('https://localhost/go?manual=1',{method}))).headers.get('x-middleware-next')).toBe('1');
+    expect(access.getMiniSession).not.toHaveBeenCalled();
+    access.getMiniSession.mockResolvedValue(null);
+    expect((await proxy(new NextRequest('https://localhost/go/extra'))).status).toBe(307);
+    expect((await proxy(new NextRequest('https://localhost/go',{method:'POST'}))).status).toBe(303);
+  });
   it('serves only the three public guide illustrations without authentication',async()=>{
     access.getMiniSession.mockRejectedValue(Error('Database unavailable'));
     for(const name of ['choose-number','pay-entry','winning-result'])for(const method of ['GET','HEAD'])expect((await proxy(new NextRequest(`http://localhost/images/how-it-works/${name}.svg`,{method}))).headers.get('x-middleware-next')).toBe('1');

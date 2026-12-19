@@ -64,7 +64,7 @@ export async function proxy(request:NextRequest) {
       return response;
     }
   }
-  if((request.method==='GET'||request.method==='HEAD')&&isPublicMiniPage(path)||isPublicMiniRead(path,request.method))return NextResponse.next();
+  if((request.method==='GET'||request.method==='HEAD')&&(path==='/go'||isPublicMiniPage(path))||isPublicMiniRead(path,request.method))return NextResponse.next();
   if(path==='/api/health/live')return NextResponse.next();
   if((request.method==='GET'||request.method==='HEAD')&&path==='/video/cbe-bank-payment.mp4')return NextResponse.next();
   if(path==='/payments/ebirr.svg'||path==='/payments/cbe-bank.webp')return NextResponse.next();
