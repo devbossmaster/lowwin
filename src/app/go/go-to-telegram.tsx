@@ -3,18 +3,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMiniLocale } from '@/components/mini-locale';
 
-export function GoToTelegram({ bot, autoOpen }: {
-  bot: { username: string; href: string } | null;
+export function GoToTelegram({ username, href, autoOpen }: {
+  username: string;
+  href: string;
   autoOpen: boolean;
 }) {
   const { language } = useMiniLocale();
   const text = (en: string, am: string) => language === 'am' ? am : en;
   const attempted = useRef(false);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const href = bot?.href;
 
   useEffect(() => {
-    if (!autoOpen || !href || attempted.current) return;
+    if (!autoOpen || attempted.current) return;
     attempted.current = true;
     try {
       window.location.assign(href);
@@ -23,9 +23,7 @@ export function GoToTelegram({ bot, autoOpen }: {
     }
   }, [autoOpen, href]);
 
-  if (!bot) return <p>{text('The Telegram bot link is unavailable right now.', 'የቴሌግራም ቦት ማስፈንጠሪያው ለጊዜው አይገኝም።')}</p>;
-
-  const handle = `@${bot.username}`;
+  const handle = `@${username}`;
   async function copyUsername() {
     try {
       await navigator.clipboard.writeText(handle);
@@ -37,7 +35,7 @@ export function GoToTelegram({ bot, autoOpen }: {
 
   return (
     <>
-      <a href={bot.href} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-blue-700 px-4 py-3 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+      <a href={href} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-blue-700 px-4 py-3 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
         {text('Open in Telegram', 'በቴሌግራም ይክፈቱ')}
       </a>
       <p className="text-sm leading-relaxed text-slate-600">
