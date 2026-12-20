@@ -300,7 +300,7 @@ async function dispatchInlineCheckout(client:PrismaClient,order:ChapaCheckout,us
  }
  const logInitialization=(outcome:'authorization_saved'|'provider_error'|'unrecognized_response'|'interrupted',details:Record<string,unknown>={})=>{
   if(currentDirect&&process.env.APP_ENV==='production')console.info('chapa_direct_initialize',{
-   attempt:chapaHash(order.id).slice(0,12),purpose:order.purpose,outcome,...details,
+   attempt:chapaHash(order.id).slice(0,12),purpose:order.purpose,paymentMethod:order.paymentMethod,outcome,...details,
   });
  };
  const writable={id:order.id,userId,leaseUntil:order.leaseUntil,creditJournalId:null,authorizationReference:null,checkoutUrl:null,status:{in:['SUBMITTING','PENDING']},providerStatus:null,verificationState:{in:['UNVERIFIED','UNAVAILABLE']}} satisfies Prisma.ChapaCheckoutWhereInput;
@@ -328,10 +328,18 @@ async function dispatchInlineCheckout(client:PrismaClient,order:ChapaCheckout,us
    if(pending[0]){logInitialization('authorization_saved',{authType:created.authType});void publishChapaCommitted(order.id);return ownChapaCheckout(pending[0])}
   }
  }catch(error){
-  if(error instanceof ChapaProviderError)logInitialization('provider_error',{providerHttpStatus:error.httpStatus,category:error.category});
+  if(error instanceof ChapaProviderError)logInitialization('provider_error',{
+   providerHttpStatus:error.httpStatus,providerCode:error.providerCode,category:error.category,
+   ...(error.paymentReason?{paymentReason:error.paymentReason}:{}),
+  });
   else logInitialization(unrecognizedResponse?'unrecognized_response':'interrupted');
   const rejected=error instanceof ChapaProviderError&&error.category==='request';
-  const rows=await measureChapa('persist',()=>client.chapaCheckout.updateManyAndReturn({where:writable,data:{leaseUntil:null,status:rejected?'NEEDS_REVIEW':'PENDING',reason:rejected?'INITIALIZATION_REJECTED':'PROVIDER_CONFIRMATION_REQUIRED',verificationState:'UNAVAILABLE',nextCheckAt:after(rejected?300000:15000),initializationErrorCode:error instanceof ChapaProviderError?error.paymentReason??error.providerCode:null,initializationHttpStatus:error instanceof ChapaProviderError?error.httpStatus:null}}));
+  // Check the original merchant reference promptly after an uncertain first
+  // Direct response. A rate limit or subsequent dispatch keeps its usual delay.
+  const uncertainProviderReply=error instanceof ChapaProviderError?error.httpStatus>=500:error instanceof ChapaError&&error.code==='PROVIDER_UNAVAILABLE';
+  const earlyVerification=currentDirect&&order.attempts===1&&uncertainProviderReply;
+  const checkDelay=rejected?300000:earlyVerification?5000:15000;
+  const rows=await measureChapa('persist',()=>client.chapaCheckout.updateManyAndReturn({where:writable,data:{leaseUntil:null,status:rejected?'NEEDS_REVIEW':'PENDING',reason:rejected?'INITIALIZATION_REJECTED':'PROVIDER_CONFIRMATION_REQUIRED',verificationState:'UNAVAILABLE',nextCheckAt:after(checkDelay),initializationErrorCode:error instanceof ChapaProviderError?error.paymentReason??error.providerCode:null,initializationHttpStatus:error instanceof ChapaProviderError?error.httpStatus:null}}));
   if(rows[0]){void publishChapaCommitted(order.id);return ownChapaCheckout(rows[0])}
  }
  return getChapaCheckout(client,userId,order.id);

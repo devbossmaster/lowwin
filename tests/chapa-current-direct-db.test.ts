@@ -707,8 +707,13 @@ describe.skipIf(!database)('current Direct5 owned creation and private committed
  it.each(['TOP_UP','BID'] as const)('recovers a paid %s after the initialization reply is lost using the private checkout ID echo',async purpose=>{
   const f=await fixture(purpose),initialize=f.direct.getMockImplementation()!;
   f.direct.mockImplementationOnce(async request=>{await initialize(request);throw new ChapaProviderError(503,'UNAVAILABLE')});
+  const startedAt=Date.now();
   const {order}=await f.start();
   expect(order).toMatchObject({status:'PENDING',authorizationReference:null});
+  const returnedAt=Date.now();
+  const pending=await db.chapaCheckout.findUniqueOrThrow({where:{id:order.id},select:{nextCheckAt:true}});
+  expect(pending.nextCheckAt.getTime()).toBeGreaterThanOrEqual(startedAt+5000);
+  expect(pending.nextCheckAt.getTime()).toBeLessThanOrEqual(returnedAt+5000);
   f.setStatus('SUCCESS');f.alter({amount:4100,service_fee:100,meta:undefined});
   await expect(f.verify()).resolves.toMatchObject({status:'NEEDS_REVIEW',reason:'EVIDENCE_MISMATCH'});
   expect(await balance(f.user)).toBe('0');
