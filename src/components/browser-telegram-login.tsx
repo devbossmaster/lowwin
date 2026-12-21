@@ -9,6 +9,7 @@ import {AccountSheet} from './account-sheet';
 import {MiniPhrase,useMiniLocale} from './mini-locale';
 import {useTelegram} from './telegram-provider';
 import {TelegramBotLink} from './telegram-bot-link';
+import {WebsiteBotLoginLink} from './website-login-action';
 import styles from './browser-telegram-login.module.css';
 
 const feedback:Record<TelegramBrowserLoginError,{en:string;am:string}>={
@@ -67,13 +68,13 @@ export default function BrowserTelegramLogin({configuration}:{configuration:Tele
    {restoring&&<p className={styles.loading} role="status"><LoaderCircle size={17} className={styles.spin} aria-hidden="true"/><MiniPhrase en="Restoring your account…" am="መለያዎን በመመለስ ላይ…"/></p>}
    {sessionUnavailable&&<div className={styles.unavailable}><p role="status"><MiniPhrase en="We couldn’t check your session. Check your connection and try again." am="መግቢያዎን ማረጋገጥ አልቻልንም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።"/></p><button type="button" className={styles.primary} onClick={retry}><MiniPhrase en="Retry connection" am="ግንኙነቱን እንደገና ይሞክሩ"/></button></div>}
    {canChooseSignIn&&<>
-    {ready?<button className={styles.primary} type="button" disabled={pending} onClick={start} aria-busy={pending}>{pending?<LoaderCircle size={20} className={styles.spin} aria-hidden="true"/>:<TelegramMark/>}<MiniPhrase en={pending?'Opening Telegram…':'Continue with Telegram'} am={pending?'Telegram በመክፈት ላይ…':'በTelegram ይቀጥሉ'}/></button>:<div className={styles.unavailable}><p role="status"><MiniPhrase en="Website sign-in is currently unavailable. You can use LowWin in Telegram or keep browsing." am="የድረ ገጽ መግቢያ ለጊዜው አይገኝም። LowWinን በTelegram ይክፈቱ ወይም መመልከት ይቀጥሉ።"/></p>{registrationBotUrl&&<TelegramBotLink className={styles.primary} href={registrationBotUrl}><TelegramMark/><MiniPhrase en="Open LowWin in Telegram" am="LowWinን በTelegram ይክፈቱ"/></TelegramBotLink>}</div>}
+    {ready?<button className={styles.primary} type="button" disabled={pending} onClick={start} aria-busy={pending}>{pending?<LoaderCircle size={20} className={styles.spin} aria-hidden="true"/>:<TelegramMark/>}<MiniPhrase en={pending?'Opening Telegram…':'Continue with Telegram'} am={pending?'Telegram በመክፈት ላይ…':'በTelegram ይቀጥሉ'}/></button>:configuration.botOnly&&botUrl?<WebsiteBotLoginLink className={styles.primary}><TelegramMark/><MiniPhrase en="Open LowWin in Telegram" am="LowWinን በTelegram ይክፈቱ"/></WebsiteBotLoginLink>:<div className={styles.unavailable}><p role="status"><MiniPhrase en="Website sign-in is currently unavailable. You can use LowWin in Telegram or keep browsing." am="የድረ ገጽ መግቢያ ለጊዜው አይገኝም። LowWinን በTelegram ይክፈቱ ወይም መመልከት ይቀጥሉ።"/></p>{registrationBotUrl&&<TelegramBotLink className={styles.primary} href={registrationBotUrl}><TelegramMark/><MiniPhrase en="Open LowWin in Telegram" am="LowWinን በTelegram ይክፈቱ"/></TelegramBotLink>}</div>}
    </>}
    {ready&&canChooseSignIn&&<div className={styles.explanation}>
     <ShieldCheck size={17} aria-hidden="true"/>
     <p><MiniPhrase en="New accounts require phone sharing in Telegram. Use the same Telegram account to keep your wallet and bids." am="አዲስ ከሆኑ የስልክ ቁጥርዎን በTelegram ያጋሩ። ዋሌትዎን እና ጨረታዎችዎን ለማቆየት ተመሳሳይ መለያ ይጠቀሙ።"/></p>
    </div>}
-   {canChooseSignIn&&errorCode==='contact_required'&&registrationBotUrl&&<TelegramBotLink className={styles.secondary} href={registrationBotUrl}><MiniPhrase en="Finish registration in Telegram" am="ምዝገባን በTelegram ያጠናቅቁ"/></TelegramBotLink>}
+   {canChooseSignIn&&!configuration.botOnly&&errorCode==='contact_required'&&registrationBotUrl&&<TelegramBotLink className={styles.secondary} href={registrationBotUrl}><MiniPhrase en="Finish registration in Telegram" am="ምዝገባን በTelegram ያጠናቅቁ"/></TelegramBotLink>}
    <button type="button" className={styles.browse} onClick={close}><MiniPhrase en="Keep browsing" am="መመልከት ይቀጥሉ"/></button>
   </div>
  </AccountSheet>;

@@ -7,6 +7,8 @@ import {browserDocumentAccountBootstrap} from '@/modules/auth/customer-page';
 import {browserLoginConfig,TELEGRAM_BROWSER_RESTORE_COOKIE} from '@/modules/auth/telegram-login';
 import {LOWWIN_BODY_FONT_SRC,LOWWIN_DISPLAY_FONT_SRC,LOWWIN_ETHIOPIC_FONT_SRC,LOWWIN_ICON_SRC} from '@/lib/brand';
 import {configuredTelegramBot} from '@/lib/telegram-bot-launch';
+import {detectTelegramLaunchVisitor} from '@/lib/telegram-launch-links';
+import {websiteReferralFromCookie} from '@/modules/referrals/website-cookie';
 import './globals.css';
 import '@/components/mini-redesign.css';
 import '@/components/lowwin-brand.css';
@@ -23,6 +25,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // launch still takes precedence over the document's browser hint.
   const initialAccount=!devEnabled?browserDocumentAccountBootstrap(documentHeaders,requestCookies.get(TELEGRAM_BROWSER_RESTORE_COOKIE)?.value==='1'):undefined;
   const botUrl=configuredTelegramBot()?.href??null;
+  const browserLogin=browserLoginConfig();
+  const visitor=detectTelegramLaunchVisitor(requestHeaders.get('user-agent')??'');
+  const browserBotLogin=browserLogin.botOnly?{platform:visitor.inTikTok?visitor.platform:'desktop' as const,referralCode:websiteReferralFromCookie(documentHeaders)}:null;
   const headingFont=language==='am'?LOWWIN_ETHIOPIC_FONT_SRC:LOWWIN_DISPLAY_FONT_SRC;
-  return <html lang={language} suppressHydrationWarning><head><link rel="preload" as="font" href={headingFont} type="font/woff2" crossOrigin="anonymous"/><link rel="preload" as="font" href={LOWWIN_BODY_FONT_SRC} type="font/woff2" crossOrigin="anonymous"/></head><body><MiniLocaleProvider initialLanguage={language}><a className="skip-link" href="#main"><MiniPhrase en="Skip to content" am="ወደ ዋናው ይዘት ይሂዱ"/></a><MiniIdentityBoundary devEnabled={devEnabled} botUrl={botUrl} browserLogin={browserLoginConfig()} initialAccount={initialAccount}>{children}</MiniIdentityBoundary></MiniLocaleProvider></body></html>;
+  return <html lang={language} suppressHydrationWarning><head><link rel="preload" as="font" href={headingFont} type="font/woff2" crossOrigin="anonymous"/><link rel="preload" as="font" href={LOWWIN_BODY_FONT_SRC} type="font/woff2" crossOrigin="anonymous"/></head><body><MiniLocaleProvider initialLanguage={language}><a className="skip-link" href="#main"><MiniPhrase en="Skip to content" am="ወደ ዋናው ይዘት ይሂዱ"/></a><MiniIdentityBoundary devEnabled={devEnabled} botUrl={botUrl} browserLogin={browserLogin} browserBotLogin={browserBotLogin} initialAccount={initialAccount}>{children}</MiniIdentityBoundary></MiniLocaleProvider></body></html>;
 }

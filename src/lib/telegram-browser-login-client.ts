@@ -1,11 +1,13 @@
 import {miniReturnPath} from './mini-return';
 import {customerLoginRequest} from './customer-login-entry';
 import {REFERRAL_BOT_RECOVERY_PARAMETER,WEBSITE_REFERRAL_PARAMETER} from './referral-invite';
+import type {TelegramLaunchPlatform} from './telegram-launch-links';
 
 export const TELEGRAM_BROWSER_LOGIN_ERRORS=['cancelled','expired','unavailable','invalid','contact_required','conflict'] as const;
 export type TelegramBrowserLoginError=typeof TELEGRAM_BROWSER_LOGIN_ERRORS[number];
 export type TelegramEnvironment='detecting'|'mini'|'browser';
-export type TelegramBrowserLoginConfiguration={enabled:boolean;configured:boolean};
+export type TelegramBrowserLoginConfiguration={enabled:boolean;configured:boolean;botOnly?:true};
+export type TelegramBrowserBotLogin={platform:TelegramLaunchPlatform;referralCode:string|null};
 function readResponseJson(response:Response,signal:AbortSignal):Promise<unknown>{
  return new Promise((resolve,reject)=>{
   const abort=()=>reject(new DOMException('Aborted','AbortError'));

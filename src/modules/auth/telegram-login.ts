@@ -1,4 +1,5 @@
 import {miniReturnPath} from '@/lib/mini-return';
+import type {TelegramBrowserLoginConfiguration} from '@/lib/telegram-browser-login-client';
 
 export const TELEGRAM_LOGIN_PROVIDER='telegram-oidc';
 export const TELEGRAM_WEB_SESSION_SECONDS=60*60;
@@ -6,9 +7,11 @@ export const TELEGRAM_BROWSER_RESTORE_COOKIE='lowwin-browser-restore';
 export const TELEGRAM_LOGIN_MIGRATION='202611130002_telegram_browser_login';
 export type TelegramLoginSettings={clientId:string;clientSecret:string;origin:string;callback:string};
 
+function oauthEnabled(value:string|undefined){return value==='yes'||value==='true'}
+
 /** Configuration only. Better Auth + better-auth-telegram own the OIDC protocol. */
 export function telegramLoginSettings(raw:Record<string,string|undefined>=process.env):TelegramLoginSettings|null{
- if(raw.TELEGRAM_LOGIN_ENABLED!=='true')return null;
+ if(!oauthEnabled(raw.TELEGRAM_LOGIN_ENABLED))return null;
  const clientId=raw.TELEGRAM_LOGIN_CLIENT_ID??'',clientSecret=raw.TELEGRAM_LOGIN_CLIENT_SECRET??'';
  if(!/^\d{1,20}$/.test(clientId)||clientId!==raw.TELEGRAM_BOT_TOKEN?.split(':')[0]||clientSecret.length<16||clientSecret.length>512||/\s/.test(clientSecret)||/^["']|["']$/.test(clientSecret))return null;
  try{
@@ -18,9 +21,10 @@ export function telegramLoginSettings(raw:Record<string,string|undefined>=proces
   return {clientId,clientSecret,origin:url.origin,callback:url.origin+'/api/auth/callback/'+TELEGRAM_LOGIN_PROVIDER};
  }catch{return null}
 }
-export function browserLoginConfig(raw:Record<string,string|undefined>=process.env){
+export function browserLoginConfig(raw:Record<string,string|undefined>=process.env):TelegramBrowserLoginConfiguration{
  const configured=!!telegramLoginSettings({...raw,TELEGRAM_LOGIN_ENABLED:'true'});
- return {enabled:raw.TELEGRAM_LOGIN_ENABLED==='true'&&configured,configured};
+ if(raw.TELEGRAM_LOGIN_ENABLED==='no')return {enabled:false,configured,botOnly:true};
+ return {enabled:oauthEnabled(raw.TELEGRAM_LOGIN_ENABLED)&&configured,configured};
 }
 
 /** The proxy must retain canonical Host; forwarded headers cannot establish it. */

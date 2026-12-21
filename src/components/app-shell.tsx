@@ -16,9 +16,10 @@ import {LogIn,RotateCcw,UserRound} from 'lucide-react';
 import styles from './app-shell.module.css';
 import {MiniAccountAction} from './mini-account-action';
 import {MiniRouteSkeleton} from './mini-route-skeleton';
+import {WebsiteLoginAction} from './website-login-action';
 
 export function AppShell({children,requireLaunch=false,demoProductImage=false}:{children:React.ReactNode;requireLaunch?:boolean;demoProductImage?:boolean}){
- const {status,me,queryIdentity,openRegistration,environment,retry}=useTelegram(),path=usePathname(),router=useRouter();
+ const {status,me,queryIdentity,environment,retry}=useTelegram(),path=usePathname(),router=useRouter();
  const registered=status==='authenticated'&&!!me?.user?.id&&!!queryIdentity;
  const protectedPage=requireLaunch&&!isPublicMiniPage(path)&&!registered;
  const restoreFailed=environment==='browser'&&status==='error';
@@ -34,7 +35,7 @@ export function AppShell({children,requireLaunch=false,demoProductImage=false}:{
    <span className={styles.accountIcon} aria-hidden="true"><UserRound size={25} strokeWidth={1.6}/></span><h2><MiniPhrase en="Your Lowwin account" am="የLowwin መለያዎ"/></h2>
    {restoreFailed?<><p role="alert"><MiniPhrase en="Your account could not load. Check your connection and try again." am="መለያዎ ሊጫን አልቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።"/></p><button className={styles.login} type="button" onClick={retry}><RotateCcw size={17} aria-hidden="true"/><MiniPhrase en="Retry connection" am="ግንኙነቱን ይሞክሩ"/></button></>:<>
     <p><MiniPhrase en={environment==='mini'?"Share your own Telegram contact to use your account and wallet. You can keep browsing.":"Log in to see your personal details. You can keep browsing auctions."} am={environment==='mini'?"መለያዎንና ዋሌትዎን ለመጠቀም የራስዎን የTelegram ስልክ ቁጥር ያጋሩ። መመልከት መቀጠል ይችላሉ።":"የግል መረጃዎን ለማየት ይግቡ። ጨረታዎችን መመልከት መቀጠል ይችላሉ።"}/></p>
-    {environment==='mini'?<MiniAccountAction className={styles.login}/>:<button className={styles.login} type="button" onClick={openRegistration}><LogIn size={17} aria-hidden="true"/><MiniPhrase en="Log in" am="ይግቡ"/></button>}
+    {environment==='mini'?<MiniAccountAction className={styles.login}/>:<WebsiteLoginAction className={styles.login}><LogIn size={17} aria-hidden="true"/><MiniPhrase en="Log in" am="ይግቡ"/></WebsiteLoginAction>}
    </>}
    <Link className={styles.browse} href="/"><MiniPhrase en="Browse auctions" am="ጨረታዎችን ይመልከቱ"/></Link>
   </section>:children}</main>

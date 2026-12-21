@@ -4,7 +4,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {usePathname} from 'next/navigation';
 import {MINI_AUTH_TIMEOUT_MS,TelegramLaunchError,miniAuthError,signInTelegram,signOutMiniAccount,type MiniAccount} from '@/lib/mini-auth-client';
 import {enableTelegramFullscreen,observeTelegramSdk,type TelegramViewportApp} from '@/lib/telegram-sdk-client';
-import {telegramEnvironment,telegramMiniLaunchHint,type TelegramEnvironment} from '@/lib/telegram-browser-login-client';
+import {telegramEnvironment,telegramMiniLaunchHint,type TelegramBrowserBotLogin,type TelegramEnvironment} from '@/lib/telegram-browser-login-client';
 import {clearTelegramAuthResume} from '@/lib/telegram-auth-resume';
 import {chapaRecoveryStorage,clearChapaRecoveryPointers} from '@/lib/chapa-recovery-pointer';
 import {CURRENT_ACCOUNT_QUERY_KEY,type BrowserAccountBootstrap} from '@/lib/current-account';
@@ -15,7 +15,7 @@ type WebApp = TelegramViewportApp & { BackButton?:{isVisible?:boolean;show:()=>v
 declare global { interface Window { Telegram?: { WebApp?: WebApp } } }
 type Me = MiniAccount;
 type Status = 'loading' | 'guest' | 'contact-required' | 'authenticated' | 'error';
-const Context = createContext<{ status: Status; environment:TelegramEnvironment; queryIdentity:string|null; verifyingTelegram: boolean; me: Me | null; error: string; needsReopen: boolean; retry: () => void; finishContact: () => Promise<void>; refreshMe: () => Promise<void>; signOut:()=>Promise<void>; devLogin: (accessKey: string) => void; devEnabled: boolean; botUrl: string | null;newMiniRegistration:boolean;completeMiniIntroduction:()=>void;registrationOpen:boolean;openRegistration:()=>void;closeRegistration:()=>void }>({ status: 'loading', environment:'detecting', queryIdentity:null, verifyingTelegram: false, me: null, error: '', needsReopen: false, retry: () => {}, finishContact: async () => {}, refreshMe: async () => {}, signOut:async()=>{}, devLogin: () => {}, devEnabled: false, botUrl: null,newMiniRegistration:false,completeMiniIntroduction:()=>{},registrationOpen:false,openRegistration:()=>{},closeRegistration:()=>{} });
+const Context = createContext<{ status: Status; environment:TelegramEnvironment; queryIdentity:string|null; verifyingTelegram: boolean; me: Me | null; error: string; needsReopen: boolean; retry: () => void; finishContact: () => Promise<void>; refreshMe: () => Promise<void>; signOut:()=>Promise<void>; devLogin: (accessKey: string) => void; devEnabled: boolean; botUrl: string | null;browserBotLogin:TelegramBrowserBotLogin|null;newMiniRegistration:boolean;completeMiniIntroduction:()=>void;registrationOpen:boolean;openRegistration:()=>void;closeRegistration:()=>void }>({ status: 'loading', environment:'detecting', queryIdentity:null, verifyingTelegram: false, me: null, error: '', needsReopen: false, retry: () => {}, finishContact: async () => {}, refreshMe: async () => {}, signOut:async()=>{}, devLogin: () => {}, devEnabled: false, botUrl: null,browserBotLogin:null,newMiniRegistration:false,completeMiniIntroduction:()=>{},registrationOpen:false,openRegistration:()=>{},closeRegistration:()=>{} });
 export const useTelegram = () => useContext(Context);
 function accountIdentity(account:Me,attempt:number){return account.user.id+':'+(account.sessionKey??String(attempt))}
 function announceSession(channel:BroadcastChannel|null,sessionKey:string|null|undefined){
@@ -23,7 +23,7 @@ function announceSession(channel:BroadcastChannel|null,sessionKey:string|null|un
   // A receiver still reads its own signed session before publishing an account.
   try{channel?.postMessage({sessionKey})}catch{/* Tabs can still check their session on return. */}
 }
-export function TelegramProvider({children,devEnabled,botUrl,initialAccount}:{children:React.ReactNode;devEnabled:boolean;botUrl:string|null;initialAccount?:Promise<BrowserAccountBootstrap>}) {
+export function TelegramProvider({children,devEnabled,botUrl,browserBotLogin=null,initialAccount}:{children:React.ReactNode;devEnabled:boolean;botUrl:string|null;browserBotLogin?:TelegramBrowserBotLogin|null;initialAccount?:Promise<BrowserAccountBootstrap>}) {
   const pathname=usePathname(),previousPath=useRef(pathname);
   const client=useQueryClient();
   const {data:currentAccount}=useQuery({queryKey:CURRENT_ACCOUNT_QUERY_KEY,queryFn:fetchCurrentAccount,enabled:false});
@@ -251,7 +251,7 @@ export function TelegramProvider({children,devEnabled,botUrl,initialAccount}:{ch
     startAuthentication();
     return()=>{disposed=true;clearTimeout(missingLaunch);stopFullscreen();stop()};
   }, [autoAuthenticate,clearAccount,resolveEnvironment]);
-  return <Context.Provider value={{ status, environment, queryIdentity, verifyingTelegram, me, error, needsReopen, retry: () => {if(needsReopen)return;void authenticate()}, finishContact:authenticate, refreshMe, signOut, devLogin: accessKey => void authenticate(true, accessKey), devEnabled: devEnabled && localBrowser, botUrl,newMiniRegistration,completeMiniIntroduction,registrationOpen,openRegistration,closeRegistration }}>
+  return <Context.Provider value={{ status, environment, queryIdentity, verifyingTelegram, me, error, needsReopen, retry: () => {if(needsReopen)return;void authenticate()}, finishContact:authenticate, refreshMe, signOut, devLogin: accessKey => void authenticate(true, accessKey), devEnabled: devEnabled && localBrowser, botUrl,browserBotLogin,newMiniRegistration,completeMiniIntroduction,registrationOpen,openRegistration,closeRegistration }}>
     {children}
   </Context.Provider>;
 }

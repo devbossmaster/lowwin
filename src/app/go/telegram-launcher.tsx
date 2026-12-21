@@ -1,24 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-
-function detectVisitor(userAgent: string) {
-  let platform: 'android' | 'ios' | 'desktop' = 'desktop';
-  if (/Android/i.test(userAgent)) platform = 'android';
-  else if (/iPhone|iPad|iPod/i.test(userAgent)) platform = 'ios';
-
-  return { platform, inTikTok: /musical_ly|BytedanceWebview|TikTok/i.test(userAgent) };
-}
-
-function telegramLinks(username: string, payload: string) {
-  const webFallback = `https://t.me/${username}${payload ? `?start=${payload}` : ''}`;
-  const destination = `resolve?domain=${username}${payload ? `&start=${payload}` : ''}`;
-  return {
-    webFallback,
-    iosScheme: `tg://${destination}`,
-    androidIntent: `intent://${destination}#Intent;scheme=tg;S.browser_fallback_url=${encodeURIComponent(webFallback)};end`,
-  };
-}
+import { detectTelegramLaunchVisitor, telegramLaunchLinks } from '@/lib/telegram-launch-links';
 
 function replaceLocation(url: string) {
   try {
@@ -35,14 +18,14 @@ export function TelegramLauncher({ username, payload, initialUserAgent }: {
 }) {
   const [userAgent, setUserAgent] = useState(initialUserAgent);
   const attempted = useRef<string | null>(null);
-  const { webFallback, iosScheme, androidIntent } = telegramLinks(username, payload);
-  const { platform, inTikTok } = detectVisitor(userAgent);
+  const { webFallback, iosScheme, androidIntent } = telegramLaunchLinks(username, payload);
+  const { platform, inTikTok } = detectTelegramLaunchVisitor(userAgent);
   const primaryHref = platform === 'android' ? androidIntent : platform === 'ios' ? iosScheme : webFallback;
 
   useEffect(() => {
     const browserAgent = navigator.userAgent;
     setUserAgent(browserAgent);
-    const visitor = detectVisitor(browserAgent);
+    const visitor = detectTelegramLaunchVisitor(browserAgent);
     if (visitor.platform === 'desktop' || (visitor.platform === 'ios' && visitor.inTikTok)) return;
 
     const target = visitor.platform === 'android' ? androidIntent : iosScheme;
