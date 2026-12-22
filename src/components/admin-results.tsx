@@ -3,6 +3,7 @@ import {formatBidFee} from '@/lib/money';
 import {isSubmissionFeeOnly,resultExplanation} from '@/modules/auctions/rules';
 import {AdminLink as Link} from './admin-query';
 import {useState} from 'react';
+import {RefreshCw} from 'lucide-react';
 import {AdminResultPublication} from './admin-result-publication';
 import {AdminPhoto} from './admin-catalog';
 import {useAdminAccess} from './admin-shell';
@@ -14,18 +15,24 @@ export function AdminAuctionSummary({item}:{item:Row}){
  const access=useAdminAccess(),s=item.settlement,p=item.presentation??item.product;
  return <section className="admin-panel auction-summary"><div className="auction-summary-item"><AdminPhoto src={p?.images?.[0]?.path} alt={p?.title??'Auction item'}/><div><h2>{p?.title??item.code}</h2><p>{item.publicCode??item.code}{item.isDemo?' · DEMO':''} · <Status value={item.displayStatus??item.status}/></p>{s&&<p>Completed {eat(s.completedAt)}</p>}</div></div>{s&&<div className="auction-winner"><h3>{s.outcome==='WINNER'?s.winner?.name??'Winner':s.outcome==='CANCELLED'?'Auction cancelled':'No winner'}</h3>{s.winningPoints&&<strong>{s.winningPoints}{isSubmissionFeeOnly(s.ruleVersion)?'':' ETB'}</strong>}<p>{s.outcome==='WINNER'?'Winning bid':resultExplanation(s.outcome,s.decision,s.ruleVersion)}</p></div>}<dl className="admin-facts"><div><dt>Participants</dt><dd>{item.participants??0} people</dd></div><div><dt>Accepted bids</dt><dd>{item.acceptedBids??0}</dd></div><div><dt>Schedule</dt><dd>{eat(item.startsAt)} → {eat(item.endsAt)}</dd></div>{!s&&<><div><dt>{item.terms?.maxPoints==null?"Minimum bid":"Bid range"}</dt><dd>{item.terms?.minPoints}{item.terms?.maxPoints==null?"":`–${item.terms.maxPoints}`}{isSubmissionFeeOnly(item.terms?.ruleVersion)?'':' ETB'}</dd></div>{Number(item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints)>0&&<div><dt>Submission fee</dt><dd>{formatBidFee(item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints)}</dd></div>}</>}</dl><div className="admin-actions"><Link className="admin-button secondary" href={`/auctions/${item.publicCode??item.slug}`}>Open player page</Link>{s?.outcome==='WINNER'&&access.permissions.includes('fulfillment')&&<Link className="admin-button" href={`/admin/fulfillment?q=${encodeURIComponent(item.code)}`}>Manage Winners banner</Link>}{s&&access.permissions.includes('audit')&&<Link className="admin-button secondary" href={`/admin/auctions/${item.id}/proof`}>Participants & result</Link>}</div>{!s&&<details className="admin-evidence"><summary>Delivery & bidding terms</summary><p>{item.fulfillmentSummary} · {item.fulfillmentRegion}</p><p>Minimum {item.terms?.minParticipants} participants · {item.terms?.stepPoints} bid step · {item.terms?.maxDistinctBids ?? 100} distinct amounts per player.</p></details>}</section>;
 }
-export function AdminNextUniqueBids({item}:{item:Row}){
+export function AdminNextUniqueBids({item,refresh,refreshing,error}:{item:Row;refresh:()=>void;refreshing:boolean;error:string}){
  const projection=item.nextUniqueBids as {currentAmount:string|null;participantCount:number;alternatives:string[]}|null;
  if(!projection)return null;
  const minParticipants=Number(item.terms?.minParticipants??2);
- return <section className="admin-panel admin-next-unique">
-  <h2>Next unique bid numbers</h2>
+ return <section className="admin-panel admin-next-unique" aria-busy={refreshing}>
+  <div className="admin-next-unique-heading">
+   <h2>Next unused bid numbers</h2>
+   <button type="button" className="secondary" onClick={refresh} disabled={refreshing}>
+    <RefreshCw size={16} aria-hidden="true"/>{refreshing?'Refreshing…':'Refresh bid numbers'}
+   </button>
+  </div>
+  <ErrorNotice error={error} inline/>
   <div className="admin-current-unique"><span>Current lowest unique bid</span><strong>{projection.currentAmount?formatAuctionBid(projection.currentAmount,'lowest-unique-v5'):'No eligible leader yet'}</strong></div>
-  <p>{projection.participantCount<minParticipants?`The auction needs ${minParticipants} participants before a leader is eligible. These are the unique numbers currently available.`:'If another bid matches the current lowest unique number, it loses uniqueness. These are the next unique numbers in ascending order.'}</p>
-  <ol className="admin-next-unique-list" aria-label="Next 15 unique bid numbers">
+  <p>{projection.participantCount<minParticipants?`At least ${minParticipants} participants are needed for an eligible leader. The list starts at the minimum bid.`:projection.currentAmount?'Unused numbers above the current lowest unique bid, in ascending order. Each can lead only if every lower unique bid loses uniqueness.':'Every accepted bid number is repeated. The list shows unused numbers starting at the minimum bid.'}</p>
+  <ol className="admin-next-unique-list" aria-label="Unused bid numbers in ascending order">
    {projection.alternatives.map((amount:string,index:number)=><li key={amount}><span>{index+1}</span><strong>{formatAuctionBid(amount,'lowest-unique-v5')}</strong></li>)}
   </ol>
-  {!projection.alternatives.length&&<p className="admin-group-note">No other unique bid numbers are available yet.</p>}
+  {projection.alternatives.length<100&&<p className="admin-group-note">{projection.alternatives.length?'These are all the unused numbers in this range.':'There are no unused bid numbers in this range.'}</p>}
   <small>Accepted bids checked {eat(item.serverNow)}.</small>
  </section>;
 }

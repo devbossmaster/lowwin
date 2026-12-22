@@ -3,7 +3,7 @@ import {z} from 'zod';
 
 export const walletHistoryQuerySchema=z.object({page:z.coerce.number().int().min(1).max(1000).default(1),type:z.enum(['all','topup','bid','refund']).default('all')}).strict();
 export type WalletHistoryType='topup'|'bid'|'refund'|'hold'|'adjustment';
-export type WalletHistoryKind='TOP_UP'|'DEPOSIT_BONUS'|'DEPOSIT_BONUS_EXPIRY'|'REFERRAL_REWARD'|'PAYMENT_CREDIT'|'BID_FEE'|'FEE_REFUND'|'COMPENSATION'|'HOLD_RESERVE'|'HOLD_RELEASE'|'ADJUSTMENT';
+export type WalletHistoryKind='TOP_UP'|'DEPOSIT_BONUS'|'DEPOSIT_BONUS_EXPIRY'|'REFERRAL_REWARD'|'PAYMENT_CREDIT'|'BID_FEE'|'FEE_REFUND'|'COMPENSATION'|'HOLD_RESERVE'|'HOLD_RELEASE'|'ADMIN_WALLET_DEPOSIT'|'ADMIN_WALLET_TRANSFER'|'ADJUSTMENT';
 type HistoryRow={id:string;at:Date;type:WalletHistoryType;kind:WalletHistoryKind;delta:string};
 
 /** Confirmed, owner-only changes to available funds. Provider attempts are not
@@ -30,11 +30,11 @@ export async function getWalletHistory(client:PrismaClient,userId:string,input:u
     WHERE c."userId"=${userId} AND c.status='BID_ACCEPTED' AND c."bidId" IS NOT NULL
   ), entries AS (
    SELECT j.id,j."createdAt" AS at,
-    CASE WHEN j.kind IN ('CHAPA_RECEIPT','TOPUP_CREDIT','ADMIN_CREDIT','ARIFPAY_RECEIPT','DEPOSIT_BONUS') THEN 'topup'
+    CASE WHEN j.kind IN ('CHAPA_RECEIPT','TOPUP_CREDIT','ADMIN_CREDIT','ARIFPAY_RECEIPT','DEPOSIT_BONUS','ADMIN_WALLET_DEPOSIT') THEN 'topup'
       WHEN j.kind='BID_FEE' THEN 'bid'
       WHEN j.kind IN ('AUCTION_FEE_REFUND','AUCTION_RESET_COMPENSATION') THEN 'refund'
       WHEN j.kind IN ('HOLD_RESERVE','HOLD_RELEASE') THEN 'hold' ELSE 'adjustment' END AS type,
-    CASE WHEN j.kind IN ('DEPOSIT_BONUS','DEPOSIT_BONUS_EXPIRY','REFERRAL_REWARD') THEN j.kind
+    CASE WHEN j.kind IN ('DEPOSIT_BONUS','DEPOSIT_BONUS_EXPIRY','REFERRAL_REWARD','ADMIN_WALLET_DEPOSIT','ADMIN_WALLET_TRANSFER') THEN j.kind
       WHEN j.kind='CHAPA_RECEIPT' AND received.purpose='BID' THEN 'PAYMENT_CREDIT'
       WHEN j.kind IN ('CHAPA_RECEIPT','TOPUP_CREDIT','ADMIN_CREDIT','ARIFPAY_RECEIPT') THEN 'TOP_UP'
       WHEN j.kind='BID_FEE' THEN 'BID_FEE'
@@ -44,7 +44,10 @@ export async function getWalletHistory(client:PrismaClient,userId:string,input:u
     (p.delta+coalesce(discount_posting.delta,0))::text AS delta
    FROM "Wallet" w JOIN "LedgerAccount" account ON account."walletId"=w.id AND account.kind IN ('AVAILABLE','BONUS')
    JOIN "Posting" p ON p."accountId"=account.id JOIN "Journal" j ON j.id=p."journalId"
-   JOIN "Operation" o ON o.id=j."operationId" AND o."userId"=w."userId"
+   JOIN "Operation" o ON o.id=j."operationId" AND (
+     o."userId"=w."userId" OR
+     (j.kind='ADMIN_WALLET_TRANSFER' AND o.scope='ADMIN_WALLET_TRANSFER' AND o.result->>'toId'=w."userId" AND p.delta>0)
+   )
    LEFT JOIN "Bid" b ON b."operationId"=o.id AND b."userId"=w."userId"
    LEFT JOIN "ChapaCheckout" received ON received."creditJournalId"=j.id AND received."userId"=w."userId"
    LEFT JOIN "ReferralRedemption" redemption ON redemption."bidId"=b.id AND redemption."userId"=w."userId" AND j.kind='BID_FEE'

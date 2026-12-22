@@ -597,10 +597,24 @@ export async function adminRead(client:PrismaClient,headers:Headers,path:string[
         ), leader AS (
           SELECT MIN(f.amount) AS amount FROM frequencies f CROSS JOIN participation p
           WHERE f.bids=1 AND p.count>=${auction.terms.minParticipants}
+        ), terms AS (
+          SELECT ${auction.terms.minPoints.toString()}::numeric AS minimum,
+                 ${auction.terms.maxPoints?.toString()??null}::numeric AS maximum,
+                 ${auction.terms.stepPoints.toString()}::numeric AS step
+        ), scan AS (
+          SELECT COALESCE(t.minimum+(FLOOR((l.amount-t.minimum)/t.step)+1)*t.step,t.minimum) AS first,
+                 t.maximum,t.step
+          FROM terms t CROSS JOIN leader l
         ), alternatives AS (
-          SELECT f.amount FROM frequencies f CROSS JOIN leader l
-          WHERE f.bids=1 AND (l.amount IS NULL OR f.amount>l.amount)
-          ORDER BY f.amount ASC LIMIT 15
+          -- At most one candidate per occupied amount can be rejected.
+          SELECT candidate.amount
+          FROM scan s CROSS JOIN LATERAL generate_series(
+            s.first,
+            LEAST(s.maximum,s.first+s.step*(99+(SELECT COUNT(*) FROM frequencies))),
+            s.step
+          ) AS candidate(amount)
+          WHERE NOT EXISTS(SELECT 1 FROM frequencies f WHERE f.amount=candidate.amount)
+          ORDER BY candidate.amount ASC LIMIT 100
         )
         SELECT (SELECT amount::text FROM leader) AS "currentAmount",
           (SELECT count FROM participation) AS "participantCount",

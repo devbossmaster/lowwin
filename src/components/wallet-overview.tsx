@@ -37,7 +37,13 @@ function OwnedOverview({onClose,returnFocusRef}:Props){
  const date=(value:string)=>formatAddisTimestamp(value,am?'am-ET':'en-GB','compact');
  const day=new Intl.DateTimeFormat(am?'am-ET':'en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:ADDIS_ABABA_TIME_ZONE});
  const choose=(next:Filter)=>{setType(next);setPage(1)};
- const label=(item:Activity)=>item.kind==='REFERRAL_REWARD'?text('Referral reward','የግብዣ ሽልማት'):item.kind==='DEPOSIT_BONUS'?text('Deposit bonus','የገቢ ቦነስ'):item.kind==='DEPOSIT_BONUS_EXPIRY'?text('Bonus expired','ቦነሱ አብቅቷል'):item.kind==='PAYMENT_CREDIT'?text('Payment credited to wallet','ክፍያው በዋሌትዎ ገብቷል'):item.kind==='COMPENSATION'?text('Compensation','ካሳ'):item.type==='topup'?text('Wallet top-up','የዋሌት ገቢ'):item.type==='bid'?text('Bid submission fee','የጨረታ ማስገቢያ ክፍያ'):item.type==='refund'?text('Refund','ተመላሽ'):item.type==='hold'?text(etbToCents(item.delta)>0n?'Funds released':'Funds held',etbToCents(item.delta)>0n?'የተለቀቀ ገንዘብ':'የተያዘ ገንዘብ'):text('Balance adjustment','የቀሪ ሂሳብ ማስተካከያ');
+ const label=(item:Activity)=>{
+  if(item.kind==='ADMIN_WALLET_DEPOSIT')return text('Admin deposit','የአስተዳዳሪ ገቢ');
+  if(item.kind==='ADMIN_WALLET_TRANSFER')return etbToCents(item.delta)>0n
+   ?text('Wallet transfer received','ወደ ዋሌት የተላለፈ ገንዘብ')
+   :text('Wallet transfer sent','ከዋሌት የተላለፈ ገንዘብ');
+  return item.kind==='REFERRAL_REWARD'?text('Referral reward','የግብዣ ሽልማት'):item.kind==='DEPOSIT_BONUS'?text('Deposit bonus','የገቢ ቦነስ'):item.kind==='DEPOSIT_BONUS_EXPIRY'?text('Bonus expired','ቦነሱ አብቅቷል'):item.kind==='PAYMENT_CREDIT'?text('Payment credited to wallet','ክፍያው በዋሌትዎ ገብቷል'):item.kind==='COMPENSATION'?text('Compensation','ካሳ'):item.type==='topup'?text('Wallet top-up','የዋሌት ገቢ'):item.type==='bid'?text('Bid submission fee','የጨረታ ማስገቢያ ክፍያ'):item.type==='refund'?text('Refund','ተመላሽ'):item.type==='hold'?text(etbToCents(item.delta)>0n?'Funds released':'Funds held',etbToCents(item.delta)>0n?'የተለቀቀ ገንዘብ':'የተያዘ ገንዘብ'):text('Balance adjustment','የቀሪ ሂሳብ ማስተካከያ');
+ };
  useEffect(()=>{if(selected||!returnId.current)return;const id=returnId.current,frame=requestAnimationFrame(()=>wrapper.current?.querySelector<HTMLButtonElement>(`[data-wallet-entry-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true}));return()=>cancelAnimationFrame(frame)},[selected]);
  if(topUp)return <WalletTopUp onClose={onClose} returnFocusRef={returnFocusRef}/>;
  const title=<span className={styles.title}><Wallet size={20} aria-hidden="true"/>{text(selected?'Wallet activity details':'Wallet',selected?'የዋሌት እንቅስቃሴ ዝርዝር':'ዋሌት')}</span>;
