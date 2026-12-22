@@ -7,7 +7,12 @@ beforeEach(()=>{vi.clearAllMocks();access.getMiniSession.mockReset()});
 describe('private access during database outages',()=>{
   it('serves the Telegram bio page without a session check',async()=>{
     access.getMiniSession.mockRejectedValue(Error('Database unavailable'));
-    for(const method of ['GET','HEAD'])expect((await proxy(new NextRequest('https://localhost/go?manual=1',{method}))).headers.get('x-middleware-next')).toBe('1');
+    for(const method of ['GET','HEAD']){
+      const response=await proxy(new NextRequest('https://localhost/go?src=video1',{method}));
+      expect(response.headers.get('x-middleware-next')).toBe('1');
+      expect(response.headers.get('x-middleware-request-x-lowwin-go')).toBe('1');
+    }
+    expect((await proxy(new NextRequest('https://localhost/',{headers:{'x-lowwin-go':'1'}}))).status).toBe(400);
     expect(access.getMiniSession).not.toHaveBeenCalled();
     access.getMiniSession.mockResolvedValue(null);
     expect((await proxy(new NextRequest('https://localhost/go/extra'))).status).toBe(307);

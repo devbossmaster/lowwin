@@ -53,6 +53,13 @@ function renderStaffPage(request: NextRequest) {
 
 export async function proxy(request:NextRequest) {
   const path=request.nextUrl.pathname;
+  // Only the public bridge can select the minimal document in the root layout.
+  if(request.headers.has('x-lowwin-go'))return new NextResponse(null,{status:400});
+  if(path==='/go'&&(request.method==='GET'||request.method==='HEAD')){
+    const headers=new Headers(request.headers);
+    headers.set('x-lowwin-go','1');
+    return NextResponse.next({request:{headers}});
+  }
   if(path==='/admin'||path==='/admin/login')return renderStaffPage(request);
   if(path==='/'&&request.method==='GET'&&!request.headers.has('next-router-prefetch')&&(request.headers.get('sec-fetch-dest')??'document')==='document'){
     const code=referralCodeFromParams(request.nextUrl.searchParams);
@@ -64,7 +71,7 @@ export async function proxy(request:NextRequest) {
       return response;
     }
   }
-  if((request.method==='GET'||request.method==='HEAD')&&(path==='/go'||isPublicMiniPage(path))||isPublicMiniRead(path,request.method))return NextResponse.next();
+  if((request.method==='GET'||request.method==='HEAD')&&isPublicMiniPage(path)||isPublicMiniRead(path,request.method))return NextResponse.next();
   if(path==='/api/health/live')return NextResponse.next();
   if((request.method==='GET'||request.method==='HEAD')&&path==='/video/cbe-bank-payment.mp4')return NextResponse.next();
   if(path==='/payments/ebirr.svg'||path==='/payments/cbe-bank.webp')return NextResponse.next();

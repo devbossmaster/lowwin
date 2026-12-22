@@ -1,79 +1,43 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { detectTelegramLaunchVisitor, telegramLaunchLinks } from '@/lib/telegram-launch-links';
+import { detectTelegramLaunchVisitor, type telegramLaunchLinks } from '@/lib/telegram-launch-links';
 
-function replaceLocation(url: string) {
-  try {
-    window.location.replace(url);
-  } catch {
-    // The anchor remains available when the browser declines the handoff.
-  }
-}
+type LaunchLinks = ReturnType<typeof telegramLaunchLinks>;
 
-export function TelegramLauncher({ username, payload, initialUserAgent }: {
-  username: string;
-  payload: string;
-  initialUserAgent: string;
+export function TelegramLauncher({ links, initialInTikTok }: {
+  links: LaunchLinks;
+  initialInTikTok: boolean;
 }) {
-  const [userAgent, setUserAgent] = useState(initialUserAgent);
+  const [showHint, setShowHint] = useState(initialInTikTok);
   const attempted = useRef<string | null>(null);
-  const { webFallback, iosScheme, androidIntent } = telegramLaunchLinks(username, payload);
-  const { platform, inTikTok } = detectTelegramLaunchVisitor(userAgent);
-  const primaryHref = platform === 'android' ? androidIntent : platform === 'ios' ? iosScheme : webFallback;
+  const { androidIntent, iosScheme, webFallback } = links;
 
   useEffect(() => {
-    const browserAgent = navigator.userAgent;
-    setUserAgent(browserAgent);
-    const visitor = detectTelegramLaunchVisitor(browserAgent);
-    if (visitor.platform === 'desktop' || (visitor.platform === 'ios' && visitor.inTikTok)) return;
+    const { platform, inTikTok } = detectTelegramLaunchVisitor(navigator.userAgent);
+    setShowHint(inTikTok);
 
-    const target = visitor.platform === 'android' ? androidIntent : iosScheme;
-    const launch = () => {
-      if (attempted.current === target) return;
-      attempted.current = target;
-      replaceLocation(target);
-    };
+    const target = platform === 'android' ? androidIntent
+      : platform === 'ios' && inTikTok ? iosScheme
+      : webFallback;
 
-    if (visitor.platform === 'android') {
-      launch();
-      return;
+    // Avoid a second prompt when React replays the effect.
+    if (attempted.current === target) return;
+    attempted.current = target;
+    try {
+      if (target === iosScheme) window.location.href = iosScheme;
+      else window.location.replace(target);
+    } catch {
+      // A WebView can reject the navigation. Leave both server-rendered links available.
     }
-
-    const timer = window.setTimeout(() => {
-      if (!document.hidden) replaceLocation(webFallback);
-    }, 1500);
-    const cancelFallback = () => window.clearTimeout(timer);
-    const cancelWhenHidden = () => {
-      if (document.hidden) cancelFallback();
-    };
-    document.addEventListener('visibilitychange', cancelWhenHidden);
-    window.addEventListener('pagehide', cancelFallback);
-    launch();
-
-    return () => {
-      cancelFallback();
-      document.removeEventListener('visibilitychange', cancelWhenHidden);
-      window.removeEventListener('pagehide', cancelFallback);
-    };
   }, [androidIntent, iosScheme, webFallback]);
 
+  if (!showHint) return null;
   return (
-    <div className="w-full max-w-xs space-y-4 text-center">
-      <a
-        href={primaryHref}
-        className="inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-blue-700 px-4 py-3 text-base font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
-      >
-        Open in Telegram
-      </a>
-      <a href={webFallback} className="inline-flex min-h-11 items-center text-sm text-slate-700 underline underline-offset-4">
-        Continue on web
-      </a>
-      {inTikTok && (
-        <p className="text-sm leading-relaxed text-slate-600">
-          If Telegram doesn’t open, tap the top-right <strong>⋯</strong> menu and choose <strong>Open in browser</strong>.
-        </p>
-      )}
-    </div>
+    <p className="mt-3! border-t border-[#e4e7ec] pt-4 text-pretty text-sm leading-6 text-[#5f6b7a]">
+      If nothing happens, tap the{' '}
+      <strong className="rounded-md bg-[#f2f2f7] px-1.5 py-0.5 tracking-wider text-[#16202c]">•••</strong>{' '}
+      menu at the top right and select <strong className="font-semibold text-[#16202c]">Open in Browser</strong>.
+    </p>
   );
 }
