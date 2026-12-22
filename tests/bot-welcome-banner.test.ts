@@ -64,8 +64,9 @@ describe('post-contact durable delivery',()=>{
 
 it('wakes the welcome handler only after saving a new authenticated private start',async()=>{
  const {receiveUpdate}=await import('../src/modules/bot/webhook');
- const createMany=vi.fn().mockResolvedValueOnce({count:1}).mockResolvedValueOnce({count:0}).mockResolvedValueOnce({count:1});
- const client={botUpdate:{createMany}} as unknown as PrismaClient,onStart=vi.fn();
+ const lease=new Date(),claim=vi.fn().mockResolvedValueOnce([{lease,fileId:'cached-banner'}]).mockResolvedValueOnce([]);
+ const createMany=vi.fn().mockResolvedValue({count:1});
+ const client={$queryRaw:claim,botUpdate:{createMany}} as unknown as PrismaClient,onStart=vi.fn();
  const message={chat:{id:7,type:'private'},from:{id:7,is_bot:false},text:'/start',entities:[{type:'bot_command',offset:0,length:6}]};
  const request=(update_id:number,secret:string,body=message)=>new Request('http://localhost/api/bot/webhook',{
   method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':secret},body:JSON.stringify({update_id,message:body}),
@@ -74,7 +75,8 @@ it('wakes the welcome handler only after saving a new authenticated private star
  expect((await receiveUpdate(request(1,'fixture'),client,'fixture',onStart)).ok).toBe(true);
  await receiveUpdate(request(1,'fixture'),client,'fixture',onStart);
  await receiveUpdate(request(2,'fixture',{...message,chat:{id:9,type:'group'}}),client,'fixture',onStart);
- expect(createMany).toHaveBeenCalledTimes(3);
- expect(onStart).toHaveBeenCalledExactlyOnceWith(1n);
- expect(createMany.mock.invocationCallOrder[0]).toBeLessThan(onStart.mock.invocationCallOrder[0]);
+ expect(claim).toHaveBeenCalledTimes(2);
+ expect(createMany).toHaveBeenCalledTimes(1);
+ expect(onStart).toHaveBeenCalledExactlyOnceWith({row:{updateId:1n,payload:{update_id:1,message},attempts:0},botId:'fixture-bot',lease,fileId:'cached-banner',chatId:7,match:''});
+ expect(claim.mock.invocationCallOrder[0]).toBeLessThan(onStart.mock.invocationCallOrder[0]);
 });

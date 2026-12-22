@@ -41,9 +41,14 @@ export async function processOneUpdate(client:PrismaClient,bot:Bot,updateId?:big
  },{maxWait:15000,timeout:15000});
  if(!claim)return false;if(claim.handled)return true;
  const {row,lease}=claim;
+ await deliverClaimedCommand(client,row,lease,()=>bot.handleUpdate(row.payload as Update));
+ return true;
+}
+
+/** The webhook and recovery worker finish only the lease they acquired. */
+export async function deliverClaimedCommand(client:PrismaClient,row:{updateId:bigint;payload:unknown;attempts:number},lease:Date,send:()=>Promise<void>){
  try{
-  await bot.handleUpdate(row.payload as Update);
-  await client.botUpdate.updateMany({where:{updateId:row.updateId,processedAt:null,nextAttemptAt:lease},data:{processedAt:new Date(),payload:{},lastError:null}});
+  await send();
  }catch(error){
   // grammY wraps middleware/API failures before handleUpdate rejects.
   const cause=error instanceof BotError?error.error:error;
@@ -56,6 +61,7 @@ export async function processOneUpdate(client:PrismaClient,bot:Bot,updateId?:big
    await client.botUpdate.updateMany({where:{updateId:row.updateId,processedAt:null,nextAttemptAt:lease},data:terminal?{processedAt:new Date(),payload:{},lastError:failure.error_code===403?'Telegram command chat blocked':'Telegram command rejected'}:{nextAttemptAt:new Date(Date.now()+seconds*1000+Math.floor(Math.random()*250)),lastError:failure.error_code===429?'Telegram command rate limited':'Telegram command delivery failed'}});
    if(failure.error_code===403){const update=row.payload as Update,m='message' in update?update.message:undefined;if(m)await client.botChat.updateMany({where:{chatId:String(m.chat.id)},data:{blocked:true}})}
   }
+  return;
  }
- return true;
+ await client.botUpdate.updateMany({where:{updateId:row.updateId,processedAt:null,nextAttemptAt:lease},data:{processedAt:new Date(),payload:{},lastError:null}});
 }

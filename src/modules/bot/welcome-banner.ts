@@ -2,7 +2,7 @@ import {GrammyError,InputFile,type Api} from 'grammy';
 import type {InlineKeyboardMarkup,ReplyKeyboardMarkup} from 'grammy/types';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import sharp from 'sharp';
+import {createHash} from 'node:crypto';
 import {LOWWIN_HOME_BANNER_SRC} from '@/lib/brand';
 import {defaultHomeCopy} from '@/components/home-copy';
 
@@ -13,7 +13,13 @@ type WelcomeApi=Pick<Api,'sendPhoto'|'sendMessage'>;
 const telegramPhotos=new WeakMap<WelcomeApi,Map<Language,string>>();
 const fontfile=resolve('public/fonts/NotoSansEthiopic-Bold.ttf');
 
+// The public artwork path is versioned. Bump the layout version if rendering changes.
+export const welcomePhotoKey=createHash('sha256').update(JSON.stringify([
+ 'welcome-am-v1',LOWWIN_HOME_BANNER_SRC.am,defaultHomeCopy.headlineAm,defaultHomeCopy.leadAm,
+])).digest('hex');
+
 async function renderWelcomeBanner(bytes:Buffer,language:Language){
+ const {default:sharp}=await import('sharp');
  const {data,info}=await sharp(bytes).rotate().resize(1200).raw().toBuffer({resolveWithObject:true});
  const headline=(language==='am'?defaultHomeCopy.headlineAm:defaultHomeCopy.headline).replace(/([.።]) /,'$1\n');
  const lead=language==='am'?defaultHomeCopy.leadAm:defaultHomeCopy.lead.replace(' bid','\nbid');
@@ -50,10 +56,10 @@ export function getWelcomeBanner(language:Language){
  }
  return banner;
 }
-export async function sendWelcomeBanner(api:WelcomeApi,chatId:string|number,caption:string,reply_markup:InlineKeyboardMarkup|ReplyKeyboardMarkup,language:Language='am'){
+export async function sendWelcomeBanner(api:WelcomeApi,chatId:string|number,caption:string,reply_markup:InlineKeyboardMarkup|ReplyKeyboardMarkup,language:Language='am',savedPhoto?:string|null){
  let photos=telegramPhotos.get(api);
  if(!photos){photos=new Map();telegramPhotos.set(api,photos)}
- const cachedPhoto=photos.get(language);
+ const cachedPhoto=photos.get(language)??savedPhoto;
  if(cachedPhoto){
   try{await api.sendPhoto(chatId,cachedPhoto,{caption,reply_markup});return}
   catch(error){
@@ -66,7 +72,10 @@ export async function sendWelcomeBanner(api:WelcomeApi,chatId:string|number,capt
  try{
   const message=await api.sendPhoto(chatId,new InputFile(photo,'lowwin-welcome.jpg'),{caption,reply_markup});
   const fileId=message.photo?.at(-1)?.file_id;
-  if(fileId)photos.set(language,fileId);
+  if(fileId&&fileId.length<=512){
+   photos.set(language,fileId);
+   return fileId;
+  }
  }
  catch(error){
   // A rejected photo has not delivered a message. Transport/permission errors
