@@ -94,12 +94,12 @@
 .pointer {
   position: fixed;
   top: max(8px, env(safe-area-inset-top, 0px));
-  right: max(14px, env(safe-area-inset-right, 0px));
+  right: max(26px, env(safe-area-inset-right, 0px));
   width: 68px;
   height: 68px;
   pointer-events: none;
   color: #1d4ed8;
-  animation: point 1.2s ease-in-out 3;
+  animation: point 1.2s ease-in-out infinite;
 }
 
 .arrow {
