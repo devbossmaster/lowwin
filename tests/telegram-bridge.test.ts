@@ -26,17 +26,14 @@ afterEach(() => {
 });
 
 describe('LowWin Telegram bridge', () => {
-  it('serves the browser button and Telegram links before JavaScript, even without configuration', async () => {
+  it('serves the bot, both links and the TikTok hint before JavaScript, even without configuration', async () => {
     const html = await render();
     expect(metadata.robots).toEqual({ index: false, follow: false });
     expect(html).toContain('href="tg://resolve?domain=LowWinBot"');
     expect(html).toContain('href="https://t.me/LowWinBot"');
     expect(html).toContain('Open in Telegram');
     expect(html).toContain('Open on Web / Download');
-    expect(html).toContain('href="x-safari-https://lowwin.shop/go"');
-    expect(html).toContain('Open in browser');
-    expect(html).toContain('Copy Telegram link');
-    expect(html).not.toContain('•••');
+    expect(html).toContain('Open in Browser');
   });
 
   it('sanitizes start before src, caps it at 64 and keeps the configured defaults optional', async () => {
@@ -47,14 +44,12 @@ describe('LowWin Telegram bridge', () => {
     const tag = 'a_-B' + '9'.repeat(60);
     expect(html).toContain(`href="tg://resolve?domain=ExampleBot&amp;start=${tag}"`);
     expect(html).toContain(`href="https://t.me/ExampleBot?start=${tag}"`);
-    expect(html).not.toContain('Open in browser');
+    expect(html).not.toContain('Open in Browser');
     expect(await render({ start: '!@', src: 'video 1' })).toContain('?start=video1"');
     expect(await render()).toContain('?start=default"');
   });
 
-  it('attempts the official app once in external Android browsers with an encoded HTTPS fallback', async () => {
-    const userAgent = 'Android Chrome';
-    browser.userAgent = userAgent;
+  it.each(['Android TikTok', 'Android Chrome'])('attempts the official app once in %s with an encoded HTTPS fallback', async userAgent => {
     const replace = vi.fn(() => { throw new Error('Blocked by WebView'); });
     vi.stubGlobal('navigator', { userAgent });
     vi.stubGlobal('window', { location: { replace } });
@@ -68,46 +63,15 @@ describe('LowWin Telegram bridge', () => {
     expect(replace).toHaveBeenCalledWith(`intent://resolve?domain=LowWinBot&start=video-1#Intent;scheme=tg;package=org.telegram.messenger;S.browser_fallback_url=${encodeURIComponent(web)};end`);
   });
 
-  it.each(['iPhone TikTok', 'iPad BytedanceWebview', 'iPod musical_ly', 'iPhone ByteLocale', 'Android TikTok'])('waits for a browser tap in %s and preserves only the sanitized tag', async userAgent => {
-    browser.userAgent = userAgent;
-    const location = { href: '', replace: vi.fn() };
-    vi.stubGlobal('navigator', { userAgent });
-    vi.stubGlobal('window', { location });
-    const html = await render({ src: 'vi deo-1!', next: 'https://example.com' });
-    const web = 'https://t.me/LowWinBot?start=video-1';
-    const href = userAgent.startsWith('Android')
-      ? `intent://lowwin.shop/go?start=video-1#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(web)};end`
-      : 'x-safari-https://lowwin.shop/go?start=video-1';
-    expect(html).toContain(`href="${href}"`);
-    expect(html).not.toContain('example.com');
-    expect(html.indexOf('Open in browser')).toBeLessThan(html.indexOf('Open in Telegram'));
-    browser.effects[0]();
-    expect(location.href).toBe('');
-    expect(location.replace).not.toHaveBeenCalled();
-  });
-
-  it('honors the actual TikTok webview if the initial request showed a desktop browser', async () => {
+  it.each(['iPhone TikTok', 'iPad BytedanceWebview', 'iPod musical_ly', 'iPhone ByteLocale'])('tries the native scheme in %s', async userAgent => {
     browser.userAgent = 'desktop';
     const location = { href: '', replace: vi.fn() };
-    vi.stubGlobal('navigator', { userAgent: 'Android TikTok' });
-    vi.stubGlobal('window', { location });
-    await render();
-    browser.effects[0]();
-    expect(location.href).toBe('');
-    expect(location.replace).not.toHaveBeenCalled();
-  });
-
-  it.each(['iPhone Safari', 'Android Chrome'])('shows a browser-first bio link without TikTok markers on %s and drops that flag on handoff', async userAgent => {
-    browser.userAgent = userAgent;
-    const replace = vi.fn();
     vi.stubGlobal('navigator', { userAgent });
-    vi.stubGlobal('window', { location: { replace } });
-    const html = await render({ browser: '1', start: 'tiktok_bio' });
-    expect(html).toContain('Open in browser');
-    expect(html).toContain('lowwin.shop/go?start=tiktok_bio');
-    expect(html).not.toContain('browser=1');
+    vi.stubGlobal('window', { location });
+    await render({ start: 'bio' });
     browser.effects[0]();
-    expect(replace).not.toHaveBeenCalled();
+    expect(location.href).toBe('tg://resolve?domain=LowWinBot&start=bio');
+    expect(location.replace).not.toHaveBeenCalled();
   });
 
   it.each(['iPhone Safari', 'desktop', 'desktop TikTok'])('redirects %s to HTTPS without an empty tag', async userAgent => {
