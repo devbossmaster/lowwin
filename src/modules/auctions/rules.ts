@@ -3,7 +3,7 @@ export const RULE_V2='lowest-unique-v2';
 export const RULE_V3='lowest-unique-v3';
 export const RULE_V4='lowest-unique-v4';
 export const RULE_V5='lowest-unique-v5';
-export const V5_MAX_DISTINCT_BIDS=200;
+export const V5_MAX_DISTINCT_BIDS=100;
 export const V5_MAX_BID_NUMBER='1000.00';
 export const isSubmissionFeeOnly=(ruleVersion?:string)=>ruleVersion===RULE_V4||ruleVersion===RULE_V5;
 export const usesDecimalBids=(ruleVersion:string)=>[RULE_V3,RULE_V4,RULE_V5].includes(ruleVersion);

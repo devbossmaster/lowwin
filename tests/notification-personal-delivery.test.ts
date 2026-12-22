@@ -15,8 +15,8 @@ beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('MINI_APP_URL','https://lowwin.tes
 afterEach(()=>vi.unstubAllEnvs());
 
 describe('private notification speed and recipient isolation',()=>{
- it('reserves personal capacity for committed deposits, purchases, winners and fee refunds',()=>{
-  expect(highPriorityKinds).toEqual(['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS','AUCTION_FEE_REFUNDED']);
+ it('reserves personal capacity for committed deposits, purchases and winners',()=>{
+  expect(highPriorityKinds).toEqual(['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS']);
   expect(highPriorityKinds).not.toContain('BROADCAST');expect(highPriorityKinds).not.toContain('CONTACT_CONFIRMED');
  });
  it('does not share one purchaser receipt or product photo with another recipient',async()=>{
@@ -35,7 +35,13 @@ describe('private notification speed and recipient isolation',()=>{
   await dispatchBatch(f.client,{api:{sendPhoto:send,sendMessage:send}} as never,{limit:1});
   expect(send).not.toHaveBeenCalled();expect(row).toMatchObject({state:'SKIPPED',lastError:'PRIVATE_CHAT_REQUIRED'});
  });
- it.each(['DEPOSIT_CREDITED','AUCTION_FEE_REFUNDED'])('sends the committed %s receipt without media preparation or media-cache database work',async kind=>{
+ it('skips a retired automatic refund alert without contacting Telegram',async()=>{
+  const row=job('refund','AUCTION_FEE_REFUNDED'),f=notificationDispatchFixture([row]),send=vi.fn();
+  await dispatchBatch(f.client,{api:{sendMessage:send,sendPhoto:send}} as never,{limit:1});
+  expect(row).toMatchObject({state:'SKIPPED',lastError:'NOTIFICATION_RETIRED'});expect(send).not.toHaveBeenCalled();expect(content).not.toHaveBeenCalled();
+ });
+ it('sends the committed deposit receipt without media preparation or media-cache database work',async()=>{
+  const kind='DEPOSIT_CREDITED';
   const row=job('receipt',kind),f=notificationDispatchFixture([row]),send=vi.fn(async()=>({message_id:2}));
   content.mockResolvedValue({userId:'player',kind:row.kind,title:'Deposit',body:'Credited',href:'/wallet'});
   await dispatchBatch(f.client,{api:{sendMessage:send,sendPhoto:vi.fn()}} as never,{limit:1});

@@ -6,7 +6,7 @@ import {notificationDatabasePathReady} from './notification-db-path';
 // Prisma DateTime columns store UTC timestamp values without a timezone.
 // Normalize database wall-clock expressions, independently of display time (EAT).
 export const expansionKinds=['GLOBAL_CAMPAIGN','AUCTION_FINALIZED','AUCTION_PARTICIPANTS','BROADCAST_DELETE'];
-export const highPriorityKinds=['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS','AUCTION_FEE_REFUNDED'];
+export const highPriorityKinds=['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS'];
 export type NotificationRecipient={telegramId:string;name:string;chatId:string|null;blocked:boolean|null};
 export type ClaimedNotification=Outbox&{leaseToken:string;leaseUntil:Date;broadcastRecipient?:NotificationRecipient|null};
 export type ClaimOptions={limit?:number;priority?:'high'|'bulk';kind?:string};

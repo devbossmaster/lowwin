@@ -4,8 +4,9 @@ import {automaticNotificationKinds,deliveryNotificationKinds,internalNotificatio
 import {resultRecipientIds,hasResultSubscription} from '../src/modules/notifications/result-audience';
 
 describe('finalized owner notification policy',()=>{
- it('permits committed refund notices with the automatic types and existing manual broadcast',()=>{
-  expect(automaticNotificationKinds).toContain('AUCTION_FEE_REFUNDED');
+ it('keeps only the current closing reminders and committed player notices',()=>{
+  expect(automaticNotificationKinds).not.toContain('AUCTION_FEE_REFUNDED');
+  expect(notificationRetired('AUCTION_FEE_REFUNDED')).toBe(true);
   expect(new Set(automaticNotificationKinds).size).toBe(automaticNotificationKinds.length);
   expect(deliveryNotificationKinds).toContain('BROADCAST');
   for(const kind of [...retiredPreStartReminderKinds,...retiredEndingReminderKinds]){
@@ -20,10 +21,10 @@ describe('finalized owner notification policy',()=>{
  });
  it('uses mutually exclusive remaining-time windows and never sends at zero',()=>{
   const now=new Date('2026-11-14T00:00Z'),hour=3_600_000;
-  expect(endingReminders.map(reminder=>reminder.maxMs)).toEqual([24*hour,6*hour,hour,hour/2]);
-  for(const remaining of [-1,0,1,hour/2,hour/2+1,hour,hour+1,6*hour,6*hour+1,24*hour,24*hour+1,48*hour]){
+  expect(endingReminders.map(reminder=>reminder.maxMs)).toEqual([4*hour,hour/2]);
+  for(const remaining of [-1,0,1,hour/2,hour/2+1,hour,4*hour,4*hour+1,6*hour,24*hour,48*hour]){
    const date=new Date(now.getTime()+remaining);
-   expect(endingReminders.filter(r=>endingReminderCurrent(r.kind,date,now))).toHaveLength(remaining>0&&remaining<=24*hour?1:0);
+   expect(endingReminders.filter(r=>endingReminderCurrent(r.kind,date,now))).toHaveLength(remaining>0&&remaining<=4*hour?1:0);
   }
   expect(endingReminderCurrent('AUCTION_ENDING',new Date(NaN),now)).toBe(false);
  });

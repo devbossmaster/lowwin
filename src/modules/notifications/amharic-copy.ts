@@ -78,6 +78,7 @@ const fallback:Record<string,{title:string;body:string}>={
  AUCTION_ENDING_12_HOURS:closingReminder,
  AUCTION_ENDING_6_HOURS:closingReminder,
  AUCTION_ENDING_1_HOUR:closingReminder,
+ AUCTION_ENDING_4_HOURS:closingReminder,
  AUCTION_ENDING_30_MINUTES:closingReminder,
  AUCTION_ENDED:{title:'ጨረታው ተጠናቋል',body:'ውጤቱን ለማየት ከታች ይጫኑ።'},
  AUCTION_PUBLISHED:{title:'🔥 አዲስ ጨረታ ተከፍቷል',body:'ዕቃውንና የጨረታውን ውሎች ይመልከቱ።'},

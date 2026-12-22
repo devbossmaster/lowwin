@@ -3,12 +3,12 @@ import {Prisma,type PrismaClient} from '@prisma/client';
 import {ensureWallet,seedPlatformAccounts} from './ledger';
 import {adjustAuctionHoldInTransaction} from './holds';
 
-type Refund={id:string;settlementId:string;userId:string;cashPoints:Prisma.Decimal;bonusPoints:Prisma.Decimal;holdPoints:Prisma.Decimal;auctionId:string;isDemo:boolean;testRunId:string|null};
+type Refund={id:string;settlementId:string;userId:string;cashPoints:Prisma.Decimal;bonusPoints:Prisma.Decimal;holdPoints:Prisma.Decimal;auctionId:string};
 /** A claimed row, ledger commit and completion marker share one transaction.
  * Crashes roll all three back. No Telegram/provider HTTP belongs here. */
 export async function processAuctionRefund(client:PrismaClient,auctionId?:string){
  return client.$transaction(async tx=>{
-  const rows=await tx.$queryRaw<Refund[]>`SELECT r.*,s."auctionId",a."isDemo",a."testRunId" FROM "AuctionRefund" r JOIN "AuctionSettlement" s ON s.id=r."settlementId" JOIN "Auction" a ON a.id=s."auctionId" WHERE r.status='PENDING' AND (${auctionId??null}::text IS NULL OR s."auctionId"=${auctionId??null}) ORDER BY r."createdAt",r.id FOR UPDATE OF a,r SKIP LOCKED LIMIT 1`;
+  const rows=await tx.$queryRaw<Refund[]>`SELECT r.*,s."auctionId" FROM "AuctionRefund" r JOIN "AuctionSettlement" s ON s.id=r."settlementId" JOIN "Auction" a ON a.id=s."auctionId" WHERE r.status='PENDING' AND (${auctionId??null}::text IS NULL OR s."auctionId"=${auctionId??null}) ORDER BY r."createdAt",r.id FOR UPDATE OF a,r SKIP LOCKED LIMIT 1`;
   const r=rows[0];if(!r)return {status:'idle' as const};
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wallet:${r.userId}`},0))`;
   const wallet=await ensureWallet(tx,r.userId);await seedPlatformAccounts(tx);
@@ -27,7 +27,6 @@ export async function processAuctionRefund(client:PrismaClient,auctionId?:string
    for(const u of uses)await tx.$executeRaw`INSERT INTO "DepositBonusRefund" (id,"refundId","bonusUseId","checkoutId","userId","amountCents","creditedCents","expiredCents","createdAt") VALUES (${randomUUID()},${r.id},${u.id},${u.checkoutId},${r.userId},${u.amountCents},${u.expiresAt>now?u.amountCents:0n},${u.expiresAt<=now?u.amountCents:0n},(${now} AT TIME ZONE 'UTC'))`;
   }
   await tx.$executeRaw`UPDATE "AuctionRefund" SET status='COMPLETED',"operationId"=${operationId},"releaseOperationId"=${releaseOperationId},"completedAt"=clock_timestamp() AT TIME ZONE 'UTC' WHERE id=${r.id} AND status='PENDING'`;
-  if(r.cashPoints.add(r.bonusPoints).gt(0)&&!r.isDemo&&!r.testRunId)await tx.outbox.createMany({data:[{key:`auction-refund:${r.id}:committed`,kind:'AUCTION_FEE_REFUNDED',settlementId:r.settlementId,payload:{refundId:r.id,auctionId:r.auctionId,settlementId:r.settlementId,recipientUserId:r.userId}}],skipDuplicates:true});
   return {status:'refunded' as const,refundId:r.id,auctionId:r.auctionId};
  },{maxWait:10000,timeout:30000});
 }

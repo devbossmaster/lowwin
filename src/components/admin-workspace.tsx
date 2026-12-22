@@ -153,27 +153,19 @@ export function AdminWorkspace({path}:{path:string[]}){
       {canConfigureBroadcast&&<div className="auction-manage-form" hidden={manageTab!=='broadcastSchedule'}>
         <form key={`broadcast-plan:${item.broadcastPlan?.version??0}`} className="admin-form admin-auto-broadcast-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{
           event.preventDefault();
-          const fields=new FormData(event.currentTarget),rawInterval=String(fields.get('intervalMinutes')??'').trim();
-          const intervalMinutes=rawInterval?Number(rawInterval):null;
-          const dailyTimes=String(fields.get('dailyTimes')??'').split(',').map(value=>value.trim()).filter(Boolean);
+          const fields=new FormData(event.currentTarget);
           run('auctionBroadcastSchedule',async()=>{
-            if(rawInterval&&!Number.isInteger(intervalMinutes))throw Error('Enter the repeat interval as a whole number of minutes.');
             await save('auctionBroadcastSchedule',{
-              auctionId,version:item.broadcastPlan?.version??0,enabled:fields.get('enabled')==='on',intervalMinutes,dailyTimes,reason:fields.get('reason'),
+              auctionId,version:item.broadcastPlan?.version??0,enabled:fields.get('enabled')==='on',reason:fields.get('reason'),
             },'Automatic broadcast settings saved.');
             void primary.reload();
           });
         }}>
-          <h3>Automatic auction broadcasts</h3>
-          <p id="auto-broadcast-help">Enable or pause automatic promotional messages for this auction. The regular start and closing notices follow this switch; result announcements are unchanged. Repeat intervals and daily times add more promotions.</p>
-          <label className="admin-auto-broadcast-toggle"><input type="checkbox" name="enabled" defaultChecked={item.broadcastPlan?.enabled??true}/><span>Send automatic promotional broadcasts</span></label>
-          <div className="admin-auto-broadcast-fields">
-            <label>Repeat every (minutes)<input type="number" name="intervalMinutes" min={15} max={1440} step={1} defaultValue={item.broadcastPlan?.intervalMinutes??''} placeholder="Optional"/></label>
-            <label>Also send at daily times (EAT)<input type="text" name="dailyTimes" defaultValue={(item.broadcastPlan?.dailyTimes??[]).join(', ')} placeholder="09:00, 18:30"/></label>
-          </div>
-          <small>Times use Ethiopia time (UTC+03:00), in 24-hour format. Repeat intervals can be 15–1,440 minutes. Leave both schedule fields blank to keep only the regular start and closing notices.</small>
+          <h3>Automatic auction notifications</h3>
+          <p id="auto-broadcast-help">Send one notice when the auction is listed, then reminders at 4 hours and 30 minutes before it ends. Result announcements are unchanged.</p>
+          <label className="admin-auto-broadcast-toggle"><input type="checkbox" name="enabled" defaultChecked={item.broadcastPlan?.enabled??true}/><span>Send the listing and closing reminders</span></label>
           <label>Reason<textarea name="reason" required minLength={5} maxLength={500}/></label>
-          <button type="submit" disabled={busy} aria-busy={pendingAction==='auctionBroadcastSchedule'}>{pendingAction==='auctionBroadcastSchedule'?'Saving…':'Save broadcast settings'}</button>
+          <button type="submit" disabled={busy} aria-busy={pendingAction==='auctionBroadcastSchedule'}>{pendingAction==='auctionBroadcastSchedule'?'Saving…':'Save notification settings'}</button>
         </form>
       </div>}
       <div className="auction-manage-form"><form hidden={manageTab!=='fee'} className="admin-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{event.preventDefault();const f=new FormData(event.currentTarget);run('fee',async()=>{await save('fee',{auctionId,version:item.controlVersion,feePoints:f.get('feePoints'),reason:f.get('reason')})})}}><h3>Submission fee</h3>{isSubmissionFeeOnly(item.terms?.ruleVersion)?<label>Fee per accepted bid (ETB)<input name="feePoints" inputMode="decimal" pattern="(0|[1-9][0-9]{0,8})([.][0-9]{1,2})?" defaultValue={item.feeRevisions?.[0]?.feePoints??item.terms?.entryFeePoints} required/></label>:<><p>This auction uses its original bid-hold rules. Only removal of its extra fee is supported.</p><input type="hidden" name="feePoints" value="0"/></>}<label>Reason<textarea name="reason" required maxLength={1000}/></label><button disabled={busy} aria-busy={pendingAction==='fee'}>{pendingAction==='fee'?'Updating fee…':'Apply to future bids'}</button></form><form hidden={manageTab!=='deadline'} className="admin-form" onChange={()=>setKey(crypto.randomUUID())} onSubmit={event=>{

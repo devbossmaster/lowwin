@@ -1,12 +1,12 @@
 import {Prisma} from '@prisma/client';
-import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind,upcomingReminder} from './policy';
+import {endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind} from './policy';
 
 export const historyDeliveryKinds = [
-  'BROADCAST','AUCTION_PUBLISHED','AUCTION_ENDED',upcomingPublicationKind,upcomingReminder.kind,
+  'BROADCAST','AUCTION_PUBLISHED','AUCTION_ENDED',upcomingPublicationKind,
   ...retiredPreStartReminderKinds,
   ...retiredEndingReminderKinds,
   ...endingReminders.map(reminder=>reminder.kind),
-  'AUCTION_STARTING_SOON','AUCTION_RESULT',
+  'AUCTION_STARTING_SOON','AUCTION_RESULT','AUCTION_FEE_REFUNDED',
 ];
 export const historyKind = Prisma.sql`CASE
   WHEN r.kind='GLOBAL_CAMPAIGN' THEN r.payload->>'deliveryKind'
@@ -15,10 +15,13 @@ export const historyKind = Prisma.sql`CASE
 
 // Show public campaigns and aggregate their Telegram deliveries under the root.
 export const isNotificationHistoryRow = Prisma.sql`
-  r."testRunId" IS NULL AND COALESCE(r.payload->>'rootKey',r.key)=r.key
-  AND r.payload->>'recipientUserId' IS NULL AND r.key NOT LIKE '%:user:%'
-  AND (r.kind<>'GLOBAL_CAMPAIGN' OR r.payload->>'cursor' IS NULL)
-  AND ${historyKind} IN (${Prisma.join(historyDeliveryKinds)})`;
+  r."testRunId" IS NULL AND (
+    (COALESCE(r.payload->>'rootKey',r.key)=r.key
+      AND r.payload->>'recipientUserId' IS NULL AND r.key NOT LIKE '%:user:%'
+      AND (r.kind<>'GLOBAL_CAMPAIGN' OR r.payload->>'cursor' IS NULL)
+      AND ${historyKind} IN (${Prisma.join(historyDeliveryKinds)})
+    ) OR r.kind='AUCTION_FEE_REFUNDED'
+  )`;
 
 export const isManagedBroadcast = Prisma.sql`
   (r.kind='GLOBAL_CAMPAIGN' AND r.payload->>'deliveryKind'='BROADCAST'

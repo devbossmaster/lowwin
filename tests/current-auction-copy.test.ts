@@ -7,7 +7,7 @@ import {defaultHomeCopy,resolveHomeCopy} from '../src/components/home-copy';
 import {AuctionRule,ResultExplanation} from '../src/components/auction-rule';
 import {MiniLocaleProvider} from '../src/components/mini-locale';
 import {botHelp} from '../src/content/bot-help';
-import {V5_NUMBER_TERMS,V4_NUMBER_TERMS} from '../src/modules/auctions/rules';
+import {V5_MAX_DISTINCT_BIDS,V5_NUMBER_TERMS,V4_NUMBER_TERMS} from '../src/modules/auctions/rules';
 
 describe('current auction and homepage policy copy',()=>{
  it('replaces old built-in campaign copy while retaining a genuinely custom campaign',()=>{
@@ -21,7 +21,7 @@ describe('current auction and homepage policy copy',()=>{
   expect(refunds.en).toContain('Cash payments return as cash');expect(refunds.en).toContain('original expiry');expect(refunds.am).toContain('ጥሬ ገንዘብ');expect(refunds.am).toContain('የማብቂያ ጊዜ');
   expect(faqEntries.find(entry=>entry.id==='fallback')!.answer.en).toContain('A repeated number never wins');
   expect(document).toContain('Consecutive numbers are allowed');expect(document).toContain('ተከታታይ ቁጥሮች ይፈቀዳሉ');expect(document).not.toMatch(/leave a gap|four consecutive|skip 1\.04/i);
-  expect(V5_NUMBER_TERMS).toContain('Consecutive numbers are allowed');expect(V5_NUMBER_TERMS).not.toContain('leave a gap');expect(V4_NUMBER_TERMS).toContain('leave a gap');
+  expect(V5_MAX_DISTINCT_BIDS).toBe(100);expect(V5_NUMBER_TERMS).toContain('Up to 100 different numbers per person');expect(V5_NUMBER_TERMS).toContain('Consecutive numbers are allowed');expect(V5_NUMBER_TERMS).not.toContain('leave a gap');expect(V4_NUMBER_TERMS).toContain('leave a gap');
  });
  it('recognizes retired managed policy so saved content cannot restore it',()=>{
   expect(retiredAuctionPolicy({en:'Accepted fees are non-refundable, including cancellation.'})).toBe(true);

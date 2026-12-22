@@ -7,13 +7,13 @@ import {auctionMaintenanceHalted,lockAuctionMaintenance,readAuctionMaintenance} 
 import {broadcastMiniAppPath,broadcastButtonLabel} from '@/lib/broadcast-link';
 import {resultRecipientIds} from './result-audience';
 import {promotionNow,readAuctionPromotion,auctionPromotionIssue} from './auction-promotion';
-import {auctionOpeningScanGraceMs,endingReminders,endingReminder,endingReminderCurrent,isAutomaticAuctionPromotionKind,notificationRetired,upcomingPublicationKind,upcomingReminder,upcomingReminderCurrent} from './policy';
+import {endingReminders,endingReminder,endingReminderCurrent,isAutomaticAuctionPromotionKind,notificationRetired,upcomingPublicationKind} from './policy';
 import {auctionPromotionText} from './amharic-copy';
 import {AUTOMATIC_PROMOTION_EXPIRED,DEADLINE_SUPERSEDED,campaignLockKey,campaignRootKey,campaignRetirement} from './campaign-control';
-import {automaticBroadcastLifetimeMs,dueAuctionBroadcastMinute} from './auction-broadcast-schedule';
+import {automaticBroadcastLifetimeMs} from './auction-broadcast-schedule';
 
 type Tx=Prisma.TransactionClient;
-export const telegramKinds=['AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,...endingReminders.map(r=>r.kind),'AUCTION_ENDED','DEPOSIT_CREDITED','BROADCAST'];
+export const telegramKinds=['AUCTION_PUBLISHED',upcomingPublicationKind,...endingReminders.map(r=>r.kind),'AUCTION_ENDED','DEPOSIT_CREDITED','BROADCAST'];
 /** Only a published product's own local image may accompany its auction alert. */
 export function auctionNotificationImagePath(presentation:unknown,productPath?:string){
  const image=typeof presentation==='object'&&presentation!==null&&'images' in presentation&&Array.isArray(presentation.images)?presentation.images[0]:null;
@@ -40,6 +40,7 @@ export async function expandCampaign(tx:Tx,row:Outbox,campaignLockHeld=false){
   await tx.outbox.update({where:{id:row.id},data:{state:'SKIPPED',lastError:reason}});
   return 0;
  }
+ if(p.automaticPromotion===true&&p.deliveryKind==='BROADCAST')return skip('AUTOMATIC_PROMOTION_RETIRED');
  if(notificationRetired(p.deliveryKind??row.kind)){await tx.outbox.update({where:{id:row.id},data:{state:'SKIPPED',lastError:'NOTIFICATION_RETIRED'}});return 0}
  const deliveryKind=p.deliveryKind??row.kind;
  if(p.automaticPromotion){
@@ -69,6 +70,7 @@ export async function expandCampaign(tx:Tx,row:Outbox,campaignLockHeld=false){
  if(row.kind==='AUCTION_FINALIZED'||p.deliveryKind==='AUCTION_ENDED'){
   const settlement=p.auctionId?await tx.auctionSettlement.findUnique({where:{auctionId:p.auctionId},select:{id:true,outcome:true,publication:{select:{publishedAt:true}}}}):null;
   if(!settlement?.publication||p.settlementId&&p.settlementId!==settlement.id||row.settlementId&&row.settlementId!==settlement.id){await tx.outbox.update({where:{id:row.id},data:{state:'SKIPPED',lastError:'RESULT_NOT_PUBLISHED'}});return 0}
+  if(settlement.outcome==='CANCELLED')return skip('CANCELLATION_NOTICE_RETIRED');
   rootKey=`settlement:${settlement.id}:ended`;resultSettlementId=settlement.id;before=settlement.publication.publishedAt;
  }
  // Only reachable non-staff recipients enter fan-out. A later block or role
@@ -107,37 +109,15 @@ export async function scheduleGlobalAlerts(client:PrismaClient){
      AND NOT EXISTS(SELECT 1 FROM "PublicAuctionResult" r WHERE r."auctionId"=a.id)
    ), due AS (
     SELECT a.id,a.now,a."autoPlanVersion",r.kind,'global:'||r.prefix||':'||a.id||':v'||a."controlVersion" AS key,
-      NULL::timestamp AS "scheduledStartAt",a."endsAt" AS "scheduledEndsAt"
+      a."endsAt" AS "scheduledEndsAt"
     FROM available a JOIN (VALUES ${endingWindows}) r(kind,prefix,minimum,maximum)
       ON a."endsAt">a.now+r.minimum*INTERVAL '1 millisecond' AND a."endsAt"<=a.now+r.maximum*INTERVAL '1 millisecond'
     WHERE a."startsAt"<=a.now
-    UNION ALL
-    SELECT a.id,a.now,a."autoPlanVersion",'AUCTION_PUBLISHED','global:published:'||a.id,NULL::timestamp,NULL::timestamp
-    FROM available a JOIN "Category" pc ON pc.id=a."productCategoryId" AND pc.visible
-    LEFT JOIN "Category" ac ON ac.id=a."categoryId"
-    WHERE a."publishedAt"<a."startsAt" AND a."startsAt"<=a.now
-      AND a."startsAt">a.now-${auctionOpeningScanGraceMs}*INTERVAL '1 millisecond'
-      AND a."endsAt">a.now AND a.slug IS NOT NULL AND a."publicCode">0
-      AND COALESCE(ac.visible,true)
-    UNION ALL
-    SELECT a.id,a.now,a."autoPlanVersion",${upcomingReminder.kind}::text,${upcomingReminder.keyPrefix}||a.id,a."startsAt",NULL::timestamp
-    FROM available a JOIN "Category" pc ON pc.id=a."productCategoryId" AND pc.visible
-    LEFT JOIN "Category" ac ON ac.id=a."categoryId"
-    WHERE NOT a."isDemo" AND a."endsAt">a."startsAt" AND a.slug IS NOT NULL AND a."publicCode">0
-      AND COALESCE(ac.visible,true)
-      AND a."startsAt"<=a.now+${upcomingReminder.leadMs}*INTERVAL '1 millisecond'
-      AND a."startsAt">a.now+${upcomingReminder.leadMs-upcomingReminder.scanGraceMs}*INTERVAL '1 millisecond'
-      AND a."publishedAt"<=a."startsAt"-${upcomingReminder.leadMs}*INTERVAL '1 millisecond'
-      AND NOT (
-       a."publishedAt">=a."startsAt"-${upcomingReminder.leadMs+upcomingReminder.scanGraceMs}*INTERVAL '1 millisecond'
-       AND EXISTS(SELECT 1 FROM "Outbox" o WHERE o.key='global:upcoming-published:'||a.id)
-      )
    )
    INSERT INTO "Outbox" (id,key,kind,payload,"createdAt","nextAttemptAt")
    SELECT gen_random_uuid()::text,due.key,'GLOBAL_CAMPAIGN',jsonb_strip_nulls(jsonb_build_object(
     'auctionId',due.id,'deliveryKind',due.kind,'rootKey',due.key,'autoPlanVersion',due."autoPlanVersion",
     'audienceBefore',to_char(due.now,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-    'scheduledStartAt',to_char(due."scheduledStartAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
     'scheduledEndsAt',to_char(due."scheduledEndsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
    )),due.now,due.now
    FROM due WHERE NOT EXISTS(SELECT 1 FROM "Outbox" existing WHERE existing.key=due.key)
@@ -152,87 +132,7 @@ function promotionTitle(value:unknown){
  return /\p{Script=Ethiopic}/u.test(title)?title:'';
 }
 
-/** Queue a due per-auction promotion as a durable Telegram campaign root. */
-export async function scheduleAutomaticAuctionBroadcasts(client:PrismaClient){
- return client.$transaction(async tx=>{
-  await lockAuctionMaintenance(tx);
-  if((await readAuctionMaintenance(tx)).halted)return 0;
-  const [scheduler]=await tx.$queryRaw<{locked:boolean}[]>`SELECT pg_try_advisory_xact_lock(hashtextextended('lowwin:automatic-broadcast-scan',0)) AS locked`;
-  if(!scheduler?.locked)return 0;
-  const now=await promotionNow(tx);
-  const where:Prisma.AuctionBroadcastPlanWhereInput={
-   enabled:true,enabledAt:{not:null},
-   OR:[{intervalMinutes:{not:null}},{dailyTimes:{isEmpty:false}}],
-   auction:{is:{status:{in:['LIVE','SCHEDULED']},publishedAt:{not:null},endsAt:{gt:now},isDemo:false,testRunId:null,settlement:{is:null},result:{is:null}}},
-  };
-  let queued=0,cursor:string|undefined;
-  for(;;){
-   const plans=await tx.auctionBroadcastPlan.findMany({
-    where:cursor?{...where,auctionId:{gt:cursor}}:where,
-    select:{auctionId:true,enabled:true,intervalMinutes:true,dailyTimes:true,version:true,enabledAt:true},
-    orderBy:{auctionId:'asc'},take:250,
-   });
-   if(!plans.length)break;
-   cursor=plans.at(-1)!.auctionId;
-   const due:{plan:(typeof plans)[number];scheduledAt:Date;key:string}[]=[];
-   for(const plan of plans){
-    const scheduledAt=dueAuctionBroadcastMinute(plan,now);
-    if(!scheduledAt)continue;
-    const key=`auto-auction-broadcast:${plan.auctionId}:v${plan.version}:${scheduledAt.toISOString()}`;
-    due.push({plan,scheduledAt,key});
-   }
-   if(due.length){
-    const existing=new Set((await tx.outbox.findMany({where:{key:{in:due.map(item=>item.key)}},select:{key:true}})).map(row=>row.key));
-    const versions=Prisma.join(due.map(({plan})=>Prisma.sql`(${plan.auctionId}::text,${String(plan.version)}::text)`));
-    // A slow fan-out stays one campaign per auction. Stale or disabled plans
-    // never hold up the current version, and this check stays one DB round trip.
-    const activeRows=await tx.$queryRaw<{auctionId:string;version:string}[]>`
-     SELECT DISTINCT root.payload->>'auctionId' AS "auctionId",root.payload->>'autoPlanVersion' AS version
-     FROM "Outbox" root
-     WHERE root.kind='GLOBAL_CAMPAIGN' AND root.payload->>'rootKey'=root.key
-      AND root.payload->>'automaticPromotion'='true'
-      AND (root.payload->>'auctionId',root.payload->>'autoPlanVersion') IN (VALUES ${versions})
-      AND root."createdAt">=(${new Date(now.getTime()-automaticBroadcastLifetimeMs).toISOString()}::timestamptz AT TIME ZONE 'UTC')
-      AND COALESCE(root."lastError",'') NOT IN ('CAMPAIGN_STOPPED','SUPERSEDED_BY_DEADLINE_CHANGE','AUTOMATIC_PROMOTION_EXPIRED')
-      AND (root.state='PENDING' OR root.state='SENT' AND EXISTS (
-       SELECT 1 FROM "Outbox" delivery WHERE delivery.payload->>'rootKey'=root.key
-        AND delivery."testRunId" IS NULL AND delivery.state='PENDING'))`;
-    const active=new Set(activeRows.map(row=>`${row.auctionId}:${row.version}`));
-    const candidates=due.filter(({plan,key})=>!existing.has(key)&&!active.has(`${plan.auctionId}:${plan.version}`));
-    if(!candidates.length){if(plans.length<250)break;continue}
-    const auctions=await tx.auction.findMany({
-     where:{id:{in:candidates.map(({plan})=>plan.auctionId)}},
-     select:{id:true,slug:true,publicCode:true,status:true,startsAt:true,endsAt:true,publishedAt:true,isDemo:true,testRunId:true,presentation:true,category:{select:{visible:true}},settlement:{select:{id:true}},result:{select:{id:true}},product:{select:{title:true,titleAm:true,visible:true,category:{select:{visible:true}},images:{orderBy:{sortOrder:'asc'},take:1,select:{path:true}}}}},
-    });
-    const auctionById=new Map(auctions.map(auction=>[auction.id,auction]));
-    const campaigns:Prisma.OutboxCreateManyInput[]=[];
-    for(const {plan,scheduledAt,key} of candidates){
-     const auction=auctionById.get(plan.auctionId);
-     if(auctionPromotionIssue(auction??null,now)||!auction?.startsAt||!auction.endsAt)continue;
-     const presentation=auction.presentation as {titleAm?:unknown}|null;
-     const title=promotionTitle(presentation?.titleAm)||promotionTitle(auction.product?.titleAm)||'LowWin';
-     const imagePath=auctionNotificationImagePath(auction.presentation,auction.product?.images[0]?.path);
-     const upcoming=auction.startsAt>now;
-     const target=upcoming?auction.startsAt:auction.endsAt;
-     const href=`/auctions/${auction.slug}`;
-     const buttonLabel='View auction';
-     const body=auctionPromotionText(title,target,now,upcoming?'starts':'ends');
-     const payload:CampaignPayload={
-      auctionId:plan.auctionId,body,promotionTitle:title,...(imagePath?{imagePath}:{}),href,buttonLabel,telegramOnly:true,
-      automaticPromotion:true,planVersion:plan.version,
-      scheduledEndsAt:auction.endsAt.toISOString(),
-      scheduledExpiresAt:new Date(scheduledAt.getTime()+automaticBroadcastLifetimeMs).toISOString(),
-      autoPlanVersion:plan.version,deliveryKind:'BROADCAST',audienceBefore:now.toISOString(),rootKey:key,
-     };
-     campaigns.push({key,kind:'GLOBAL_CAMPAIGN',payload:payload as Prisma.InputJsonObject});
-    }
-    if(campaigns.length)queued+=(await tx.outbox.createMany({data:campaigns,skipDuplicates:true})).count;
-   }
-   if(plans.length<250)break;
-  }
-  return queued;
- },{maxWait:5000,timeout:30000});
-}
+/** Automatic auction notices use only the publication and closing-window policy. */
 
 export async function campaignContent(tx:Tx,row:Pick<Outbox,'kind'|'payload'>){
  const p=row.payload as CampaignPayload;if(!p.recipientUserId||!telegramKinds.includes(row.kind))return null;
@@ -276,24 +176,19 @@ export async function campaignContent(tx:Tx,row:Pick<Outbox,'kind'|'payload'>){
  if(row.kind==='AUCTION_ENDED'){
   const settlement=a.settlement;
   if(!settlement?.publication||settlement.publication.publishedAt>now||settlement.completedAt>now||!a.endsAt||a.endsAt>now||!['CLOSED','CANCELLED'].includes(a.status)||p.settlementId&&p.settlementId!==settlement.id||a.publicCode===null)return null;
+  if(settlement.outcome==='CANCELLED')return null;
   // Publication freezes the product image in its durable root intent. Later
   // Winners-only banners/photos neither change queued messages nor resend them.
   if(p.imagePath!==undefined){base.imagePath=auctionNotificationImagePath({images:[{path:p.imagePath}]});base.imageId=auctionNotificationImageId({images:[{path:p.imagePath}]})}
-  if(settlement.outcome==='CANCELLED'){
-   const title=prefix+'ጨረታው ተሰርዟል / Auction cancelled',body=`የ${shortItem} ጨረታ ተሰርዟል። የተከፈሉ ክፍያዎች መመለሻ ሁኔታን በዋሌትዎ ይመልከቱ።\nThis auction was cancelled. Check your wallet for the committed refund status.`;
-   return {...base,title,body,telegramCaption:`${title}\n\n${body}`,buttonLabel:'ዝርዝሩን ይመልከቱ',href:`/auctions/${a.slug}`};
-  }
   const heading=prefix+'ጨረታው ተጠናቋል',body=`የ${shortItem} ጨረታ ተጠናቋል። ውጤቱን ለማየት ከታች ይጫኑ።`;
   return {...base,title:heading,body,telegramCaption:`${heading}\n\n${body}`,buttonLabel:'ውጤቱን ይመልከቱ',href:`/winners/${a.publicCode}`};
  }
  if(!['LIVE','SCHEDULED'].includes(a.status)||!a.product?.visible||!a.endsAt||a.endsAt<=now)return null;
- if(row.kind===upcomingPublicationKind||row.kind===upcomingReminder.kind){
-  if(a.isDemo||a.settlement||!a.publicCode||!a.startsAt||a.startsAt<=now||a.endsAt<=a.startsAt||a.category?.visible===false||a.product.category?.visible===false)return null;
-  const reminder=row.kind===upcomingReminder.kind;
-  if(reminder?!upcomingReminderCurrent(a.startsAt,a.publishedAt,p.scheduledStartAt,now):a.startsAt.getTime()-a.publishedAt.getTime()<upcomingReminder.leadMs)return null;
-  const title=reminder?'ጨረታው ሊጀምር ከ1 ቀን ያነሰ ጊዜ ቀርቷል':'አዲስ መጪ ጨረታ';
-  const body=`${shortItem}\nየመክፈቻ ጊዜ፦ ${formatAddisTimestamp(a.startsAt,'am-ET')}`;
-  return {...base,...action,title,body,telegramCaption:`⏰ ${title}\n\n${body}`};
+ if(row.kind===upcomingPublicationKind){
+  if(a.isDemo||a.settlement||!a.publicCode||!a.startsAt||a.endsAt<=a.startsAt||a.category?.visible===false||a.product.category?.visible===false)return null;
+  const upcoming=a.startsAt>now,title=upcoming?'አዲስ መጪ ጨረታ':'🔥 አዲስ ጨረታ ተጀምሯል';
+  const body=upcoming?`${shortItem}\nየመክፈቻ ጊዜ፦ ${formatAddisTimestamp(a.startsAt,'am-ET')}`:`${shortItem}\nዕቃውንና የጨረታውን ውሎች ይመልከቱ።`;
+  return {...base,...action,title,body,telegramCaption:`${upcoming?'⏰ ':'🔥 '}${title}\n\n${body}`};
  }
  const reminder=endingReminder(row.kind);
  if(reminder){

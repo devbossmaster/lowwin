@@ -3,7 +3,7 @@ import {CAMPAIGN_STOPPED,DEADLINE_SUPERSEDED,campaignRootKey} from './campaign-c
 import {recordNotificationTiming} from './diagnostics';
 import type {ClaimedNotification} from './leases';
 import {notificationDatabasePathReady,notificationSendCapacityReady} from './notification-db-path';
-import {endingReminder,isAutomaticAuctionPromotionKind,notificationRetired,upcomingPublicationKind,upcomingReminder} from './policy';
+import {endingReminder,isAutomaticAuctionPromotionKind,notificationRetired,upcomingPublicationKind} from './policy';
 import type {TelegramSendGrant,TelegramSendReservation} from './telegram-rate';
 
 export type RecipientGate={telegramId:string;chatId:string;userId?:string;excludeStaff?:boolean};
@@ -35,7 +35,6 @@ function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:Re
   payloadUserId:p.recipientUserId,auctionId:p.auctionId,bidId,batchId:p.batchId,checkoutId:p.checkoutId,
   intentId:p.intentId,settlementId:p.settlementId,refundId:p.refundId,botId,chapaMode,automaticPromotion,scheduledPromotion:p.automaticPromotion===true,autoPlanVersion:p.autoPlanVersion??0,
   scheduledEndsAt:p.scheduledEndsAt,scheduledExpiresAt:p.scheduledExpiresAt,
-  scheduledStartAt:p.scheduledStartAt,upcomingLeadMs:upcomingReminder.leadMs,upcomingGraceMs:upcomingReminder.deliveryGraceMs,
   reminderMinMs:reminder?.minMs,reminderMaxMs:reminder?.maxMs,
  };
  return {p,reminder,bidId,botId,chapaMode,rootKey,command};
@@ -43,8 +42,7 @@ function gateParameters(row:ClaimedNotification,logicalKey?:string,recipient?:Re
 
 const eligibleUpcomingPublication=Prisma.sql`
  a.status IN ('LIVE','SCHEDULED') AND NOT a."isDemo" AND a."testRunId" IS NULL
- AND a."publishedAt"<=stamp.now AND a."startsAt">stamp.now AND a."endsAt">a."startsAt"
- AND a."startsAt">=a."publishedAt"+${upcomingReminder.leadMs}*interval '1 millisecond'
+ AND a."publishedAt"<=stamp.now AND a."endsAt">stamp.now AND a."endsAt">a."startsAt"
  AND a."publicCode">0 AND a.slug IS NOT NULL AND pc.visible AND COALESCE(ac.visible,true)
  AND NOT EXISTS(SELECT 1 FROM "PublicAuctionResult" r WHERE r."auctionId"=a.id)`;
 
@@ -148,12 +146,6 @@ export async function beforeNotificationSend(client:PrismaClient,row:ClaimedNoti
      SELECT 1 FROM "Auction" a JOIN "Product" product ON product.id=a."productId" AND product.visible
      JOIN "Category" pc ON pc.id=product."categoryId" LEFT JOIN "Category" ac ON ac.id=a."categoryId"
      WHERE a.id=${p.auctionId??null} AND ${eligibleUpcomingPublication}
-    ) THEN 'AUCTION_RETIRED'
-    WHEN ${row.kind===upcomingReminder.kind} AND NOT EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null}
-     AND to_char(a."startsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')=${p.scheduledStartAt??null}
-     AND a."publishedAt"<=a."startsAt"-${upcomingReminder.leadMs}*interval '1 millisecond'
-     AND a."startsAt"<=stamp.now+${upcomingReminder.leadMs}*interval '1 millisecond'
-     AND a."startsAt">stamp.now+${upcomingReminder.leadMs-upcomingReminder.deliveryGraceMs}*interval '1 millisecond'
     ) THEN 'AUCTION_RETIRED'
     WHEN ${!!reminder&&!!p.auctionId} AND NOT EXISTS(SELECT 1 FROM "Auction" a WHERE a.id=${p.auctionId??null}
      AND a.status IN ('LIVE','SCHEDULED') AND a."startsAt"<=stamp.now AND a."endsAt">stamp.now+${reminder?.minMs??0}*interval '1 millisecond' AND a."endsAt"<=stamp.now+${reminder?.maxMs??0}*interval '1 millisecond') THEN 'AUCTION_RETIRED'

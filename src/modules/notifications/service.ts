@@ -1,11 +1,11 @@
-import {campaignContent,scheduleAutomaticAuctionBroadcasts,scheduleGlobalAlerts,telegramKinds} from './campaigns';
+import {campaignContent,scheduleGlobalAlerts,telegramKinds} from './campaigns';
 import {Prisma,type Outbox,type PrismaClient} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {InputFile} from 'grammy';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import sharp from 'sharp';
-import {notificationRetired,endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind,upcomingReminder} from './policy';
+import {notificationRetired,endingReminders,retiredEndingReminderKinds,retiredPreStartReminderKinds,upcomingPublicationKind} from './policy';
 import {privateNotificationContent} from './private-content';
 import {telegramPhotoFrame} from './telegram-photo-frame';
 import {CAMPAIGN_STOPPED,DEADLINE_SUPERSEDED} from './campaign-control';
@@ -38,7 +38,7 @@ export async function notificationPhoto(tx:DB,imageId:string|undefined,defaultIm
 }
 export async function notificationContent(tx:DB,row:Pick<Outbox,'kind'|'payload'>&Partial<Pick<Outbox,'key'>>){
  if(notificationRetired(row.kind))return null;
- if(['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS','AUCTION_FEE_REFUNDED'].includes(row.kind))return privateNotificationContent(tx,row);
+ if(['DEPOSIT_CREDITED','BID_ACCEPTED','WINNER_CONGRATULATIONS'].includes(row.kind))return privateNotificationContent(tx,row);
  return telegramKinds.includes(row.kind)?campaignContent(tx,row):null;
 }
 export async function materializeAlert(tx:DB,row:Pick<Outbox,'key'|'kind'|'payload'>&Partial<Pick<Outbox,'testRunId'>>,prepared?:Awaited<ReturnType<typeof notificationContent>>){
@@ -75,13 +75,12 @@ export async function enqueueAlert(tx:DB,input:{key:string;kind:string;auctionId
  await materializeAlert(tx,row);return row;
 }
 export async function scheduleAlerts(client:PrismaClient){
- const [standard,custom]=await Promise.all([scheduleGlobalAlerts(client),scheduleAutomaticAuctionBroadcasts(client)]);
- return standard+custom;
+ return scheduleGlobalAlerts(client);
 }
 export {dispatchOne,dispatchBatch,expandPendingCampaigns} from './dispatch';
 
 const endingKinds=[...endingReminders.map(reminder=>reminder.kind),...retiredEndingReminderKinds];
-const promotionKinds=['AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,...retiredPreStartReminderKinds,...endingKinds,'GLOBAL_CAMPAIGN'];
+const promotionKinds=['AUCTION_PUBLISHED',upcomingPublicationKind,...retiredPreStartReminderKinds,...endingKinds,'GLOBAL_CAMPAIGN'];
 const safeDeleteWindowMs=47*60*60*1000;
 
 async function retireAuctionNotifications(tx:DB,auctionId:string,now:Date,endingOnly:boolean){

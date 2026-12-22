@@ -37,7 +37,7 @@ const purchaseCostEtb=z.string().trim().regex(/^\d{1,9}(\.\d{1,2})?$/,'Enter a p
 const deliveryInput={key,auctionId:z.string().uuid(),version:z.number().int().min(0),reason};
 const schemas={
  auctionBroadcast:z.object({key,reason,auctionId:z.string().uuid(),draftHash:z.string().length(64),text:broadcastText.optional(),buttonLabel:broadcastLabel.optional(),imageId:z.string().uuid().nullable().optional(),confirmation:z.literal('SEND')}).strict(),
- auctionBroadcastSchedule:z.object({key,reason,auctionId:z.string().uuid(),version:z.number().int().min(0),enabled:z.boolean(),intervalMinutes:z.number().int().min(15).max(1440).nullable(),dailyTimes:z.array(z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)).max(12)}).strict().refine(value=>new Set(value.dailyTimes).size===value.dailyTimes.length,'Remove duplicate broadcast times.'),
+ auctionBroadcastSchedule:z.object({key,reason,auctionId:z.string().uuid(),version:z.number().int().min(0),enabled:z.boolean()}).strict(),
  broadcast:z.object({key,reason,text:broadcastText,auctionCode:z.string().regex(/^[1-9]\d{0,8}$/).optional(),imageId:z.string().uuid().optional(),buttonLabel:broadcastLabel.optional(),miniAppPath:z.string().max(100).refine(v=>{try{broadcastMiniAppPath(v);return true}catch{return false}},'Choose a supported Mini App page.').optional(),confirmation:z.literal('SEND')}).strict(),
  suspend:z.object({key,userId:uid,suspended:z.boolean(),reason}).strict(),
  deliveryDone:z.object({...deliveryInput,purchaseCostEtb}).strict(),
@@ -97,8 +97,8 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
    if((current?.version??0)!==d.version)throw new AdminError(409,'Automatic broadcast settings changed. Reload before saving.');
    const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT date_trunc('minute',clock_timestamp() AT TIME ZONE 'UTC') AS now`;
    const plan=await tx.auctionBroadcastPlan.upsert({where:{auctionId:d.auctionId},
-    create:{auctionId:d.auctionId,enabled:d.enabled,intervalMinutes:d.intervalMinutes,dailyTimes:[...d.dailyTimes].sort(),enabledAt:d.enabled?now:null,updatedAt:now,version:1},
-    update:{enabled:d.enabled,intervalMinutes:d.intervalMinutes,dailyTimes:[...d.dailyTimes].sort(),enabledAt:d.enabled?now:null,updatedAt:now,version:{increment:1}},
+    create:{auctionId:d.auctionId,enabled:d.enabled,intervalMinutes:null,dailyTimes:[],enabledAt:d.enabled?now:null,updatedAt:now,version:1},
+    update:{enabled:d.enabled,intervalMinutes:null,dailyTimes:[],enabledAt:d.enabled?now:null,updatedAt:now,version:{increment:1}},
    });
    receipt={auctionId:plan.auctionId,enabled:plan.enabled,intervalMinutes:plan.intervalMinutes,dailyTimes:plan.dailyTimes,version:plan.version,enabledAt:plan.enabledAt};target=plan.auctionId;
   }else if(action==='broadcast'){

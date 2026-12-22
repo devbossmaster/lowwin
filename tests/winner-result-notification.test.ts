@@ -38,12 +38,10 @@ describe('minimal published auction-ended notice',()=>{
   const f=fixture();Object.assign(f.item,{settlement:{...f.settlement,outcome:'NO_WINNER',winner:null,winningPoints:null}});
   expect((await campaignContent(f.db,row))?.href).toBe('/winners/42');
  });
- it('links a published cancellation to its auction without claiming a completed refund',async()=>{
+ it('does not send an auction cancellation alert',async()=>{
   const f=fixture();Object.assign(f.item,{status:'CANCELLED',settlement:{...f.settlement,ruleVersion:'lowest-unique-v5',outcome:'CANCELLED',decision:'NO_UNIQUE_BID',winner:null,winningPoints:null}});
   const content=await campaignContent(f.db,row);
-  expect(content).toMatchObject({href:'/auctions/power-bank',imagePath:'/api/media/'+productId});
-  expect(caption(content)).toContain('Auction cancelled');expect(caption(content)).toContain('committed refund status');
-  expect(caption(content)).not.toMatch(/refunded|credited|returned|Bura|0\.54|cryptonbozz|private-winner/);
+  expect(content).toBeNull();
  });
  it.each([{settlement:null},{status:'LIVE'},{isDemo:true},{testRunId:'private-test'}])('suppresses unpublished/private/incomplete results: %j',async change=>{
   expect(await campaignContent(fixture(change).db,row)).toBeNull();
@@ -59,7 +57,7 @@ describe('minimal published auction-ended notice',()=>{
  });
  it('keeps upcoming/live images separate from result announcement media',async()=>{
   const f=fixture({status:'LIVE',startsAt:new Date(now.getTime()-60000),endsAt:new Date(now.getTime()+7200000),settlement:null});
-  expect(await campaignContent(f.db,{...row,kind:'AUCTION_ENDING_6_HOURS'})).toMatchObject({imagePath:'/api/media/'+productId});
+  expect(await campaignContent(f.db,{...row,kind:'AUCTION_ENDING_4_HOURS'})).toMatchObject({imagePath:'/api/media/'+productId});
  });
  it('retires the former public winner campaign instead of re-enabling it',async()=>{
   expect(await campaignContent(fixture().db,{...row,kind:'AUCTION_RESULT'})).toBeNull();

@@ -30,7 +30,7 @@ function fixture(item=auction()){
 describe('concise auction Telegram messages',()=>{
  it('delivers the threshold, product image and both the auction and channel buttons',async()=>{
   const f=fixture();await dispatchOne(f.client,f.bot);
-  expect(f.row.state).toBe('SENT');expect(f.sendMessage).not.toHaveBeenCalled();expect(f.tx.managedMedia.findUnique).toHaveBeenCalledWith({where:{id:imageId},select:{bytes:true}});
+  expect(f.row.state).toBe('SENT');expect(f.sendMessage).not.toHaveBeenCalled();expect(f.tx.managedMedia.findUnique).toHaveBeenCalledWith({where:{id:imageId,purpose:'CATALOG'},select:{bytes:true}});
   expect(f.sendPhoto).toHaveBeenCalledWith('900000001',expect.any(InputFile),{
    caption:'⌛ ጨረታው ሊያበቃ ከ30 ደቂቃዎች ያነሰ ጊዜ ቀርቷል\n\nRugass 20,000 mAh power bank',
    reply_markup:{inline_keyboard:[[{text:'ጨረታውን ይመልከቱ',style:'primary',web_app:{url:'https://lowwin.test/auctions/rugass-power-bank'}}],[TELEGRAM_CHANNEL_BUTTON]]},
@@ -58,7 +58,7 @@ describe('concise auction Telegram messages',()=>{
  it('uploads frozen product media with only the ended notice and never resends a completed job',async()=>{
   const productImage=randomUUID(),f=fixture(auction({presentation:{title:'Power bank',images:[{path:'/api/media/'+productImage}]},status:'CLOSED',endsAt:new Date(now.getTime()-1000),settlement:{id:'settlement',outcome:'WINNER',ruleVersion:'lowest-unique-v4',decision:'LOWEST_UNIQUE',winningPoints:'0.54',winnerUserId:'winner',winner:{name:'Player',telegramUsername:'winner_user',ownContact:null},completedAt:new Date(now.getTime()-1000),publication:{publishedAt:now}}}));f.row.kind='AUCTION_ENDED';
   f.tx.winnerPresentation.findFirst.mockResolvedValue({imageId:randomUUID(),consentConfirmedAt:now,image:{purpose:'WINNER_PHOTO'}});
-  await dispatchOne(f.client,f.bot);expect(f.sendPhoto).toHaveBeenCalledOnce();expect(f.sendPhoto).toHaveBeenCalledWith('900000001',expect.any(InputFile),expect.objectContaining({caption:expect.stringContaining('ጨረታው ተጠናቋል')}));expect(f.tx.managedMedia.findUnique).toHaveBeenCalledWith({where:{id:productImage},select:{bytes:true}});expect(f.tx.winnerPresentation.findFirst).not.toHaveBeenCalled();
+  await dispatchOne(f.client,f.bot);expect(f.sendPhoto).toHaveBeenCalledOnce();expect(f.sendPhoto).toHaveBeenCalledWith('900000001',expect.any(InputFile),expect.objectContaining({caption:expect.stringContaining('ጨረታው ተጠናቋል')}));expect(f.tx.managedMedia.findUnique).toHaveBeenCalledWith({where:{id:productImage,purpose:'CATALOG'},select:{bytes:true}});expect(f.tx.winnerPresentation.findFirst).not.toHaveBeenCalled();
   const sent=f.sendPhoto.mock.calls[0] as unknown as [string,unknown,{caption:string}];
   expect(sent[2].caption).not.toMatch(/0\.54|winner_user/);
   expect(await dispatchOne(f.client,f.bot)).toBe(false);expect(f.sendPhoto).toHaveBeenCalledOnce();

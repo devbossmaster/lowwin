@@ -75,6 +75,7 @@ async function dispatchClaim(client:PrismaClient,bot:BotApi,row:ClaimedNotificat
  let acceptedByTelegram=false;
  try{
   if(notificationRetired(row.kind)){await skip('NOTIFICATION_RETIRED');return}
+  if(row.kind==='BROADCAST'&&(row.payload as {automaticPromotion?:boolean}).automaticPromotion===true){await skip('AUTOMATIC_PROMOTION_RETIRED');return}
   if(row.kind==='TELEGRAM_DELETE'){
    const p=row.payload as {telegramMessageId?:string},record=p.telegramMessageId?await client.telegramMessage.findUnique({where:{id:p.telegramMessageId}}):null;
    if(!record||!['QUEUED','FAILED'].includes(record.deletionState)){await skip();return}

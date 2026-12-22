@@ -406,7 +406,7 @@ model AuctionTerms {
   maxPoints            Decimal?  @db.Decimal
   stepPoints           Decimal   @db.Decimal
   entryFeePoints       Decimal   @default(0) @db.Decimal
-  maxDistinctBids      Int       @default(200)
+  maxDistinctBids      Int       @default(100)
   noWinnerTerms        String
   cancellationTerms    String
   fulfillmentSnapshot  String

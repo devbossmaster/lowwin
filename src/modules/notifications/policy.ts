@@ -1,28 +1,19 @@
-export const retiredPreStartReminderKinds=['AUCTION_UPCOMING_ADDED','AUCTION_UPCOMING_1_HOUR'] as const;
-export const retiredEndingReminderKinds=['AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS'] as const;
+export const retiredPreStartReminderKinds=['AUCTION_UPCOMING_ADDED','AUCTION_UPCOMING_1_HOUR','AUCTION_UPCOMING'] as const;
+export const retiredEndingReminderKinds=['AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS','AUCTION_ENDING','AUCTION_ENDING_6_HOURS','AUCTION_ENDING_1_HOUR'] as const;
 
 const minute=60_000;
 const hour=60*minute;
 export const auctionOpeningScanGraceMs=5*minute;
 export const upcomingPublicationKind='AUCTION_UPCOMING_PUBLISHED';
-export const upcomingReminder={kind:'AUCTION_UPCOMING',keyPrefix:'global:starts-24-hours:',leadMs:24*hour,scanGraceMs:5*minute,deliveryGraceMs:hour} as const;
 
-export function upcomingReminderCurrent(startsAt:Date,publishedAt:Date,scheduledStartAt:string|undefined,now:Date){
- if(startsAt.toISOString()!==scheduledStartAt)return false;
- const dueAt=startsAt.getTime()-upcomingReminder.leadMs;
- return publishedAt.getTime()<=dueAt&&now.getTime()>=dueAt&&now.getTime()<dueAt+upcomingReminder.deliveryGraceMs;
-}
-
-/** The current window determines the one closing reminder eligible to send. */
+/** The two current windows determine the only closing reminders eligible to send. */
 export const endingReminders=[
- {kind:'AUCTION_ENDING',key:'ending',minMs:6*hour,maxMs:24*hour,thresholdAm:'1 ቀን'},
- {kind:'AUCTION_ENDING_6_HOURS',key:'ending-6-hours',minMs:hour,maxMs:6*hour,thresholdAm:'6 ሰዓታት'},
- {kind:'AUCTION_ENDING_1_HOUR',key:'ending-1-hour',minMs:30*minute,maxMs:hour,thresholdAm:'1 ሰዓት'},
+ {kind:'AUCTION_ENDING_4_HOURS',key:'ending-4-hours',minMs:30*minute,maxMs:4*hour,thresholdAm:'4 ሰዓታት'},
  {kind:'AUCTION_ENDING_30_MINUTES',key:'ending-30-minutes',minMs:0,maxMs:30*minute,thresholdAm:'30 ደቂቃዎች'},
 ] as const;
 
 export const automaticAuctionPromotionKinds=[
- 'AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,
+ 'AUCTION_PUBLISHED',upcomingPublicationKind,
  ...endingReminders.map(reminder=>reminder.kind),
 ] as const;
 export function isAutomaticAuctionPromotionKind(kind:string){
@@ -32,8 +23,8 @@ export function isAutomaticAuctionPromotionKind(kind:string){
 const activeAutomaticNotificationKinds=[
  'DEPOSIT_CREDITED',
  ...endingReminders.map(reminder=>reminder.kind),
- 'AUCTION_ENDED','AUCTION_PUBLISHED',upcomingPublicationKind,upcomingReminder.kind,
- 'BID_ACCEPTED','WINNER_CONGRATULATIONS','AUCTION_FEE_REFUNDED',
+ 'AUCTION_ENDED','AUCTION_PUBLISHED',upcomingPublicationKind,
+ 'BID_ACCEPTED','WINNER_CONGRATULATIONS',
 ] as const;
 /** Automatic kinds visible in the inbox, including previously sent reminders. */
 export const automaticNotificationKinds=[...activeAutomaticNotificationKinds,...retiredPreStartReminderKinds,...retiredEndingReminderKinds] as const;
@@ -45,7 +36,7 @@ export const retiredNotificationKinds = [
  'CHAPA_PAYMENT_CONFIRMED','AUCTION_STARTING_SOON','AUCTION_NO_WINNER',
  'AUCTION_FALLBACK_WON','FULFILLMENT_UPDATED','AUCTION_CLOSED','AUCTION_WON',
  'AUCTION_CANCELLED','AUCTION_MINIMUM_CANCELLED','AUCTION_START','FAVORITE_ENDING',
- 'AUCTION_RESULT','CONTACT_CONFIRMED','PAYMENT_CREDITED','PAYMENT_VERIFIED',
+ 'AUCTION_RESULT','AUCTION_FEE_REFUNDED','CONTACT_CONFIRMED','PAYMENT_CREDITED','PAYMENT_VERIFIED',
  ...retiredPreStartReminderKinds,
  ...retiredEndingReminderKinds,
 ];
