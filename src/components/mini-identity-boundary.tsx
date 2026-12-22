@@ -25,8 +25,8 @@ export function RegistrationHost({browserLogin}:{browserLogin:TelegramBrowserLog
   if(!handoff.current||handoff.current.destination!==requested.destination)handoff.current={destination:requested.destination,opened:false};
   if(environment==='detecting'||status==='loading')return;
   if(status==='authenticated'&&me?.user?.id&&queryIdentity){router.replace(handoff.current.destination,{scroll:false});return}
-  if(!handoff.current.opened){handoff.current.opened=true;openRegistration()}
- },[path,params,requested?.destination,environment,status,me,queryIdentity,router,openRegistration]);
+  if(!browserLogin.botOnly&&!handoff.current.opened){handoff.current.opened=true;openRegistration()}
+ },[path,params,requested?.destination,environment,status,me,queryIdentity,router,openRegistration,browserLogin.botOnly]);
  const wasOpen=useRef(false);
  useEffect(()=>{
   if(registrationOpen){wasOpen.current=true;return}
@@ -34,8 +34,8 @@ export function RegistrationHost({browserLogin}:{browserLogin:TelegramBrowserLog
    wasOpen.current=false;handoff.current=null;router.replace(withoutCustomerLogin(window.location.href),{scroll:false});
   }
  },[registrationOpen,status,router]);
- useEffect(()=>{if(environment==='detecting'||checkedCallback.current)return;checkedCallback.current=true;if(environment==='browser'&&telegramBrowserLoginError(new URLSearchParams(window.location.search).get('telegramLoginError')))openRegistration()},[environment,openRegistration]);
- if(!registrationOpen||environment!=='browser')return null;
+ useEffect(()=>{if(environment==='detecting'||checkedCallback.current||browserLogin.botOnly)return;checkedCallback.current=true;if(environment==='browser'&&telegramBrowserLoginError(new URLSearchParams(window.location.search).get('telegramLoginError')))openRegistration()},[environment,openRegistration,browserLogin.botOnly]);
+ if(!registrationOpen||environment!=='browser'||browserLogin.botOnly)return null;
  // Start the connection when the player opens the sheet, including on a cold
  // visit where the sheet is still loading. Explicit consent still starts OAuth.
  if(browserLogin.enabled&&browserLogin.configured&&status!=='loading'&&status!=='error')preconnect('https://oauth.telegram.org');

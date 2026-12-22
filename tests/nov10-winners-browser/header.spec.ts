@@ -46,14 +46,14 @@ async function compactGeometry(page:Page){
 for(const width of [320,360,430]){
  test(`Home guest controls, contact sheet and Hammer at ${width}px`,async({page})=>{
   await page.setViewportSize({width,height:850});const f=await setup(page);await page.goto('/');
-  await expect(header(page).getByRole('button',{name:'Log in',exact:true})).toBeVisible();
+  await expect(header(page).getByRole('button',{name:'ይግቡ',exact:true})).toBeVisible();
   await expect(header(page).locator('[data-header-balance]')).toHaveCount(0);expect(f.walletRequests).toHaveLength(0);
   await expect(header(page).getByRole('button',{name:/^Notifications/})).toHaveCount(0);expect(f.alertRequests).toHaveLength(0);
   await expect(header(page).getByRole('link',{name:/Wallet|Deposit|Profile|Play|Notifications/})).toHaveCount(0);
   await expect(header(page).locator('[data-lowwin-logo]')).toBeVisible();await expect(header(page).getByText('LowWin',{exact:true})).toBeVisible();await compactGeometry(page);
   await page.getByRole('navigation',{name:'Your navigation'}).getByRole('button',{name:/Browse auctions/}).click();await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toBeVisible();
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'Auctions',exact:true})).toHaveCount(0);
-  await header(page).getByRole('button',{name:'Log in',exact:true}).click();await expect(page.getByRole('dialog',{name:'Log in to Lowwin',exact:true})).toBeVisible();
+  await header(page).getByRole('button',{name:'ይግቡ',exact:true}).click();await expect(page.getByRole('dialog',{name:'Log in to Lowwin',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Share contact',exact:true})).toBeVisible();expect(f.walletRequests).toHaveLength(0);
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
  });
@@ -61,7 +61,7 @@ for(const width of [320,360,430]){
   await page.setViewportSize({width,height:850});const f=await setup(page,{registered:true,am});await page.goto('/');
   await expect(header(page).getByText('LowWin',{exact:true})).toBeVisible();
   await expect(header(page).getByRole('link',{name:am?'ዋሌት, 123456789.50 ETB':'Wallet, 123456789.50 ETB',exact:true})).toBeVisible();
-  await expect(header(page).getByRole('button',{name:/Log in|ይግቡ/})).toHaveCount(0);expect(f.walletRequests).toHaveLength(1);
+  await expect(header(page).getByRole('button',{name:'ይግቡ'})).toHaveCount(0);expect(f.walletRequests).toHaveLength(1);
   const bell=header(page).getByRole('button',{name:am?'ማሳወቂያዎች, 3 ያልተነበቡ':'Notifications, 3 unread',exact:true});await expect(bell).toBeVisible();await bell.click();await expect(page.getByRole('dialog',{name:am?'ማሳወቂያዎች':'Notifications',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);await expect(bell).toBeFocused();
   await expect(header(page).getByRole('link',{name:/Profile|Play|Notifications/})).toHaveCount(0);await compactGeometry(page);
   const language=header(page).getByRole('button',{name:am?'ቋንቋ: አማርኛ':'Language: English',exact:true});
@@ -78,7 +78,7 @@ test('account restoration never flashes a guest Log in button or private balance
  const f=await setup(page,{registered:true,hold:true});await page.goto('/',{waitUntil:'domcontentloaded'});
  try{
   await expect(page.getByRole('status',{name:'Restoring account',exact:true})).toBeVisible();
-  await expect(header(page).getByRole('button',{name:'Log in',exact:true})).toHaveCount(0);expect(f.walletRequests).toHaveLength(0);
+  await expect(header(page).getByRole('button',{name:'ይግቡ',exact:true})).toHaveCount(0);expect(f.walletRequests).toHaveLength(0);
   await expect(header(page).getByRole('button',{name:/^Notifications/})).toHaveCount(0);expect(f.alertRequests).toHaveLength(0);
  }finally{f.release()}
  await expect(header(page).getByRole('link',{name:'Wallet, 123456789.50 ETB',exact:true})).toBeVisible();
@@ -88,7 +88,7 @@ test('account restoration never flashes a guest Log in button or private balance
 test('confirmed registration waits for the real balance without inventing zero',async({page})=>{
  await setup(page,{registered:true});let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
  await page.route('**/api/wallet',async route=>{await gate;await route.fulfill({json:{available:'25.75',held:'0',currency:'ETB',topUp:{enabled:false,reason:'NOT_CONFIGURED'}}})});
- try{await page.goto('/');const wallet=header(page).getByRole('link',{name:'Wallet',exact:true});await expect(wallet).toHaveAttribute('aria-busy','true');await expect(wallet.getByLabel('Loading balance')).toBeVisible();await expect(wallet).not.toContainText('0.00');await expect(header(page).getByRole('button',{name:'Log in',exact:true})).toHaveCount(0);for(const width of [320,360,430]){await page.setViewportSize({width,height:850});await compactGeometry(page)}}finally{release()}
+ try{await page.goto('/');const wallet=header(page).getByRole('link',{name:'Wallet',exact:true});await expect(wallet).toHaveAttribute('aria-busy','true');await expect(wallet.getByLabel('Loading balance')).toBeVisible();await expect(wallet).not.toContainText('0.00');await expect(header(page).getByRole('button',{name:'ይግቡ',exact:true})).toHaveCount(0);for(const width of [320,360,430]){await page.setViewportSize({width,height:850});await compactGeometry(page)}}finally{release()}
  await expect(header(page).getByRole('link',{name:'Wallet, 25.75 ETB',exact:true})).toBeVisible();
 });
 

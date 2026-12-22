@@ -110,7 +110,7 @@ test('a background launch failure preserves public browsing and explicit reconne
     release();
     const reconnect=page.getByRole('banner',{name:'Mini App header'}).getByRole('button',{name:'Try again',exact:true});
     await expect(reconnect).toBeEnabled();
-    await expect(page.getByRole('button',{name:/^(Log in|Continue with Telegram)$/})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:/^(ይግቡ|Continue with Telegram)$/})).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.launch-loader')).toHaveCount(0);
     await page.screenshot({path: `${root}/launch-error-${info.project.name}.png`});

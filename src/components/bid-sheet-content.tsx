@@ -27,6 +27,7 @@ import {useMiniLocale} from './mini-locale';
 import {useMiniNotice} from './mini-notice';
 import {usePrivateQuery} from './private-query';
 import {useTelegram} from './telegram-provider';
+import {useWebsiteLogin,WebsiteLoginAction} from './website-login-action';
 import {confirmedBidQueryScopes,getMiniQueryClient,invalidatePrivateQueries,isPrivateQueryIdentity,loadPrivateJson,readPrivateQuery} from './private-query-cache';
 import {TOP_UP_CONFIG_URL,topUpConfigFreshness} from './top-up-prefetch';
 import {useChapaPayment} from './chapa-payment';
@@ -48,7 +49,8 @@ type Props={auction:BidSheetAuction;serverNow:string;onClose:()=>void;onPhaseCha
 export default function BidSheetContents({auction,serverNow,onClose,onPhaseChange,initialChapaId,initialDraft,onDismissChange}:Props){
  const notice=useMiniNotice();
  const {language}=useMiniLocale(),am=language==='am',text=(en:string,translated:string)=>am?translated:en;
- const {status,me,queryIdentity,refreshMe,openRegistration,environment}=useTelegram(),initialFull=isFullAuction(auction)?auction:undefined;
+ const {signIn}=useWebsiteLogin();
+ const {status,me,queryIdentity,refreshMe,environment}=useTelegram(),initialFull=isFullAuction(auction)?auction:undefined;
  const detail=usePrivateQuery<CatalogAuction>(auctionDetailUrl(auction.slug),{initialData:initialFull});
  const cachedFull=detail.data?.slug===auction.slug?detail.data:undefined;
  const full=initialFull&&(!cachedFull||isNewerAuction(initialFull,cachedFull))?initialFull:cachedFull;
@@ -245,7 +247,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  // operations are observed before another financial action is possible.
  const pay=async(retryOriginalWallet=false)=>{
   if(lock.current)return;
-  if(!authenticated||!queryIdentity){openRegistration();return}
+  if(!authenticated||!queryIdentity){signIn();return}
   if(walletTarget){presentPayment();if(walletObservation.current){setBusy(true);return}await executeWallet(walletTarget,{readOnly:!retryOriginalWallet});return}
   if(numberMode==='range'&&(rangeFrom||rangeTo)){reportError(rangeDraft?.error?rangeError(rangeDraft.error):text('Add the range before paying.','ከመክፈልዎ በፊት ክልሉን ይጨምሩ።'));return}
   if(draft.error||!draft.numbers.length){reportError(draft.error?text(...copy[draft.error]):text('Add at least one bid amount.','ቢያንስ አንድ የጨረታ መጠን ያስገቡ።'));return}
@@ -342,6 +344,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  const invalidDraft=!!draft.error&&!!input;
  const pendingOriginal=!!walletTarget;
  const payDisabled=busy;
+ const loginAction=!authenticated&&environment!=='mini'?<WebsiteLoginAction className={reference.pay} disabled={busy}/>:null;
  const fieldHelp=text(`Enter an amount from ${bounds?.minPoints??'—'}${bounds?.maxPoints?` to ${bounds.maxPoints}`:''}. Step ${bounds?.stepPoints??'—'}.`,`ከ ${bounds?.minPoints??'—'}${bounds?.maxPoints?` እስከ ${bounds.maxPoints}`:''} መጠን ያስገቡ። ልዩነት ${bounds?.stepPoints??'—'}።`);
  const setDecimal=(value:string,setter:(value:string)=>void)=>{if(/^\d{0,16}(?:\.\d{0,2})?$/.test(value)){setter(value);reportError('')}else reportError(text(...copy.precision))};
  const rangePresentation=<>{rangeDraft?.complete&&!rangeDraft.error&&<p className={reference.rangePreview} data-bid-range-preview role="status">{text(`${rangeDraft.count} amounts · Step ${rangeDraft.step}`,`${rangeDraft.count} መጠኖች · ልዩነት ${rangeDraft.step}`)}</p>}{rangeDraft?.error&&<p className={reference.error} data-bid-range-error role="alert">{rangeError(rangeDraft.error)}</p>}</>;
@@ -352,7 +355,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  if(step==='review')return <>
   <AccountSheetFooter><div className={reference.footer}>
    <div className={reference.total} data-bid-total><span>{text('Total payable','ጠቅላላ ክፍያ')}</span><strong>{formatEtb(total)}</strong></div>
-   <button type="button" className={reference.pay} data-payment-action disabled={busy} onClick={()=>void pay()}>{text('Continue to payment','ወደ ክፍያ ይቀጥሉ')}</button>
+   {loginAction??<button type="button" className={reference.pay} data-payment-action disabled={busy} onClick={()=>void pay()}>{text('Continue to payment','ወደ ክፍያ ይቀጥሉ')}</button>}
    <button type="button" className={reference.reviewBack} onClick={flow.editDraft}><ArrowLeft size={16} aria-hidden="true"/>{text('Edit bids','ጨረታዎችን ያስተካክሉ')}</button>
   </div></AccountSheetFooter>
   <section className={`${reference.checkout} ${reference.batchReview}`} data-bid-step="review" aria-label={text('Review your bids','ጨረታዎችዎን ይመልከቱ')}>
@@ -370,7 +373,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  if(step==='payment')return <>
   <AccountSheetFooter><div className={reference.footer}>
    <div className={reference.total} data-bid-total><span>{text('Total payable','ጠቅላላ ክፍያ')}</span><strong>{formatEtb(total)}</strong></div>
-   <button type="button" className={reference.pay} data-payment-action data-bid-pay disabled={busy} aria-busy={busy} onClick={event=>{if(event.detail<=1)void pay()}}>{busy&&<LoaderCircle size={17} className={reference.spin} aria-hidden="true"/>}{pendingOriginal?text('View payment status','የክፍያ ሁኔታ ይመልከቱ'):text(zero?'Submit bids':method==='wallet'?`Pay ${formatEtb(total)} from wallet`:`Pay ${formatEtb(total)} & bid`,zero?'ጨረታዎችን ያቅርቡ':`${formatEtb(total)} ከፍለው ይጫረቱ`)}</button>
+   {loginAction??<button type="button" className={reference.pay} data-payment-action data-bid-pay disabled={busy} aria-busy={busy} onClick={event=>{if(event.detail<=1)void pay()}}>{busy&&<LoaderCircle size={17} className={reference.spin} aria-hidden="true"/>}{pendingOriginal?text('View payment status','የክፍያ ሁኔታ ይመልከቱ'):text(zero?'Submit bids':method==='wallet'?`Pay ${formatEtb(total)} from wallet`:`Pay ${formatEtb(total)} & bid`,zero?'ጨረታዎችን ያቅርቡ':`${formatEtb(total)} ከፍለው ይጫረቱ`)}</button>}
   </div></AccountSheetFooter>
   <div className={reference.checkout} data-bid-step="payment" data-payment-method-form>
    <section className={reference.paymentOverview} data-bid-payment-summary aria-label={text('Payment summary','የክፍያ ማጠቃለያ')}>
@@ -395,7 +398,7 @@ export default function BidSheetContents({auction,serverNow,onClose,onPhaseChang
  return <>
   <AccountSheetFooter><div className={reference.footer}>
    {<div className={reference.total} data-bid-total aria-live="polite"><span>{text(`${selectedNumbers.length} selected`,`${selectedNumbers.length} ተመርጠዋል`)}</span><strong>{formatEtb(total)}</strong></div>}
-   <button type="button" className={reference.pay} data-payment-action data-bid-pay disabled={payDisabled} aria-busy={busy} onClick={()=>void pay()}>{busy&&<LoaderCircle size={16} className={reference.spin} aria-hidden="true"/>}{pendingOriginal?text('View payment status','የክፍያ ሁኔታ ይመልከቱ'):!authenticated?text(environment==='mini'?'Share contact to bid':'Log in to bid',environment==='mini'?'ለመጫረት ስልክ ቁጥርዎን ያጋሩ':'ለመጫረት ይግቡ'):text('Continue to payment','ወደ ክፍያ ይቀጥሉ')}</button>
+   {loginAction??<button type="button" className={reference.pay} data-payment-action data-bid-pay disabled={payDisabled} aria-busy={busy} onClick={()=>void pay()}>{busy&&<LoaderCircle size={16} className={reference.spin} aria-hidden="true"/>}{pendingOriginal?text('View payment status','የክፍያ ሁኔታ ይመልከቱ'):!authenticated?text('Share contact to bid','ለመጫረት ስልክ ቁጥርዎን ያጋሩ'):text('Continue to payment','ወደ ክፍያ ይቀጥሉ')}</button>}
   </div></AccountSheetFooter>
   <div className={reference.checkout} data-bid-entry data-bid-step="entry" data-payment-method-form={undefined}>
    <div className={reference.productHeader} data-bid-product-header>{productPreview}</div>

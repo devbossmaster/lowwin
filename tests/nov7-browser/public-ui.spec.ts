@@ -84,7 +84,7 @@ test('Mini App contact registration unlocks the optional guide and native shortc
  await page.goto('/?q='+encodeURIComponent(marker));
  await expect(page.getByRole('heading',{name:'Share your Telegram contact',exact:true})).toBeVisible();
  await expect(fixtureCard(page)).toHaveCount(0);await expect(guide).toHaveCount(0);
- await expect(page.getByRole('button',{name:/^(Log in|Continue with Telegram)$/})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^(ይግቡ|Continue with Telegram)$/})).toHaveCount(0);
  await expect.poll(()=>page.evaluate(()=>(window as unknown as {__contactRequests:number}).__contactRequests)).toBe(1);
  const db=new PrismaClient();try{await verifyFixtureContact(db,telegramId)}finally{await db.$disconnect()}
  await page.evaluate(()=>(window as unknown as {__shareContact:(shared:boolean)=>void}).__shareContact(true));

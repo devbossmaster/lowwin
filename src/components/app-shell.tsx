@@ -35,7 +35,7 @@ export function AppShell({children,requireLaunch=false,demoProductImage=false}:{
    <span className={styles.accountIcon} aria-hidden="true"><UserRound size={25} strokeWidth={1.6}/></span><h2><MiniPhrase en="Your Lowwin account" am="የLowwin መለያዎ"/></h2>
    {restoreFailed?<><p role="alert"><MiniPhrase en="Your account could not load. Check your connection and try again." am="መለያዎ ሊጫን አልቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።"/></p><button className={styles.login} type="button" onClick={retry}><RotateCcw size={17} aria-hidden="true"/><MiniPhrase en="Retry connection" am="ግንኙነቱን ይሞክሩ"/></button></>:<>
     <p><MiniPhrase en={environment==='mini'?"Share your own Telegram contact to use your account and wallet. You can keep browsing.":"Log in to see your personal details. You can keep browsing auctions."} am={environment==='mini'?"መለያዎንና ዋሌትዎን ለመጠቀም የራስዎን የTelegram ስልክ ቁጥር ያጋሩ። መመልከት መቀጠል ይችላሉ።":"የግል መረጃዎን ለማየት ይግቡ። ጨረታዎችን መመልከት መቀጠል ይችላሉ።"}/></p>
-    {environment==='mini'?<MiniAccountAction className={styles.login}/>:<WebsiteLoginAction className={styles.login}><LogIn size={17} aria-hidden="true"/><MiniPhrase en="Log in" am="ይግቡ"/></WebsiteLoginAction>}
+    {environment==='mini'?<MiniAccountAction className={styles.login}/>:<WebsiteLoginAction className={styles.login} icon={<LogIn size={17} aria-hidden="true"/>}/>}
    </>}
    <Link className={styles.browse} href="/"><MiniPhrase en="Browse auctions" am="ጨረታዎችን ይመልከቱ"/></Link>
   </section>:children}</main>

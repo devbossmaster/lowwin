@@ -14,6 +14,7 @@ import {usePrivateQuery} from './private-query';
 import {useMiniLocale} from './mini-locale';
 import {useMiniNotice} from './mini-notice';
 import {useTelegram} from './telegram-provider';
+import {WebsiteLoginAction} from './website-login-action';
 import styles from './wallet-sheet.module.css';
 
 const WalletTopUp=dynamic(()=>import('./wallet-top-up'),{loading:()=>null});
@@ -25,7 +26,7 @@ type Props={onClose:()=>void;returnFocusRef?:RefObject<HTMLElement|null>};
 export default function WalletOverview(props:Props){const {queryIdentity}=useTelegram();return <OwnedOverview key={queryIdentity??'guest'} {...props}/>}
 function OwnedOverview({onClose,returnFocusRef}:Props){
  const {language}=useMiniLocale(),am=language==='am',text=(en:string,translated:string)=>am?translated:en;
- const notice=useMiniNotice(),{queryIdentity,openRegistration}=useTelegram(),authenticated=!!queryIdentity;
+ const notice=useMiniNotice(),{queryIdentity}=useTelegram(),authenticated=!!queryIdentity;
  const [topUp,setTopUp]=useState(false),[type,setType]=useState<Filter>('all'),[page,setPage]=useState(1),[selected,setSelected]=useState<Activity|null>(null);
  const wrapper=useRef<HTMLDivElement>(null),returnId=useRef<string|null>(null);
  const balance=usePrivateQuery<WalletBalance>('/api/wallet',{enabled:authenticated&&!topUp,freshnessMs:15000});
@@ -49,12 +50,12 @@ function OwnedOverview({onClose,returnFocusRef}:Props){
    <button type="button" className={styles.balanceTopUp} onClick={()=>setSelected(null)}>{text('Back to wallet','ወደ ዋሌት ተመለስ')}</button>
   </section>:<>
    <section className={styles.balance} aria-label={text('Available balance','ለመጠቀም ያለ ቀሪ ሂሳብ')}>
-    <div className={styles.balanceGrid}><div><span className={styles.balanceLabel}><Wallet size={22} aria-hidden="true"/>{text('Available for bids','ለጨረታ ያለ ገንዘብ')}</span><strong className={styles.balanceAmount} data-wallet-overview-balance>{balance.data?<>{centsToEtb(etbToCents(balance.data.available))} <small>ETB</small></>:authenticated?<span className={styles.placeholder} aria-label={text('Loading balance','ቀሪ ሂሳብ በመጫን ላይ')}/>:text('Log in','ይግቡ')}</strong></div>
+    <div className={styles.balanceGrid}><div><span className={styles.balanceLabel}><Wallet size={22} aria-hidden="true"/>{text('Available for bids','ለጨረታ ያለ ገንዘብ')}</span><strong className={styles.balanceAmount} data-wallet-overview-balance>{balance.data?<>{centsToEtb(etbToCents(balance.data.available))} <small>ETB</small></>:authenticated?<span className={styles.placeholder} aria-label={text('Loading balance','ቀሪ ሂሳብ በመጫን ላይ')}/>:<span lang="am">ይግቡ</span>}</strong></div>
      {offer.active&&policy&&<div className={styles.bonusTile}><Gift size={25} aria-hidden="true"/><strong>+{policy.percent}%</strong><span>{text('Deposit bonus','የገቢ ቦነስ')}</span><small>{text(`${policy.validityDays} days validity`,`${policy.validityDays} ቀናት የሚቆይ`)}</small></div>}
     </div>
     {balance.data?.cashAvailable!==undefined&&<div className={styles.split}><span>{text('Wallet funds','የዋሌት ገንዘብ')} <b>{balance.data.cashAvailable} ETB</b></span><span>{text('Active bonus','ያለ ቦነስ')} <b>{balance.data.bonusAvailable} ETB</b></span></div>}
    </section>
-   <button className={styles.balanceTopUp} type="button" onClick={()=>{if(authenticated)setTopUp(true);else openRegistration()}}><Plus size={18} aria-hidden="true"/>{text(authenticated?'Add funds':'Log in to add funds',authenticated?'ገንዘብ ያስገቡ':'ገንዘብ ለማስገባት ይግቡ')}</button>
+   {authenticated?<button className={styles.balanceTopUp} type="button" onClick={()=>setTopUp(true)}><Plus size={18} aria-hidden="true"/>{text('Add funds','ገንዘብ ያስገቡ')}</button>:<WebsiteLoginAction className={styles.balanceTopUp}/>}
    <p className={styles.hint}>{text('Use wallet funds for auction submission fees. Withdrawals are not available.','የዋሌት ገንዘብን ለጨረታ ማስገቢያ ክፍያ ይጠቀሙ። ገንዘብ ማውጣት አይቻልም።')}</p>
    {balance.error&&<p className={styles.error} role="status">{text(balance.data?'Showing your saved balance.':'Balance is unavailable.',balance.data?'የተቀመጠው ቀሪ ሂሳብ ይታያል።':'ቀሪ ሂሳቡ አይገኝም።')} <button className={styles.retry} type="button" onClick={balance.reload}>{text('Retry','እንደገና')}</button></p>}
    <Link className={styles.historyLink} href="/payments" prefetch={false} onClick={onClose}><ReceiptText size={18} aria-hidden="true"/><span>{text('Transactions','\u130d\u1265\u12ed\u1276\u127d')}</span><ChevronRight size={17} aria-hidden="true"/></Link>

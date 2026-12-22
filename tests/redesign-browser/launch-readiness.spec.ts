@@ -30,7 +30,7 @@ test('a delayed SDK keeps the launch splash and preserves the destination until 
  try{
   await page.goto('/telegram?next='+encodeURIComponent('/?sort=newest#discover-auctions')+'&tgWebAppPlatform=android',{waitUntil:'domcontentloaded'});
   await expect(page).toHaveURL(/\/telegram\?/);await expect(page.locator('.launch-loader')).toBeVisible();
-  await expect(page.locator('#home-headline')).toHaveCount(0);await expect(page.getByRole('button',{name:/^(Log in|Continue with Telegram)$/})).toHaveCount(0);
+  await expect(page.locator('#home-headline')).toHaveCount(0);await expect(page.getByRole('button',{name:/^(ይግቡ|Continue with Telegram)$/})).toHaveCount(0);
   expect(signins).toBe(0);release();
   await expect(page).toHaveURL(/\/\?sort=newest#discover-auctions$/);await expect(page.locator('#home-headline')).toBeVisible();
   await expect(page.locator('[data-header-balance]')).toBeVisible();await expect.poll(()=>signins).toBe(1);expect(sdkRequests).toBe(1);expect(documents).toEqual(['/telegram']);await expect(page.locator(`script[src="${sdk}"]`)).toHaveCount(1);expect(errors).toEqual([]);
@@ -40,7 +40,7 @@ test('hinted Mini SDK failure keeps the gate with a reopen action; a late SDK si
  const launch=await launchFixture();let signins=0;page.on('request',request=>{if(new URL(request.url()).pathname==='/api/auth/telegram/miniapp/signin')signins++});await dismissIntro(page);await page.route(sdk,route=>route.abort('failed'));
  await page.goto('/telegram?tgWebAppPlatform=android');
  await expect(page.getByRole('link',{name:/\b(?:open|reopen)\b.*(?:telegram|bot)/i})).toHaveAttribute('href',/https:\/\/t\.me\//,{timeout:15000});
- await expect(page.locator('#home-headline')).toHaveCount(0);await expect(page.getByRole('button',{name:/^(Log in|Continue with Telegram)$/})).toHaveCount(0);expect(signins).toBe(0);
+ await expect(page.locator('#home-headline')).toHaveCount(0);await expect(page.getByRole('button',{name:/^(ይግቡ|Continue with Telegram)$/})).toHaveCount(0);expect(signins).toBe(0);
  await page.evaluate(({launch,sdk})=>{window.Telegram={WebApp:{initData:launch,ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){}}};document.querySelector(`script[src="${sdk}"]`)!.dispatchEvent(new Event('load'))},{launch,sdk});
  await expect(page.locator('[data-header-balance]')).toBeVisible();expect(signins).toBe(1);
 });
@@ -51,7 +51,7 @@ test('a failed Mini sign-in blocks Home until an explicit reconnect succeeds',as
  const retry=page.getByRole('button',{name:/^(Reconnect|Retry connection|Try again)$/});
  await expect(retry).toBeEnabled();await expect(page.locator('#home-headline')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Share your Telegram contact',exact:true})).toHaveCount(0);
- await expect(page.getByRole('button',{name:/^(Log in|Continue with Telegram)$/})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^(ይግቡ|Continue with Telegram)$/})).toHaveCount(0);
  expect(signins).toBe(1);await retry.click();await expect(page.locator('[data-header-balance]')).toBeVisible();expect(signins).toBe(2);
 });
 test('an unverified Mini launch offers a reopen action without treating it as registration',async({page})=>{
@@ -62,7 +62,7 @@ test('an unverified Mini launch offers a reopen action without treating it as re
  await expect(page.getByRole('heading',{name:'Reopen Lowwin',exact:true})).toBeVisible();
  await expect(page.getByRole('link',{name:'Reopen from the bot',exact:true})).toHaveAttribute('href',/https:\/\/t\.me\//);
  await expect(page.getByRole('heading',{name:'Share your Telegram contact',exact:true})).toHaveCount(0);
- await expect(page.getByRole('button',{name:/^(Retry connection|Log in|Continue with Telegram)$/})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^(Retry connection|ይግቡ|Continue with Telegram)$/})).toHaveCount(0);
  await expect(page.locator('#home-headline')).toHaveCount(0);
 });
 test('a registered Mini App restores its session with an older signed launch',async({page})=>{
