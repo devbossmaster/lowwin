@@ -7,6 +7,7 @@ import {resolveLearnMoreMedia} from '@/lib/learn-more-media';
 import {isPublicMiniPage,isPublicMiniRead} from '@/lib/mini-public-routes';
 import {LOWWIN_BANNER_SRC,LOWWIN_BODY_FONT_SRC,LOWWIN_DISPLAY_FONT_SRC,LOWWIN_ETHIOPIC_FONT_SRC,LOWWIN_HOME_BANNER_SRC,LOWWIN_HOME_MOBILE_BANNER_SRC,LOWWIN_ICON_SRC,LOWWIN_LOGO_SRC} from '@/lib/brand';
 import {referralCodeFromParams} from '@/lib/referral-invite';
+import {shouldShowTikTokBrowserGuide,TIKTOK_BROWSER_GUIDE_HEADER} from '@/lib/tiktok-browser-guide';
 import {sealWebsiteReferral,WEBSITE_REFERRAL_COOKIE,WEBSITE_REFERRAL_COOKIE_MAX_AGE} from '@/modules/referrals/website-cookie';
 
 // Keep built-in marketing assets available to existing cached page bundles.
@@ -53,20 +54,17 @@ function renderStaffPage(request: NextRequest) {
 
 export async function proxy(request:NextRequest) {
   const path=request.nextUrl.pathname;
-  // Only the public bridge can select the minimal document in the root layout.
-  if(request.headers.has('x-lowwin-go'))return new NextResponse(null,{status:400});
-  if(path==='/go'&&(request.method==='GET'||request.method==='HEAD')){
-    const headers=new Headers(request.headers);
-    headers.set('x-lowwin-go','1');
-    return NextResponse.next({request:{headers}});
-  }
+  if(request.headers.has(TIKTOK_BROWSER_GUIDE_HEADER))return new NextResponse(null,{status:400});
   if(path==='/admin'||path==='/admin/login')return renderStaffPage(request);
   if(path==='/'&&request.method==='GET'&&!request.headers.has('next-router-prefetch')&&(request.headers.get('sec-fetch-dest')??'document')==='document'){
     const code=referralCodeFromParams(request.nextUrl.searchParams);
     const sealed=code&&!/prefetch|prerender/i.test(request.headers.get('sec-purpose')??request.headers.get('purpose')??'')?sealWebsiteReferral(code):null;
-    if(sealed){
-      const response=NextResponse.next();
-      response.cookies.set(WEBSITE_REFERRAL_COOKIE,sealed,{httpOnly:true,sameSite:'lax',secure:request.nextUrl.protocol==='https:'||process.env.BETTER_AUTH_URL?.startsWith('https:'),path:'/',maxAge:WEBSITE_REFERRAL_COOKIE_MAX_AGE});
+    const guide=shouldShowTikTokBrowserGuide(request.headers,request.nextUrl.searchParams);
+    if(sealed||guide){
+      const headers=new Headers(request.headers);
+      if(guide)headers.set(TIKTOK_BROWSER_GUIDE_HEADER,'1');
+      const response=NextResponse.next({request:{headers}});
+      if(sealed)response.cookies.set(WEBSITE_REFERRAL_COOKIE,sealed,{httpOnly:true,sameSite:'lax',secure:request.nextUrl.protocol==='https:'||process.env.BETTER_AUTH_URL?.startsWith('https:'),path:'/',maxAge:WEBSITE_REFERRAL_COOKIE_MAX_AGE});
       response.headers.set('Cache-Control','private, no-store, max-age=0');
       return response;
     }

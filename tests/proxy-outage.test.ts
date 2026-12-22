@@ -5,18 +5,44 @@ vi.mock('../src/modules/auth/mini-access',()=>access);
 import {proxy} from '../src/proxy';
 beforeEach(()=>{vi.clearAllMocks();access.getMiniSession.mockReset()});
 describe('private access during database outages',()=>{
-  it('serves the Telegram bio page without a session check',async()=>{
+  it('serves the homepage guide to TikTok webviews without a session check',async()=>{
     access.getMiniSession.mockRejectedValue(Error('Database unavailable'));
-    for(const method of ['GET','HEAD']){
-      const response=await proxy(new NextRequest('https://localhost/go?src=video1',{method}));
+    const visitors:Record<string,string>[]=[
+      {'user-agent':'iPhone musical_ly'},
+      {'user-agent':'Android BytedanceWebview'},
+      {'user-agent':'Android TikTok'},
+      {'user-agent':'iPhone ByteLocale'},
+      {'user-agent':'Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 Chrome/133.0.0.0','referer':'https://www.tiktok.com/'},
+      {'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148','referer':'https://www.tiktok.com/'},
+    ];
+    for(const headers of visitors){
+      const response=await proxy(new NextRequest('https://localhost/?src=bio',{headers}));
       expect(response.headers.get('x-middleware-next')).toBe('1');
-      expect(response.headers.get('x-middleware-request-x-lowwin-go')).toBe('1');
+      expect(response.headers.get('x-middleware-request-x-lowwin-tiktok-guide')).toBe('1');
+      expect(response.headers.get('cache-control')).toContain('no-store');
     }
-    expect((await proxy(new NextRequest('https://localhost/',{headers:{'x-lowwin-go':'1'}}))).status).toBe(400);
     expect(access.getMiniSession).not.toHaveBeenCalled();
-    access.getMiniSession.mockResolvedValue(null);
-    expect((await proxy(new NextRequest('https://localhost/go/extra'))).status).toBe(307);
-    expect((await proxy(new NextRequest('https://localhost/go',{method:'POST'}))).status).toBe(303);
+  });
+  it('serves the normal home in external browsers even with a TikTok referrer',async()=>{
+    for(const userAgent of [
+      'iPhone AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+      'iPhone AppleWebKit/605.1.15 CriOS/134.0 Mobile/15E148',
+      'Android AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36',
+      'Desktop Chrome',
+    ]){
+      const response=await proxy(new NextRequest('https://localhost/',{headers:{'user-agent':userAgent,referer:'https://www.tiktok.com/'}}));
+      expect(response.headers.get('x-middleware-next')).toBe('1');
+      expect(response.headers.has('x-middleware-request-x-lowwin-tiktok-guide')).toBe(false);
+    }
+  });
+  it('leaves authentication, Mini App launches and prefetched requests out of the guide',async()=>{
+    const headers={'user-agent':'Android TikTok'};
+    for(const path of ['/?login=1','/?telegramLoginError=expired','/?tgWebAppPlatform=android']){
+      expect((await proxy(new NextRequest('https://localhost'+path,{headers}))).headers.has('x-middleware-request-x-lowwin-tiktok-guide')).toBe(false);
+    }
+    const preload=await proxy(new NextRequest('https://localhost/',{headers:{...headers,'sec-purpose':'prefetch'}}));
+    expect(preload.headers.has('x-middleware-request-x-lowwin-tiktok-guide')).toBe(false);
+    expect((await proxy(new NextRequest('https://localhost/',{headers:{'x-lowwin-tiktok-guide':'1'}}))).status).toBe(400);
   });
   it('serves only the three public guide illustrations without authentication',async()=>{
     access.getMiniSession.mockRejectedValue(Error('Database unavailable'));

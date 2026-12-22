@@ -8,6 +8,7 @@ import {browserLoginConfig,TELEGRAM_BROWSER_RESTORE_COOKIE} from '@/modules/auth
 import {LOWWIN_BODY_FONT_SRC,LOWWIN_DISPLAY_FONT_SRC,LOWWIN_ETHIOPIC_FONT_SRC,LOWWIN_ICON_SRC} from '@/lib/brand';
 import {configuredTelegramBot} from '@/lib/telegram-bot-launch';
 import {detectTelegramLaunchVisitor} from '@/lib/telegram-launch-links';
+import {TIKTOK_BROWSER_GUIDE_HEADER} from '@/lib/tiktok-browser-guide';
 import {websiteReferralFromCookie} from '@/modules/referrals/website-cookie';
 import './globals.css';
 import '@/components/mini-redesign.css';
@@ -17,8 +18,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 export const dynamic = 'force-dynamic';
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const [requestCookies,requestHeaders]=await Promise.all([cookies(),headers()]);
-  // The public /go document needs neither the customer session nor its font preloads.
-  if(requestHeaders.get('x-lowwin-go')==='1')return <html lang="en"><body className="[font-family:system-ui,Arial,sans-serif]!">{children}</body></html>;
+  if(requestHeaders.get(TIKTOK_BROWSER_GUIDE_HEADER)==='1')return <html lang="am"><body>{children}</body></html>;
   const language=requestCookies.get('lowwin-language')?.value==='en'?'en':'am';
   const documentHeaders=new Headers(requestHeaders);
   let devEnabled=false;try{assertLocalIdentitySurface(documentHeaders);devEnabled=true}catch{}

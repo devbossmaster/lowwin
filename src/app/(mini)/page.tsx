@@ -1,5 +1,8 @@
 import {Suspense} from 'react';
+import {headers} from 'next/headers';
 import {HomePageContent,HomeDataSeed} from '@/components/home-page-content';
+import {TikTokBrowserGuide} from '@/components/tiktok-browser-guide';
+import {TIKTOK_BROWSER_GUIDE_HEADER} from '@/lib/tiktok-browser-guide';
 import {homeAuctionHref} from '@/lib/home-filter-query';
 import {publicHomeContent,publicHomeExperience} from '@/modules/admin/public-content';
 import {parseHomeQuery} from '@/modules/auctions/browse-query';
@@ -15,7 +18,9 @@ import {currentDirectAvailability} from '@/modules/payments/chapa-current-direct
 import {depositBonusPreview} from '@/lib/deposit-bonus-preview';
 import {cachedPublicData} from '@/modules/cache/public-data';
 export default async function Home({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
- const params=await searchParams,query=parseHomeQuery(params);
+ const [params,request]=await Promise.all([searchParams,headers()]);
+ if(request.get(TIKTOK_BROWSER_GUIDE_HEADER)==='1')return <TikTokBrowserGuide/>;
+ const query=parseHomeQuery(params);
  const clock=serverNow();
  return <HomePageContent query={query} depositBanner={<Suspense fallback={null}><HomeDepositBonus/></Suspense>}>
   <Suspense fallback={null}><HomeShellData clock={clock}/></Suspense>

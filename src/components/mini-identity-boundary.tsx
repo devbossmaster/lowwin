@@ -56,7 +56,7 @@ function CustomerApplication({children,browserLogin}:{children:React.ReactNode;b
 /** One identity lifetime across /telegram and customer navigation; staff stays separate. */
 export function MiniIdentityBoundary({children,devEnabled,botUrl,browserLogin,browserBotLogin,initialAccount}:{children:React.ReactNode;devEnabled:boolean;botUrl:string|null;browserLogin:TelegramBrowserLoginConfiguration;browserBotLogin:TelegramBrowserBotLogin|null;initialAccount?:Promise<BrowserAccountBootstrap>}){
  const path=usePathname();
- if(path==='/go'||path==='/admin'||path.startsWith('/admin/'))return children;
+ if(path==='/admin'||path.startsWith('/admin/'))return children;
  preinit(TELEGRAM_SDK_URL,{as:'script',fetchPriority:'high'});
  return <MiniQueryProvider><TelegramProvider devEnabled={devEnabled} botUrl={botUrl} browserBotLogin={browserBotLogin} initialAccount={initialAccount}><CustomerApplication browserLogin={browserLogin}>{children}</CustomerApplication></TelegramProvider></MiniQueryProvider>;
 }
