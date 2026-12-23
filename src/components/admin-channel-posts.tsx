@@ -35,13 +35,25 @@ export function AdminChannelPosts(){
   const owner=useAdminAccess().role==='OWNER';
   const queue=useQueueParams();
   const history=useAdminRead<History>(`${endpoint}?page=${queue.page}`,{enabled:owner});
-  const hasPending=history.data?.items.some(post=>post.state==='PENDING');
+  const hasPending=history.data?.items.some(post=>post.state==='PENDING'||post.deletionState==='QUEUED');
   const reload=useRef(history.reload);reload.current=history.reload;
+  const [actionBusy,setActionBusy]=useState<string|null>(null),[actionError,setActionError]=useState('');
+  const actionPending=useRef(false);
   useEffect(()=>{
     if(!hasPending)return;
     const interval=window.setInterval(()=>{if(document.visibilityState==='visible')reload.current()},4000);
     return ()=>window.clearInterval(interval);
   },[hasPending]);
+  async function runPostAction(action:'retry'|'delete',post:History['items'][number]){
+    if(actionPending.current)return;
+    if(action==='delete'&&post.hasTelegramMessage&&!window.confirm('Delete this post from the LowWin Telegram channel?'))return;
+    actionPending.current=true;setActionBusy(post.id);setActionError('');
+    try{
+      await adminRequest(endpoint,{action,input:{id:post.id,key:crypto.randomUUID(),reason:action==='retry'?'Administrator retried a failed channel post':'Administrator deleted a channel post'}});
+      history.reload();
+    }catch(error){setActionError(error instanceof Error?error.message:'The channel post action could not be completed. Refresh and try again.')}
+    finally{actionPending.current=false;setActionBusy(null)}
+  }
   return <>
     <AdminHeading title="Channel posts" description="Preview and publish to the LowWin Telegram channel." refresh={owner?history.reload:undefined}/>
     <nav className={styles.areas} aria-label="Broadcast areas">
@@ -52,16 +64,25 @@ export function AdminChannelPosts(){
     {owner&&<section aria-labelledby="channel-history-title" className={styles.channelHistory}>
       <h2 id="channel-history-title">Delivery history</h2>
       <ErrorNotice error={history.error} retry={history.reload}/>
+      <ErrorNotice error={actionError} inline/>
       {!history.data&&history.loading&&<p role="status">Loading posts…</p>}
       {history.data&&<>
         <div className="admin-table-wrap master-table" role="region" tabIndex={0} aria-label="Channel post history">
-          <table><thead><tr><th>Post</th><th>Button opens</th><th>Status</th><th>Created</th><th>Telegram</th></tr></thead>
+          <table><thead><tr><th>Post</th><th>Button opens</th><th>Status</th><th>Created</th><th>Telegram</th><th>Actions</th></tr></thead>
             <tbody>{history.data.items.map(post=><tr key={post.id}>
               <td><p className="master-message-excerpt">{post.caption}</p></td>
               <td>{post.destination==='auction'?`Auction #${post.auctionCode}`:'LowWin Home'}</td>
-              <td><Status value={post.state}/>{post.error&&<small>{errors[post.error]??'The post could not be delivered.'}</small>}</td>
+              <td>{post.deleted?<Status value="DELETED"/>:<Status value={post.state}/>} {post.deletionState==='QUEUED'&&<small>Deleting from Telegram…</small>}
+                {post.deletionState==='UNAVAILABLE'&&<small>Telegram could not delete this post.</small>}
+                {post.deletionExpired&&<small>Telegram allows deleting channel posts for 48 hours.</small>}
+                {post.error&&post.error!=='CHANNEL_POST_DELETED'&&<small>{errors[post.error]??'The post could not be delivered.'}</small>}</td>
               <td>{eat(post.createdAt)}</td>
               <td>{post.url?<a href={post.url} target="_blank" rel="noopener noreferrer">View post</a>:'—'}</td>
+              <td><div className="admin-actions">
+                {post.retryable&&<button type="button" className="secondary" disabled={actionBusy!==null} onClick={()=>void runPostAction('retry',post)}>{actionBusy===post.id?'Retrying…':'Retry'}</button>}
+                {post.deletable&&<button type="button" className="secondary" disabled={actionBusy!==null} onClick={()=>void runPostAction('delete',post)}>{actionBusy===post.id?'Deleting…':post.hasTelegramMessage?'Delete post':'Delete'}</button>}
+                {!post.deletable&&!post.deleted&&post.error==='CHANNEL_POST_UNCONFIRMED'&&<small>Check the channel before retrying or deleting.</small>}
+              </div></td>
             </tr>)}</tbody>
           </table>
           {!history.data.items.length&&<Empty title="No channel posts yet"/>}
