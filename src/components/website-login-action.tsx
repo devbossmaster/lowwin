@@ -8,7 +8,7 @@ import { useTelegram } from './telegram-provider';
 import { Button } from './ui/button';
 
 export function useWebsiteLogin() {
-  const { environment, botUrl, browserBotLogin, openRegistration } = useTelegram();
+  const { environment, status, botUrl, browserBotLogin, openRegistration } = useTelegram();
   const params = useSearchParams();
   const recovery = params.get('telegramLoginError') === 'contact_required'
     ? referralCodeFromParams(params, REFERRAL_BOT_RECOVERY_PARAMETER) : null;
@@ -27,7 +27,7 @@ export function useWebsiteLogin() {
     else openRegistration();
   }
 
-  return { href, signIn };
+  return { href, webHref, guestHref: status === 'guest' ? href : null, signIn };
 }
 
 export function WebsiteLoginAction({ className, icon, disabled }: {

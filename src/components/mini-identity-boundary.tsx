@@ -13,11 +13,13 @@ import {customerLoginRequest,withoutCustomerLogin} from '@/lib/customer-login-en
 import {MiniPhrase} from './mini-locale';
 import {ContactGate} from './contact-gate';
 import {LaunchSplash} from './launch-splash';
+import {useWebsiteLogin} from './website-login-action';
 import styles from './browser-telegram-login.module.css';
 const BrowserLogin=lazy(()=>import('./browser-telegram-login'));
 const TelegramEntryRecovery=lazy(()=>import('./telegram-entry-recovery'));
 export function RegistrationHost({browserLogin}:{browserLogin:TelegramBrowserLoginConfiguration}){
  const {registrationOpen,environment,openRegistration,status,me,queryIdentity}=useTelegram(),checkedCallback=useRef(false),path=usePathname(),params=useSearchParams(),router=useRouter();
+ const {webHref}=useWebsiteLogin();
  const requested=path==='/'?customerLoginRequest(new URLSearchParams(params.toString())):null;
  const handoff=useRef<{destination:string;opened:boolean}|null>(null);
  useEffect(()=>{
@@ -25,8 +27,17 @@ export function RegistrationHost({browserLogin}:{browserLogin:TelegramBrowserLog
   if(!handoff.current||handoff.current.destination!==requested.destination)handoff.current={destination:requested.destination,opened:false};
   if(environment==='detecting'||status==='loading')return;
   if(status==='authenticated'&&me?.user?.id&&queryIdentity){router.replace(handoff.current.destination,{scroll:false});return}
-  if(!browserLogin.botOnly&&!handoff.current.opened){handoff.current.opened=true;openRegistration()}
- },[path,params,requested?.destination,environment,status,me,queryIdentity,router,openRegistration,browserLogin.botOnly]);
+  if(handoff.current.opened)return;
+  if(browserLogin.botOnly){
+   if((status==='guest'||status==='contact-required')&&webHref){
+    handoff.current.opened=true;
+    // The route guard has no device-level tap. Use the bot's HTTPS link here.
+    window.location.replace(webHref);
+   }
+   return;
+  }
+  handoff.current.opened=true;openRegistration();
+ },[path,params,requested?.destination,environment,status,me,queryIdentity,router,openRegistration,browserLogin.botOnly,webHref]);
  const wasOpen=useRef(false);
  useEffect(()=>{
   if(registrationOpen){wasOpen.current=true;return}
