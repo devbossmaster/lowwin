@@ -7,7 +7,7 @@ export type ChannelPostSecondary=typeof channelPostSecondaryOptions[number];
 export type ChannelPostDestination='home'|'auction';
 export const channelPostSecondaryLabel={
   none:'No second button',
-  group:'ቴለግራም ግሩፓችንን ይቀላቀሉ',
+  group:'ቴሌግራም ቻናላችንን ይቀላቀሉ',
   bot:'LowWin Bot',
 } satisfies Record<ChannelPostSecondary,string>;
 
