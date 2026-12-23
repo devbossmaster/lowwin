@@ -12,9 +12,13 @@ export type TelegramViewportApp={
  * Keep Telegram's SDK-managed viewport/safe-area CSS and LowWin's content width. */
 export function enableTelegramFullscreen(app:TelegramViewportApp|undefined){
  if(!app?.initData?.trim()||app.platform==='unknown')return()=>{};
+ const desktop=['tdesktop','macos','unigram'].includes(app.platform??'');
  let disposed=false,requested=false,unsupported=false,entered=app.isFullscreen===true,userExited=false,paused=document.hidden||app.isActive===false;
  let supported=false;
- try{supported=app.isVersionAtLeast?app.isVersionAtLeast('8.0'):/^\d+(?:\.\d+)*$/.test(app.version??'')&&Number(app.version!.split('.')[0])>=8}catch{}
+ // In desktop fullscreen the native controls reserve a strip above the page.
+ if(!desktop){
+  try{supported=app.isVersionAtLeast?app.isVersionAtLeast('8.0'):/^\d+(?:\.\d+)*$/.test(app.version??'')&&Number(app.version!.split('.')[0])>=8}catch{}
+ }
  const expand=()=>{if(app.isExpanded!==true)try{app.expand?.()}catch{/* Unsupported native presentation must not block browsing. */}};
  const enter=()=>{
   if(disposed||document.hidden||app.isActive===false||userExited)return;

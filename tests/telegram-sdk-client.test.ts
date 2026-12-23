@@ -59,8 +59,12 @@ describe('Telegram native fullscreen presentation',()=>{
  it.each([{initData:''},{platform:'unknown'}])('leaves normal browser SDK presentation untouched: %j',patch=>{
   const f=viewportFixture(patch),stop=f.start();expect(f.app.expand).not.toHaveBeenCalled();expect(f.app.requestFullscreen).not.toHaveBeenCalled();expect(f.doc.addEventListener).not.toHaveBeenCalled();stop();
  });
- it('requests native fullscreen immediately for a launch on API8+, independently of account loading',()=>{
-  const f=viewportFixture(),stop=f.start();expect(f.app.isVersionAtLeast).toHaveBeenCalledWith('8.0');expect(f.app.expand).toHaveBeenCalledOnce();expect(f.app.requestFullscreen).toHaveBeenCalledOnce();expect(f.app.onEvent).toHaveBeenCalledTimes(4);stop();
+ it.each(['android','ios'])('requests native fullscreen immediately for a %s launch on API8+',platform=>{
+  const f=viewportFixture({platform}),stop=f.start();expect(f.app.isVersionAtLeast).toHaveBeenCalledWith('8.0');expect(f.app.expand).toHaveBeenCalledOnce();expect(f.app.requestFullscreen).toHaveBeenCalledOnce();expect(f.app.onEvent).toHaveBeenCalledTimes(4);stop();
+ });
+ it.each(['tdesktop','macos','unigram'])('keeps the normal %s window on launch and resume',platform=>{
+  const f=viewportFixture({platform}),stop=f.start();expect(f.app.expand).toHaveBeenCalledOnce();
+  f.visible(true);f.visible(false);expect(f.app.requestFullscreen).not.toHaveBeenCalled();expect(f.app.onEvent).not.toHaveBeenCalled();stop();
  });
  it('expands older clients without invoking a version-incompatible fullscreen method',()=>{
   const f=viewportFixture({version:'7.10',isVersionAtLeast:()=>false}),stop=f.start();expect(f.app.expand).toHaveBeenCalledOnce();expect(f.app.requestFullscreen).not.toHaveBeenCalled();expect(f.app.onEvent).not.toHaveBeenCalled();stop();
