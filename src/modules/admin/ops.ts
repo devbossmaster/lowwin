@@ -16,6 +16,7 @@ import {openContact} from '../fulfillment/crypto';
 import {emailAdapter} from './email';
 import {randomUUID} from 'node:crypto';
 import {broadcastMiniAppPath,broadcastButtonLabel} from '@/lib/broadcast-link';
+import {channelPostKind} from '@/lib/channel-post';
 import {demoBidAllowed,submitBidInTransaction} from '../auctions/bids';
 import {stagingDemoEnabled} from '../auctions/staging-demo';
 import {closeAuctionInTransaction} from '../auctions/settlement';
@@ -36,7 +37,7 @@ const broadcastLabel=z.string().trim().min(1).max(40).refine(v=>!/[\u0000-\u001f
 const purchaseCostEtb=z.string().trim().regex(/^\d{1,9}(\.\d{1,2})?$/,'Enter a purchase cost in ETB with up to two decimal places.');
 const deliveryInput={key,auctionId:z.string().uuid(),version:z.number().int().min(0),reason};
 const schemas={
- auctionBroadcast:z.object({key,reason,auctionId:z.string().uuid(),draftHash:z.string().length(64),text:broadcastText.optional(),buttonLabel:broadcastLabel.optional(),imageId:z.string().uuid().nullable().optional(),confirmation:z.literal('SEND')}).strict(),
+ auctionBroadcast:z.object({key,reason,auctionId:z.string().uuid(),draftHash:z.string().length(64),text:broadcastText.optional(),buttonLabel:broadcastLabel.optional(),destination:z.literal('home').optional(),imageId:z.string().uuid().nullable().optional(),confirmation:z.literal('SEND')}).strict(),
  auctionBroadcastSchedule:z.object({key,reason,auctionId:z.string().uuid(),version:z.number().int().min(0),enabled:z.boolean()}).strict(),
  broadcast:z.object({key,reason,text:broadcastText,auctionCode:z.string().regex(/^[1-9]\d{0,8}$/).optional(),imageId:z.string().uuid().optional(),buttonLabel:broadcastLabel.optional(),miniAppPath:z.string().max(100).refine(v=>{try{broadcastMiniAppPath(v);return true}catch{return false}},'Choose a supported Mini App page.').optional(),confirmation:z.literal('SEND')}).strict(),
  suspend:z.object({key,userId:uid,suspended:z.boolean(),reason}).strict(),
@@ -84,7 +85,7 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
    if(preview.draftHash!==d.draftHash)throw new AdminError(409,'The auction changed. Reload its preview before sending.');
    await validateBroadcastImage(tx,d.imageId);
    const job=await queueGlobal(tx,`broadcast:${owner.id}:${d.key}`,'BROADCAST',{
-    auctionId:d.auctionId,body:d.text??preview.text,href:preview.miniAppPath,
+    auctionId:d.auctionId,body:d.text??preview.text,href:d.destination==='home'?'/':preview.miniAppPath,
     buttonLabel:d.buttonLabel??preview.buttonLabel,telegramOnly:true,
     ...(d.text===undefined?{promotionTitle:preview.title}:{}),
     ...(d.imageId===undefined?{imagePath:preview.imagePath}:d.imageId?{imageId:d.imageId}:{}),
@@ -174,6 +175,7 @@ export async function opsMutation(client:PrismaClient,headers:Headers,action:Ops
   }else if(action==='retry'){
    const d=schemas.retry.parse(input);await tx.$queryRaw`SELECT id FROM "Outbox" WHERE id=${d.id} FOR UPDATE`;
    const row=await tx.outbox.findUniqueOrThrow({where:{id:d.id}});if(row.state!=='FAILED')throw new AdminError(409,'Only terminal failed delivery can be retried.');
+   if(row.kind===channelPostKind)throw new AdminError(409,'Review the channel and confirm a new post from Channel posts.');
    if(row.lastError==='CHAT_BLOCKED'){const user=await tx.user.findUnique({where:{id:(row.payload as {recipientUserId:string}).recipientUserId},select:{telegramId:true}});const chat=user?.telegramId?await tx.botChat.findUnique({where:{telegramId:user.telegramId}}):null;if(!chat||chat.blocked)throw new AdminError(409,'The user must restart the private bot chat first.');}
    await tx.outbox.update({where:{id:d.id},data:{state:'PENDING',attempts:0,nextAttemptAt:owner.now,lastError:null}});receipt={id:d.id,state:'PENDING'};target=d.id;
   }

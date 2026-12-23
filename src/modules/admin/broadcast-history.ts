@@ -22,7 +22,13 @@ async function campaignRoot(tx:Prisma.TransactionClient,id:string){
  * public-auction eligibility check as the auction-specific composer. */
 export async function broadcastTarget(tx:Prisma.TransactionClient,href:string,auctionId?:string){
  const path=broadcastMiniAppPath(href),code=/^\/auctions\/([1-9]\d*)$/.exec(path)?.[1];
- if(!code){if(auctionId)throw new AdminError(422,'The original auction destination is unavailable.');return {href:path}}
+ if(!code){
+  if(!auctionId)return {href:path};
+  if(path!=='/')throw new AdminError(422,'The original auction destination is unavailable.');
+  const {issue}=await readAuctionPromotion(tx,auctionId);
+  if(issue)throw new AdminError(422,issue);
+  return {href:path,auctionId};
+ }
  const linked=await tx.auction.findUnique({where:{publicCode:Number(code)},select:{id:true}});
  if(!linked||auctionId&&linked.id!==auctionId)throw new AdminError(422,'The linked auction is unavailable.');
  const {issue}=await readAuctionPromotion(tx,linked.id);

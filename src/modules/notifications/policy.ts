@@ -1,3 +1,5 @@
+import {channelPostKind} from '@/lib/channel-post';
+
 export const retiredPreStartReminderKinds=['AUCTION_UPCOMING_ADDED','AUCTION_UPCOMING_1_HOUR','AUCTION_UPCOMING'] as const;
 export const retiredEndingReminderKinds=['AUCTION_ENDING_3_DAYS','AUCTION_ENDING_2_DAYS','AUCTION_ENDING_12_HOURS','AUCTION_ENDING','AUCTION_ENDING_6_HOURS','AUCTION_ENDING_1_HOUR'] as const;
 
@@ -29,7 +31,7 @@ const activeAutomaticNotificationKinds=[
 /** Automatic kinds visible in the inbox, including previously sent reminders. */
 export const automaticNotificationKinds=[...activeAutomaticNotificationKinds,...retiredPreStartReminderKinds,...retiredEndingReminderKinds] as const;
 export const deliveryNotificationKinds=[...activeAutomaticNotificationKinds,'BROADCAST'] as const;
-export const internalNotificationKinds=['GLOBAL_CAMPAIGN','AUCTION_FINALIZED','AUCTION_PARTICIPANTS','BROADCAST_DELETE','TELEGRAM_DELETE'] as const;
+export const internalNotificationKinds=['GLOBAL_CAMPAIGN','AUCTION_FINALIZED','AUCTION_PARTICIPANTS','BROADCAST_DELETE','TELEGRAM_DELETE',channelPostKind] as const;
 const permitted=new Set<string>([...deliveryNotificationKinds,...internalNotificationKinds]);
 /** Retire delivery, never the financial records or historical outbox evidence. */
 export const retiredNotificationKinds = [

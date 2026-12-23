@@ -3,6 +3,8 @@ import type {Bot} from 'grammy';
 import {existsSync,statSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {withTelegramChannelButton} from '@/lib/telegram-community';
+import {channelPostKind} from '@/lib/channel-post';
+import {dispatchChannelPost} from './dispatch-channel-post';
 import {safeResultIdentity} from '../auctions/result-identity';
 import {auctionMaintenance} from '../auctions/maintenance';
 import {notificationContent,materializeAlert,notificationPhoto,telegramCampaignText} from './service';
@@ -69,6 +71,7 @@ async function fail(client:PrismaClient,row:ClaimedNotification,error:unknown,ch
 }
 
 async function dispatchClaim(client:PrismaClient,bot:BotApi,row:ClaimedNotification,context:BatchContext){
+ if(row.kind===channelPostKind)return dispatchChannelPost(client,bot,row,context.shouldContinue);
  const skip=(lastError:string|null=null)=>finishClaim(client,row,{state:'SKIPPED',lastError});
  const preparingAt=performance.now();
  let recipientTelegramId:string|undefined;
