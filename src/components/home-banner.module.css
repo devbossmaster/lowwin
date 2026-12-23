@@ -47,12 +47,6 @@
 .christmas .introActions .liveAction{--hero-action-fill:#9d153c;--hero-action-border:#eb6b8b}
 .christmas .introActions .liveAction:hover{--hero-action-fill:#b21c4a}
 .christmas .introActions .liveAction:active{--hero-action-fill:#79102d}
-.botBadge{
- position:absolute;inset-block-start:7%;inset-inline-end:5%;display:flex;align-items:center;gap:4px;
- padding:2px 6px;background:#fff8ed;color:#24150d;border-radius:999px;
- font-size:clamp(8px,2.5cqi,12px);font-weight:800;line-height:1.35;
-}
-.botBadge svg{width:1em;height:1em;color:#176c95}
 .auctionStatusTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 16px 0}
 .auctionStatusTabs a{
  display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:5px 8px;

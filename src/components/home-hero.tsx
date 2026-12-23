@@ -2,7 +2,7 @@
 import {getImageProps} from 'next/image';
 import Link from 'next/link';
 import type {RefObject} from 'react';
-import {ArrowRight,Send} from 'lucide-react';
+import {ArrowRight} from 'lucide-react';
 import {MiniPhrase,useMiniLocale} from './mini-locale';
 import styles from './home-banner.module.css';
 import type {HomeExperience} from '@/modules/admin/content-schema';
@@ -23,7 +23,6 @@ export function HomeHero({copy,experience,onOpenTutorial,tutorialButtonRef}:{cop
  return <section className={`relative overflow-hidden ${styles.banner} ${styles.artworkBanner}${holiday?` ${styles.christmas}`:''}`} aria-labelledby="home-headline" lang={language} data-home-hero>
    <div className={styles.bannerMain}>
    <div className={styles.bannerArtwork} data-hero-artwork><img {...image}/></div>
-   {holiday&&<span className={styles.botBadge} lang="en"><Send size={12} aria-hidden="true"/>@LowWinBot</span>}
    <div className={styles.bannerCopy} data-hero-copy><h1 id="home-headline">{headlineParts?<><span>{headlineParts[1]}</span>{' '}<span className={styles.headlineAccent}>{headlineParts[2]}</span></>:headline}</h1><p>{leadParts?<><span>{leadParts[1]}</span>{' '}<span>{leadParts[2]}</span></>:lead}</p></div>
    <div className={styles.introActions}>
     <button ref={tutorialButtonRef} className={styles.liveAction} type="button" aria-haspopup="dialog" onClick={event=>onOpenTutorial?.(event.currentTarget)}><MiniPhrase en="How it works?" am="እንዴት ይሠራል?"/><ArrowRight size={16}/></button>
