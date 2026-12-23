@@ -1,5 +1,6 @@
 import {Prisma,type PrismaClient} from '@prisma/client';
 import {z} from 'zod';
+import {visibleFinishedBid} from './my-bids-visibility';
 
 export const personalBidListQuerySchema=z.object({
   // Keep older bookmarked history links usable; new clients emit finished.
@@ -23,7 +24,7 @@ type BidListRow={id:string;amount:string;acceptedAt:string;outcome:PersonalBidLi
 export async function getPersonalBidList(client:PrismaClient,userId:string,input:unknown={}){
   const query=personalBidListQuerySchema.parse(input),pageSize=20;
   const accepting=Prisma.sql`a.status IN ('SCHEDULED','LIVE') AND a."startsAt"<=clock.now AND a."endsAt">clock.now AND s.id IS NULL`;
-  const membership=query.view==='live'?accepting:Prisma.sql`NOT coalesce((${accepting}),false)`;
+  const membership=query.view==='live'?accepting:Prisma.sql`NOT coalesce((${accepting}),false) AND ${visibleFinishedBid(userId)}`;
   const [result]=await client.$queryRaw<Array<{serverNow:Date;rows:BidListRow[]}>>`
     WITH clock AS MATERIALIZED (SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now),
     bid_page AS (

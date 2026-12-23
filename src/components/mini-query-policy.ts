@@ -19,7 +19,9 @@ export function miniQueryPolicy(url:string){
  if(path===REGISTERED_PAYMENT_PHONE_URL)return MINI_QUERY_POLICIES.registeredPhone;
  if(path==='/api/payments/chapa/inline/config')return MINI_QUERY_POLICIES.paymentConfiguration;
  if(path==='/api/transactions'||path==='/api/payments/chapa/checkouts')return MINI_QUERY_POLICIES.transactions;
- if(path==='/api/my-bids'&&['finished','history'].includes(new URL(url,'https://lowwin.invalid').searchParams.get('view')??''))return MINI_QUERY_POLICIES.historical;
+ if(path==='/api/my-bids'&&['finished','history'].includes(new URL(url,'https://lowwin.invalid').searchParams.get('view')??'')){
+  return {...MINI_QUERY_POLICIES.historical,staleMs:MINI_QUERY_POLICIES.bids.staleMs};
+ }
  if(path.startsWith('/api/wallet')||path.startsWith('/api/payments/'))return MINI_QUERY_POLICIES.wallet;
  if(path==='/api/results/winners'||path==='/api/results/recent-winners')return MINI_QUERY_POLICIES.winners;
  if(path.startsWith('/api/results/'))return MINI_QUERY_POLICIES.historical;

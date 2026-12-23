@@ -3,6 +3,7 @@ import {z} from 'zod';
 import type {PersonalBidListItem} from './bid-list';
 import {ownAuctionRefunds} from './auction-refunds';
 import type {AuctionRefundView} from '@/lib/auction-refund';
+import {visibleFinishedBid} from './my-bids-visibility';
 
 const bidCursorSchema=z.object({at:z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/),id:z.string().uuid()}).strict();
 function decodeCursor(value:string|undefined){
@@ -27,7 +28,7 @@ type GroupRow={id:string;ruleVersion:string|null;code:string;slug:string|null;st
 export async function getPersonalBidAuctionList(client:PrismaClient,userId:string,input:unknown):Promise<PersonalBidAuctionList>{
  const query=personalBidAuctionListQuerySchema.parse(input),cursor=decodeCursor(query.bidCursor),pageSize=10,bidLimit=100;
  const accepting=Prisma.sql`a.status IN ('SCHEDULED','LIVE') AND a."startsAt"<=clock.now AND a."endsAt">clock.now AND s.id IS NULL`;
- const membership=query.view==='live'?accepting:Prisma.sql`NOT coalesce((${accepting}),false)`;
+ const membership=query.view==='live'?accepting:Prisma.sql`NOT coalesce((${accepting}),false) AND ${visibleFinishedBid(userId)}`;
  const auctionFilter=query.auction?Prisma.sql`AND a."publicCode"::text=${query.auction}`:Prisma.empty;
  const continuation=cursor?Prisma.sql`AND (b."acceptedAt",b.id)<(${cursor.at}::timestamp,${cursor.id})`:Prisma.empty;
  const [result]=await client.$queryRaw<Array<{serverNow:Date;rows:GroupRow[];hasNext:boolean}>>`

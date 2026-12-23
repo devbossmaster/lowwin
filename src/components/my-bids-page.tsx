@@ -33,7 +33,7 @@ function PlayerBids({initialView}:{initialView:MyBidListView|'all'|'history'}){
  const {params,set}=useMiniQueryState(),[page,setPage]=useMiniPage(),view=myBidListView(params.get('view')??initialView,params.get('status'));
  const [selected,setSelected]=useState<PersonalBidListItem|null>(null),trigger=useRef<HTMLElement|null>(null),invalidateTimer=useRef<ReturnType<typeof setTimeout>|null>(null),changedScopes=useRef(new Set<string>());
  const [refundsPending,setRefundsPending]=useState(false);
- const query=usePrivateQuery<PersonalBidAuctionList>(myBidsQueryUrl(view,page,language),{pollMs:refundsPending?3000:0,freshnessMs:refundsPending?2000:view==='finished'?300000:15000,cancelOnUnmount:true}),data=query.data;
+ const query=usePrivateQuery<PersonalBidAuctionList>(myBidsQueryUrl(view,page,language),{pollMs:refundsPending?3000:0,freshnessMs:refundsPending?2000:undefined,cancelOnUnmount:true}),data=query.data;
  useEffect(()=>{setRefundsPending(!!data?.items.some(item=>item.refund?.status==='pending'))},[data]);
  useEffect(()=>{setSelected(null)},[view,page,language]);
  useEffect(()=>()=>{if(invalidateTimer.current)clearTimeout(invalidateTimer.current)},[]);
@@ -66,7 +66,7 @@ function BidAuctionCard({group,live,serverNow,observedAt,onChanged,onOpen,priori
  const {queryIdentity}=useTelegram(),{language}=useMiniLocale(),am=language==='am',element=useRef<HTMLElement>(null);
  const [more,setMore]=useState<{source:AuctionBidGroup;bids:AuctionBidGroup['bids'];next:string|null}>({source:group,bids:[],next:group.nextBidCursor}),[cursor,setCursor]=useState<string|null>(null),processed=useRef(new Set<string>()),pendingFor=useRef<AuctionBidGroup|null>(null);
  const nextCursor=more.source===group?more.next:group.nextBidCursor,activeCursor=pendingFor.current===group?cursor:null;
- const extra=usePrivateQuery<PersonalBidAuctionList>(myBidsGroupQueryUrl(live?'live':'finished',language,group.auction.code,activeCursor??''),{enabled:!!activeCursor,freshnessMs:live?15000:300000,cancelOnUnmount:true});
+ const extra=usePrivateQuery<PersonalBidAuctionList>(myBidsGroupQueryUrl(live?'live':'finished',language,group.auction.code,activeCursor??''),{enabled:!!activeCursor,cancelOnUnmount:true});
  useEffect(()=>{processed.current.clear();pendingFor.current=null;setMore({source:group,bids:[],next:group.nextBidCursor});setCursor(null)},[group]);
  useEffect(()=>{
   if(!cursor||pendingFor.current!==group||!extra.data||processed.current.has(cursor))return;
