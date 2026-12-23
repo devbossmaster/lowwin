@@ -91,8 +91,8 @@ export async function channelPostHistory(client:PrismaClient,page:number){
   ]);
   return {page,total,totalPages:Math.ceil(total/size),items:rows.map(row=>{
     const post=channelPostPayload.safeParse(row.payload);
-    const url=row.state==='SENT'&&row.telegramMessage?`${TELEGRAM_CHANNEL_URL}/${row.telegramMessage.messageId}`:null;
     const message=row.telegramMessage,now=new Date();
+    const url=row.state==='SENT'&&message&&message.deletionState!=='DELETED'?`${TELEGRAM_CHANNEL_URL}/${message.messageId}`:null;
     const canDeleteMessage=!!message&&telegramMessageDeletable(message.sentAt,now)&&['DELIVERED','FAILED','UNAVAILABLE'].includes(message.deletionState);
     const uncertain=row.lastError==='CHANNEL_POST_UNCONFIRMED'||row.lastError==='CHANNEL_POST_SENDING';
     return {
@@ -101,6 +101,7 @@ export async function channelPostHistory(client:PrismaClient,page:number){
       destination:post.data?.destination??null,
       hasTelegramMessage:!!message,
       deleted:row.lastError==='CHANNEL_POST_DELETED'||message?.deletionState==='DELETED',
+      resendable:row.lastError==='CHANNEL_POST_DELETED'||message?.deletionState==='DELETED',
       retryable:row.state==='FAILED'&&!message&&safeRetryErrors.has(row.lastError??''),
       deletable:message?canDeleteMessage:row.state!=='SENT'&&!uncertain&&row.lastError!=='CHANNEL_POST_DELETED',
       deletionState:message?.deletionState??null,
@@ -190,6 +191,36 @@ export async function deleteChannelPost(client:PrismaClient,headers:Headers,raw:
       }
     }
     await tx.adminAudit.create({data:{actorId:actor.id,action:'DELETE_TELEGRAM_CHANNEL_POST',target:row.id,operationKey,requestHash,details:{reason:input.reason,receipt}}});
+    return receipt;
+  },{timeout:30000,maxWait:10000});
+}
+
+export async function resendChannelPost(client:PrismaClient,headers:Headers,raw:unknown){
+  const input=postAction.parse(raw),operationKey=`channel-post-resend:${input.key}`;
+  const requestHash=digest(JSON.stringify(input));
+  return client.$transaction(async tx=>{
+    await lockAuctionMaintenance(tx);
+    const actor=await requireChannelPostAdmin(tx,headers,true);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${operationKey},0))`;
+    const prior=await tx.adminAudit.findUnique({where:{operationKey}});
+    if(prior){
+      if(prior.actorId!==actor.id||prior.requestHash!==requestHash)throw new AdminError(409,'This channel post action key was used for different content.');
+      return (prior.details as {receipt:unknown}).receipt;
+    }
+    await tx.$queryRaw`SELECT id FROM "Outbox" WHERE id=${input.id} FOR UPDATE`;
+    const row=await tx.outbox.findUnique({where:{id:input.id}});
+    if(!row||row.kind!==channelPostKind||row.testRunId)throw new AdminError(404,'Channel post not found.');
+    if((await readAuctionMaintenance(tx)).halted)throw new AdminError(503,'Channel posting is paused during maintenance.');
+    const message=await tx.telegramMessage.findUnique({where:{outboxId:row.id},select:{deletionState:true}});
+    if(row.lastError!=='CHANNEL_POST_DELETED'&&message?.deletionState!=='DELETED')throw new AdminError(409,'Only a deleted channel post can be resent.');
+    const post=channelPostPayload.safeParse(row.payload);
+    if(!post.success)throw new AdminError(409,'This post can no longer be resent because its saved content is invalid.');
+    const queued=await tx.outbox.create({
+      data:{key:`channel-post-resend:${actor.id}:${input.key}`,kind:channelPostKind,payload:post.data as Prisma.InputJsonValue},
+      select:{id:true,state:true},
+    });
+    const receipt={id:queued.id,state:queued.state};
+    await tx.adminAudit.create({data:{actorId:actor.id,action:'RESEND_TELEGRAM_CHANNEL_POST',target:row.id,operationKey,requestHash,details:{reason:input.reason,receipt}}});
     return receipt;
   },{timeout:30000,maxWait:10000});
 }

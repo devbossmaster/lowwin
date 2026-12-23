@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {auctionMiniAppLink} from '@/lib/auction-share-link';
 import {configuredTelegramBot} from '@/lib/telegram-bot-launch';
-import {channelPostSecondaryOptions} from '@/lib/channel-post';
+import {channelPostSecondaryOptions,legacyChannelPostSecondaryOptions} from '@/lib/channel-post';
 
 export const channelAuctionCode=z.string().regex(/^[1-9]\d{0,9}$/).refine(value=>Number(value)<=2147483647);
 export const channelPostFields=z.object({
@@ -13,6 +13,7 @@ export const channelPostFields=z.object({
   secondary:z.enum(channelPostSecondaryOptions),
 }).strict();
 export const channelPostPayload=channelPostFields.extend({
+  secondary:z.enum([...channelPostSecondaryOptions,...legacyChannelPostSecondaryOptions]),
   auctionId:z.uuid().nullable(),
   imagePath:z.string().nullable(),
   miniAppUrl:z.string().regex(/^https:\/\/t\.me\/[A-Za-z0-9_]+bot\?startapp(?:=auction_[1-9]\d{0,9})?$/i),

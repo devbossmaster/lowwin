@@ -4,13 +4,13 @@ import {databaseErrorSummary} from '@/lib/database-error';
 import {adminHeaders} from '@/modules/admin/boundary';
 import {AdminError} from '@/modules/admin/errors';
 import {
-  channelPostHistory,deleteChannelPost,loadChannelAuction,previewChannelPost,queueChannelPost,requireChannelPostAdmin,retryChannelPost,
+  channelPostHistory,deleteChannelPost,loadChannelAuction,previewChannelPost,queueChannelPost,requireChannelPostAdmin,resendChannelPost,retryChannelPost,
 } from '@/modules/admin/channel-posts';
 import {PrivateApiError,requireMutationOrigin,smallJson} from '@/modules/auth/private-api';
 
 export const runtime='nodejs';
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:adminHeaders});
-const command=z.object({action:z.enum(['preview','publish','retry','delete']),input:z.unknown()}).strict();
+const command=z.object({action:z.enum(['preview','publish','retry','delete','resend']),input:z.unknown()}).strict();
 
 function failure(error:unknown){
   if(error instanceof AdminError)return json({error:error.message,code:error.code},error.status);
@@ -39,6 +39,7 @@ export async function POST(request:Request){
     if(action==='preview')return json(await previewChannelPost(db,input));
     if(action==='publish')return json(await queueChannelPost(db,request.headers,input),202);
     if(action==='retry')return json(await retryChannelPost(db,request.headers,input),202);
-    return json(await deleteChannelPost(db,request.headers,input),202);
+    if(action==='delete')return json(await deleteChannelPost(db,request.headers,input),202);
+    return json(await resendChannelPost(db,request.headers,input),202);
   }catch(error){return failure(error)}
 }

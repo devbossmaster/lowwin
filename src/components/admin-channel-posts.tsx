@@ -44,12 +44,14 @@ export function AdminChannelPosts(){
     const interval=window.setInterval(()=>{if(document.visibilityState==='visible')reload.current()},4000);
     return ()=>window.clearInterval(interval);
   },[hasPending]);
-  async function runPostAction(action:'retry'|'delete',post:History['items'][number]){
+  async function runPostAction(action:'retry'|'delete'|'resend',post:History['items'][number]){
     if(actionPending.current)return;
     if(action==='delete'&&post.hasTelegramMessage&&!window.confirm('Delete this post from the LowWin Telegram channel?'))return;
+    if(action==='resend'&&!window.confirm('Resend this post to the LowWin Telegram channel?'))return;
     actionPending.current=true;setActionBusy(post.id);setActionError('');
     try{
-      await adminRequest(endpoint,{action,input:{id:post.id,key:crypto.randomUUID(),reason:action==='retry'?'Administrator retried a failed channel post':'Administrator deleted a channel post'}});
+      const reason=action==='retry'?'Administrator retried a failed channel post':action==='delete'?'Administrator deleted a channel post':'Administrator resent a deleted channel post';
+      await adminRequest(endpoint,{action,input:{id:post.id,key:crypto.randomUUID(),reason}});
       history.reload();
     }catch(error){setActionError(error instanceof Error?error.message:'The channel post action could not be completed. Refresh and try again.')}
     finally{actionPending.current=false;setActionBusy(null)}
@@ -81,6 +83,7 @@ export function AdminChannelPosts(){
               <td><div className="admin-actions">
                 {post.retryable&&<button type="button" className="secondary" disabled={actionBusy!==null} onClick={()=>void runPostAction('retry',post)}>{actionBusy===post.id?'Retrying…':'Retry'}</button>}
                 {post.deletable&&<button type="button" className="secondary" disabled={actionBusy!==null} onClick={()=>void runPostAction('delete',post)}>{actionBusy===post.id?'Deleting…':post.hasTelegramMessage?'Delete post':'Delete'}</button>}
+                {post.resendable&&<button type="button" className="secondary" disabled={actionBusy!==null} onClick={()=>void runPostAction('resend',post)}>{actionBusy===post.id?'Resending…':'Resend'}</button>}
                 {!post.deletable&&!post.deleted&&post.error==='CHANNEL_POST_UNCONFIRMED'&&<small>Check the channel before retrying or deleting.</small>}
               </div></td>
             </tr>)}</tbody>
@@ -98,7 +101,7 @@ function ChannelComposer({onQueued}:{onQueued:()=>void}){
   const [caption,setCaption]=useState(''),[buttonLabel,setButtonLabel]=useState('Open LowWin');
   const [file,setFile]=useState<File|null>(null),[imageId,setImageId]=useState<string|null>(null),[filePreview,setFilePreview]=useState<string|null>(null);
   const [destination,setDestination]=useState<ChannelPostDestination>('home');
-  const [secondary,setSecondary]=useState<ChannelPostSecondary>('group');
+  const [secondary,setSecondary]=useState<ChannelPostSecondary>('channel');
   const [review,setReview]=useState<(Preview&{key:string})|null>(null),[queued,setQueued]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const pending=useRef(false),imageInput=useRef<HTMLInputElement>(null);
@@ -142,7 +145,7 @@ function ChannelComposer({onQueued}:{onQueued:()=>void}){
     setQueued(true);setReview(null);onQueued();
   });
   function reset(){
-    setQueued(false);setAuction(null);setCode('');setCaption('');setButtonLabel('Open LowWin');setFile(null);setImageId(null);setDestination('home');setSecondary('group');setError('');
+    setQueued(false);setAuction(null);setCode('');setCaption('');setButtonLabel('Open LowWin');setFile(null);setImageId(null);setDestination('home');setSecondary('channel');setError('');
     if(imageInput.current)imageInput.current.value='';
   }
 
