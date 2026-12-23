@@ -28,11 +28,14 @@ export async function loadChannelAuction(client:Prisma.TransactionClient,code:st
 
 async function prepareChannelPost(client:Prisma.TransactionClient,input:z.infer<typeof channelPostFields>){
   if(input.destination==='auction'&&!input.auctionCode)throw new AdminError(422,'Load an auction for the first button.');
+  if(input.imageId&&!await client.managedMedia.findFirst({where:{id:input.imageId,purpose:'CATALOG'},select:{id:true}})){
+    throw new AdminError(422,'Upload a validated catalog image first. Winner photographs cannot be used in channel posts.');
+  }
   const auction=input.auctionCode?await loadChannelAuction(client,input.auctionCode):null;
   const miniAppUrl=channelPostMiniAppUrl(input.destination,input.auctionCode);
   if(!miniAppUrl)throw new AdminError(503,'Configure the LowWin Telegram bot before posting.');
   const payload={
-    ...input,auctionId:auction?.id??null,imagePath:auction?.imagePath??null,
+    ...input,auctionId:auction?.id??null,imagePath:input.imageId?`/api/media/${input.imageId}`:auction?.imagePath??null,
     auctionSnapshot:auction?.draftHash??null,miniAppUrl,
   };
   return {payload,previewHash:digest(JSON.stringify(payload))};
@@ -68,7 +71,7 @@ export async function queueChannelPost(client:PrismaClient,headers:Headers,raw:u
     });
     await tx.adminAudit.create({data:{
       actorId:actor.id,action:'QUEUE_TELEGRAM_CHANNEL_POST',target:post.id,operationKey,requestHash,
-      details:{auctionId:reviewed.payload.auctionId,channel:TELEGRAM_CHANNEL_URL},
+      details:{auctionId:reviewed.payload.auctionId,imageId:reviewed.payload.imageId??null,channel:TELEGRAM_CHANNEL_URL},
     }});
     return post;
   });

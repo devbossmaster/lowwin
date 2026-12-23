@@ -7,6 +7,7 @@ export const channelAuctionCode=z.string().regex(/^[1-9]\d{0,9}$/).refine(value=
 export const channelPostFields=z.object({
   auctionCode:channelAuctionCode.nullable(),
   caption:z.string().trim().min(1).max(700),
+  imageId:z.uuid().nullable().optional(),
   buttonLabel:z.string().trim().min(1).max(40).regex(/^[^\u0000-\u001f\u007f]+$/),
   destination:z.enum(['home','auction']),
   secondary:z.enum(channelPostSecondaryOptions),

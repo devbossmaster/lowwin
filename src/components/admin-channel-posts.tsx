@@ -75,14 +75,21 @@ export function AdminChannelPosts(){
 function ChannelComposer({onQueued}:{onQueued:()=>void}){
   const [auction,setAuction]=useState<Auction|null>(null),[code,setCode]=useState('');
   const [caption,setCaption]=useState(''),[buttonLabel,setButtonLabel]=useState('Open LowWin');
+  const [file,setFile]=useState<File|null>(null),[imageId,setImageId]=useState<string|null>(null),[filePreview,setFilePreview]=useState<string|null>(null);
   const [destination,setDestination]=useState<ChannelPostDestination>('home');
   const [secondary,setSecondary]=useState<ChannelPostSecondary>('group');
   const [review,setReview]=useState<(Preview&{key:string})|null>(null),[queued,setQueued]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
-  const pending=useRef(false);
-  const fields={auctionCode:auction?.auctionCode??null,caption,buttonLabel,destination,secondary};
-  const preview=review?.payload??fields,photo=review?.payload.imagePath??auction?.imagePath;
+  const pending=useRef(false),imageInput=useRef<HTMLInputElement>(null);
+  const invalidImage=!!file&&(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size===0||file.size>2097152);
+  const fields={auctionCode:auction?.auctionCode??null,caption,buttonLabel,destination,secondary,imageId};
+  const preview=review?.payload??fields,photo=filePreview??review?.payload.imagePath??auction?.imagePath;
   const lock=busy||!!review||queued;
+
+  useEffect(()=>{
+    if(!file){setFilePreview(null);return}
+    const url=URL.createObjectURL(file);setFilePreview(url);return()=>URL.revokeObjectURL(url);
+  },[file]);
 
   async function perform(operation:()=>Promise<void>){
     if(pending.current)return;
@@ -93,10 +100,19 @@ function ChannelComposer({onQueued}:{onQueued:()=>void}){
 
   const load=()=>perform(async()=>{
     const loaded=await adminRequest<Auction>(`${endpoint}?${new URLSearchParams({auction:code.trim()})}`,undefined);
-    setAuction(loaded);setCaption(loaded.text);setDestination('auction');setButtonLabel('ጨረታውን ይመልከቱ');
+    setAuction(loaded);setCaption(loaded.text);setDestination('auction');setButtonLabel('ጨረታውን ይመልከቱ');setFile(null);setImageId(null);
+    if(imageInput.current)imageInput.current.value='';
   });
   const reviewPost=()=>perform(async()=>{
-    const prepared=await adminRequest<Preview>(endpoint,{action:'preview',input:fields});
+    let selectedImageId=imageId;
+    if(file&&!selectedImageId){
+      const data=await new Promise<string>((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]??'');reader.onerror=()=>reject(Error('Image could not be read.'));reader.readAsDataURL(file);
+      });
+      const uploaded=await adminRequest<{id:string}>('command',{action:'media',input:{key:crypto.randomUUID(),mime:file.type,data,sourceType:'SUPPLIED',sourceCredit:'Administrator supplied channel post image',rightsConfirmed:true}});
+      selectedImageId=uploaded.id;setImageId(uploaded.id);
+    }
+    const prepared=await adminRequest<Preview>(endpoint,{action:'preview',input:{...fields,imageId:selectedImageId}});
     setReview({...prepared,key:crypto.randomUUID()});
   });
   const publish=()=>perform(async()=>{
@@ -105,7 +121,8 @@ function ChannelComposer({onQueued}:{onQueued:()=>void}){
     setQueued(true);setReview(null);onQueued();
   });
   function reset(){
-    setQueued(false);setAuction(null);setCode('');setCaption('');setButtonLabel('Open LowWin');setDestination('home');setSecondary('group');setError('');
+    setQueued(false);setAuction(null);setCode('');setCaption('');setButtonLabel('Open LowWin');setFile(null);setImageId(null);setDestination('home');setSecondary('group');setError('');
+    if(imageInput.current)imageInput.current.value='';
   }
 
   return <div className={styles.layout}>
@@ -120,6 +137,14 @@ function ChannelComposer({onQueued}:{onQueued:()=>void}){
       {auction&&<div className="admin-actions"><strong>{auction.title} · #{auction.auctionCode}</strong>
         <button type="button" className="admin-text-button" disabled={lock} onClick={()=>{setAuction(null);setDestination('home')}}>Remove auction</button>
       </div>}
+      <label>Photo (optional)<input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={lock}
+        onChange={event=>{const next=event.target.files?.[0]??null;setFile(next);setImageId(null);setError('')}}/>
+        <small>JPEG, PNG or WebP up to 2 MiB. If you loaded an auction, its photo is used unless you upload another.</small>
+      </label>
+      {(file||imageId)&&<button type="button" className="admin-text-button" disabled={lock} onClick={()=>{
+        setFile(null);setImageId(null);if(imageInput.current)imageInput.current.value='';
+      }}>Remove uploaded photo</button>}
+      {invalidImage&&<p role="alert">Choose a JPEG, PNG or WebP image up to 2 MiB.</p>}
       <label>Caption<textarea value={caption} onChange={event=>setCaption(event.target.value)} maxLength={700} rows={5} disabled={lock}/>
         <small>{caption.length}/700</small>
       </label>
@@ -140,7 +165,7 @@ function ChannelComposer({onQueued}:{onQueued:()=>void}){
           <button type="button" disabled={busy} onClick={()=>void publish()}>{busy?'Queuing…':'Publish to channel'}</button>
           <button type="button" className="secondary" disabled={busy} onClick={()=>{setReview(null);setError('')}}>Edit</button>
         </div>
-      </div>:<button type="button" disabled={busy||!caption.trim()||!buttonLabel.trim()} onClick={()=>void reviewPost()}>Review post</button>}
+      </div>:<button type="button" disabled={busy||invalidImage||!caption.trim()||!buttonLabel.trim()} onClick={()=>void reviewPost()}>{busy?'Preparing preview…':'Review post'}</button>}
     </section>
     <aside className={styles.preview} aria-label="Telegram channel preview">
       <h2>Telegram preview · {channelPostChat}</h2>
