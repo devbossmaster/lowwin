@@ -19,7 +19,7 @@ import {MiniAccountAction} from './mini-account-action';
 import {IntentPrefetchLink} from './intent-prefetch-link';
 import {WebsiteLoginAction} from './website-login-action';
 
-const TUTORIAL_TIP_DURATION_MS=4000;
+const TUTORIAL_TIP_DURATION_MS=2000;
 
 export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}:{showTutorialTip:boolean;onOpenTutorial:(trigger:HTMLButtonElement)=>void;onDismissTutorialTip:()=>void}){
  const {language}=useMiniLocale();
@@ -29,6 +29,7 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
  const registered=status==='authenticated'&&!!me&&!!queryIdentity;
  const wallet=usePrivateQuery<WalletBalance>('/api/wallet',{enabled:registered&&path==='/',freshnessMs:15000,pollMs:60000});
  const tutorialTipId=useId();
+ const tutorialTipLabel=am?'የቪዲዮ መመሪያ':'Video guide';
  const tutorialButton=useRef<HTMLButtonElement>(null);
  const tipCloseButton=useRef<HTMLButtonElement>(null);
  useEffect(()=>{
@@ -60,12 +61,16 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
    <WalletTopUpTrigger className={styles.addFunds} ariaLabel={am?'ገንዘብ ያስገቡ':'Deposit'}><Plus size={15} strokeWidth={1.75} aria-hidden="true"/></WalletTopUpTrigger>
   </div>:environment==='mini'?<MiniAccountAction className={styles.login}/>:status==='loading'||environment==='detecting'?<span className={styles.restoring} role="status" aria-label={am?'መለያ በማስመለስ ላይ':'Restoring account'}><span/></span>:<WebsiteLoginAction className={styles.login} icon={<LogIn size={14} aria-hidden="true"/>}/>}
   <nav className={styles.actions} aria-label={am?'የመለያ ቁጥጥሮች':'Account controls'}>
-  <div className={styles.tutorialAnchor} data-tip-visible={showTutorialTip||undefined}>
+  <div className={styles.tutorialAnchor}>
    <button ref={tutorialButton} type="button" className={`${styles.icon} ${styles.tutorialButton}`} aria-haspopup="dialog"
     aria-label={am?'LowWin እንዴት እንደሚሠራ ይመልከቱ':'Watch how LowWin works'} aria-describedby={showTutorialTip?tutorialTipId:undefined}
     onClick={event=>onOpenTutorial(event.currentTarget)}>
     <CircleHelp aria-hidden="true"/><span className={styles.playBadge} aria-hidden="true"><Play size={8} fill="currentColor"/></span>
    </button>
+   {showTutorialTip&&<aside className={styles.tutorialTip} aria-label={tutorialTipLabel}>
+    <p id={tutorialTipId} className={styles.tutorialTipCopy}>{tutorialTipLabel}</p>
+    <button ref={tipCloseButton} type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={13} aria-hidden="true"/></button>
+   </aside>}
   </div>
   <AlertBell className={styles.icon}/>
   {registered&&<IntentPrefetchLink href="/affiliate" className={styles.affiliate}>
@@ -73,10 +78,6 @@ export function MiniHeader({showTutorialTip,onOpenTutorial,onDismissTutorialTip}
    <span>{am?'ግብዣ':'Affiliate'}</span>
   </IntentPrefetchLink>}
   <MiniLanguageMenu/>
-  {showTutorialTip&&<aside className={styles.tutorialTip} aria-label={am?'የቪዲዮ መመሪያ':'Video guide'}>
-   <p id={tutorialTipId} className={styles.tutorialTipCopy}>{am?'የLowWin አጠቃቀምን በቪዲዮ ይመልከቱ።':'Watch how LowWin works, step by step.'}</p>
-   <button ref={tipCloseButton} type="button" className={styles.tutorialTipClose} aria-label={am?'የቪዲዮ ጥቆማውን ዝጋ':'Dismiss video tip'} onClick={()=>{onDismissTutorialTip();tutorialButton.current?.focus({preventScroll:true})}}><X size={15} aria-hidden="true"/></button>
-  </aside>}
   </nav>
   </div>
  </header>;
