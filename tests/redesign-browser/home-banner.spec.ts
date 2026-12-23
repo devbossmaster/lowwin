@@ -5,7 +5,7 @@ import {mkdirSync} from 'node:fs';
 import {signedLaunch} from '../helpers';
 import {verifyFixtureContact} from '../contact-fixtures';
 import {defaultHomeCopy} from '../../src/components/home-copy';
-import {LOWWIN_HOME_BANNER_SRC} from '../../src/lib/brand';
+import {LOWWIN_CHRISTMAS_HERO_SRC} from '../../src/lib/brand';
 
 test('home banner: both languages, image, mobile geometry and existing actions',async({page},info)=>{
  page.setDefaultTimeout(30000);
@@ -36,7 +36,7 @@ test('home banner: both languages, image, mobile geometry and existing actions',
    await expect.poll(()=>image.evaluate((node:HTMLImageElement)=>node.complete&&node.naturalWidth>0)).toBe(true);
    const sourceRatio=await image.evaluate((node:HTMLImageElement)=>node.naturalWidth/node.naturalHeight);
    await expect(image).toHaveCSS('object-fit','cover');await expect(image).toHaveCSS('mask-image','none');
-   await expect(hero.locator('picture,source')).toHaveCount(0);expect(await image.evaluate((node:HTMLImageElement)=>decodeURIComponent(node.currentSrc))).toContain(LOWWIN_HOME_BANNER_SRC[language]);
+   await expect(hero.locator('picture,source')).toHaveCount(0);expect(await image.evaluate((node:HTMLImageElement)=>decodeURIComponent(node.currentSrc))).toContain(LOWWIN_CHRISTMAS_HERO_SRC);
    await page.evaluate(()=>document.fonts.ready);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
    // The approved headline and supporting line remain visible over the artwork
@@ -47,7 +47,7 @@ test('home banner: both languages, image, mobile geometry and existing actions',
    expect(artFrame.x).toBeCloseTo(bannerBox.x,1);expect(artFrame.y).toBeCloseTo(bannerBox.y,1);expect(artFrame.width).toBeCloseTo(bannerBox.width,1);expect(artFrame.height).toBeCloseTo(bannerBox.height,1);
    expect(copyFrame.x+copyFrame.width).toBeLessThanOrEqual(bannerBox.x+bannerBox.width*.63);
    expect(imageFrame.x).toBeCloseTo(artFrame.x,1);expect(imageFrame.y).toBeCloseTo(artFrame.y,1);expect(imageFrame.width).toBeCloseTo(artFrame.width,1);expect(imageFrame.height).toBeCloseTo(artFrame.height,1);
-   await expect(image).toHaveAttribute('alt',language==='en'?/PS5, iPhone, Samsung Galaxy/:/PS5፣ iPhone፣ Samsung Galaxy/);
+   await expect(image).toHaveAttribute('alt',language==='en'?/ram in a red scarf/:/በግ፣ ቴሌቪዥን/);
    expect(copyBox.width).toBeGreaterThan(100);expect(copyBox.height).toBeGreaterThan(28);
    expect(bannerBox.width).toBe(Math.min(page.viewportSize()!.width,460));
    expect(bannerBox.width).toBeGreaterThan(bannerBox.height);expect(bannerBox.width/bannerBox.height).toBeLessThanOrEqual(1840/800+.01);expect(sourceRatio).toBeCloseTo(1840/800,2);

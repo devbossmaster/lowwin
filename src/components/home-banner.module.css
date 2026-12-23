@@ -4,7 +4,6 @@
 .bannerArtwork{position:absolute;z-index:-1;inset:0;overflow:hidden;pointer-events:none;background:#07182d}
 .bannerArtwork img{display:block;width:100%;height:100%;object-fit:cover;object-position:right center}
 .bannerArtwork::after{position:absolute;inset:0;content:'';background:linear-gradient(90deg,#051429f5 0%,#051429df 32%,#05142972 53%,transparent 76%)}
-.bannerArtwork[data-showcase]::after{background:linear-gradient(90deg,#05142950 0%,#05142942 36%,transparent 63%)}
 .bannerCopy{position:relative;min-width:0;width:57%}
 .banner .bannerCopy h1{margin:0;color:#f7faff;font-family:var(--font-display);font-size:clamp(18px,5.1cqi,26px);font-weight:800;line-height:1.1;letter-spacing:-.038em;text-wrap:balance;text-shadow:0 1px 8px #04142b90}
 .bannerCopy h1 span{display:block}
@@ -23,6 +22,37 @@
 .banner .introActions .liveAction:active{--hero-action-fill:var(--action-pressed,#1e40af)}
 .introActions svg{display:none;flex:none}
 @media(prefers-reduced-motion:reduce){.introActions :is(a,button)::before{transition:none}}
+
+.christmas{background:#221307}
+.christmas .bannerMain{padding:clamp(25px,8.7cqi,40px) 5cqi 2px}
+.christmas .bannerArtwork{background:#221307}
+.christmas .bannerArtwork img{object-position:center}
+.christmas .bannerArtwork::after{background:linear-gradient(90deg,#190d0550,transparent 58%)}
+.christmas .bannerCopy{width:52%}
+.christmas .bannerCopy h1{
+ color:#fff9f1;font-size:clamp(16px,5.15cqi,24px);font-weight:900;line-height:1.14;letter-spacing:-.02em;
+ paint-order:stroke fill;-webkit-text-stroke:clamp(2px,.65cqi,3px) #c4134e;
+ text-shadow:0 2px #9d0836,0 4px #770626,0 5px 5px #280710;
+}
+.christmas:lang(am) .bannerCopy h1{font-size:clamp(16px,4.85cqi,23px);line-height:1.26;letter-spacing:0}
+.christmas .bannerCopy h1 .headlineAccent{color:inherit;margin-top:1px}
+.christmas .bannerCopy p{
+ margin-top:6px;color:#fff4da;font-size:clamp(10px,2.65cqi,13px);font-weight:800;
+ line-height:1.35;text-shadow:0 1px 4px #2b1308;
+}
+.christmas .bannerCopy p:lang(en){text-transform:uppercase;letter-spacing:.015em}
+.christmas .bannerCopy p span{display:inline}
+.christmas .introActions{width:52%;margin-top:2px}
+.christmas .introActions :is(a,button){font-size:clamp(10px,2.5cqi,12px);--hero-action-fill:#2b180de8;--hero-action-border:#d3a355}
+.christmas .introActions .liveAction{--hero-action-fill:#9d153c;--hero-action-border:#eb6b8b}
+.christmas .introActions .liveAction:hover{--hero-action-fill:#b21c4a}
+.christmas .introActions .liveAction:active{--hero-action-fill:#79102d}
+.botBadge{
+ position:absolute;inset-block-start:7%;inset-inline-end:5%;display:flex;align-items:center;gap:4px;
+ padding:2px 6px;background:#fff8ed;color:#24150d;border-radius:999px;
+ font-size:clamp(8px,2.5cqi,12px);font-weight:800;line-height:1.35;
+}
+.botBadge svg{width:1em;height:1em;color:#176c95}
 .auctionStatusTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 16px 0}
 .auctionStatusTabs a{
  display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:5px 8px;

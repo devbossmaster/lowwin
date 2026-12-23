@@ -10,6 +10,7 @@ export const LOWWIN_BANNER_SRC={en:'/images/lowwin-pearl-banner-en-20261116.webp
 /** The Home banner follows its own reference proportions. */
 const homeShowcase='/images/lowwin-electronics-showcase-20261128.webp';
 export const LOWWIN_HOME_BANNER_SRC={en:homeShowcase,am:homeShowcase} as const;
+export const LOWWIN_CHRISTMAS_HERO_SRC='/images/lowwin-christmas-hero-20261223.webp';
 /** The same landscape scene is used on phones and desktop. */
 export const LOWWIN_HOME_MOBILE_BANNER_SRC=LOWWIN_HOME_BANNER_SRC;
 
@@ -37,7 +38,7 @@ export function lowwinDesktopHomeBanner(language:'en'|'am',configured?:string|nu
 // Only these bundled public images may enter the shared Next image cache.
 // Custom artwork is requested directly so its server-side access rules apply.
 export const publicBrandRasters = new Set([
- ...legacyBanners, ...Object.values(LOWWIN_HOME_BANNER_SRC), LOWWIN_ICON_SRC, LOWWIN_LOGO_SRC,
+ ...legacyBanners, ...Object.values(LOWWIN_HOME_BANNER_SRC), LOWWIN_CHRISTMAS_HERO_SRC, LOWWIN_ICON_SRC, LOWWIN_LOGO_SRC,
  '/images/lowwin-demo-headphones.webp', '/images/lowwin-logo-20261030.webp',
  '/images/lowwin-icon-20261030.png', '/images/lowwin-launch-mark.webp',
  '/images/lowwin-referral-share-20261119.jpg', '/images/lowwin-blue-black-prizes-20261117.webp',

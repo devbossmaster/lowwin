@@ -5,7 +5,7 @@ import {miniReturnPath} from '@/lib/mini-return';
 import {customerLoginPath} from '@/lib/customer-login-entry';
 import {resolveLearnMoreMedia} from '@/lib/learn-more-media';
 import {isPublicMiniPage,isPublicMiniRead} from '@/lib/mini-public-routes';
-import {LOWWIN_BANNER_SRC,LOWWIN_BODY_FONT_SRC,LOWWIN_DISPLAY_FONT_SRC,LOWWIN_ETHIOPIC_FONT_SRC,LOWWIN_HOME_BANNER_SRC,LOWWIN_HOME_MOBILE_BANNER_SRC,LOWWIN_ICON_SRC,LOWWIN_LOGO_SRC} from '@/lib/brand';
+import {LOWWIN_BANNER_SRC,LOWWIN_BODY_FONT_SRC,LOWWIN_CHRISTMAS_HERO_SRC,LOWWIN_DISPLAY_FONT_SRC,LOWWIN_ETHIOPIC_FONT_SRC,LOWWIN_HOME_BANNER_SRC,LOWWIN_HOME_MOBILE_BANNER_SRC,LOWWIN_ICON_SRC,LOWWIN_LOGO_SRC} from '@/lib/brand';
 import {referralCodeFromParams} from '@/lib/referral-invite';
 import {shouldShowTikTokBrowserGuide,TIKTOK_BROWSER_GUIDE_HEADER} from '@/lib/tiktok-browser-guide';
 import {sealWebsiteReferral,WEBSITE_REFERRAL_COOKIE,WEBSITE_REFERRAL_COOKIE_MAX_AGE} from '@/modules/referrals/website-cookie';
@@ -29,6 +29,7 @@ guardedApis.add('/api/auctions/telegram-share');
 publicAssets.add('/images/lowwin-referral-share-20261119.jpg');
 publicAssets.add(LOWWIN_BODY_FONT_SRC);
 publicAssets.add(LOWWIN_DISPLAY_FONT_SRC);
+publicAssets.add(LOWWIN_CHRISTMAS_HERO_SRC);
 
 const standaloneTypography=`@font-face{font-family:'DM Sans';src:url('${LOWWIN_BODY_FONT_SRC}') format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:'Outfit';src:url('${LOWWIN_DISPLAY_FONT_SRC}') format('woff2');font-weight:100 900;font-display:swap}

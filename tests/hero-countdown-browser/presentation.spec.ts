@@ -3,7 +3,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {makeSignature} from 'better-auth/crypto';
 import {fixture} from '../chapa-browser/fixtures';
 import {defaultHomeCopy} from '../../src/components/home-copy';
-import {LOWWIN_HOME_BANNER_SRC} from '../../src/lib/brand';
+import {LOWWIN_CHRISTMAS_HERO_SRC} from '../../src/lib/brand';
 
 async function prepare(page:Page,am:boolean,durationMs:number){
  const f=await fixture(page,am,undefined,'lowest-unique-v5'),end=new Date(Date.now()+durationMs).toISOString();
@@ -28,7 +28,7 @@ for(const am of [false,true])test(`hero and detail timer stay readable ${am?'AM'
   const art=hero.locator('img');await expect(art).toHaveAttribute('width','1840');await expect(art).toHaveAttribute('height','800');await expect.poll(()=>art.evaluate((node:HTMLImageElement)=>node.complete&&node.naturalWidth>0)).toBe(true);
   const sourceRatio=await art.evaluate((node:HTMLImageElement)=>node.naturalWidth/node.naturalHeight);
   await expect(art).toHaveCSS('object-fit','cover');await expect(art).toHaveCSS('mask-image','none');
-  expect(await art.evaluate((node:HTMLImageElement)=>decodeURIComponent(node.currentSrc))).toContain(LOWWIN_HOME_BANNER_SRC[am?'am':'en']);
+  expect(await art.evaluate((node:HTMLImageElement)=>decodeURIComponent(node.currentSrc))).toContain(LOWWIN_CHRISTMAS_HERO_SRC);
   await expect(hero.locator('p')).toHaveCount(1);await expect(hero.locator('p')).toHaveText(am?defaultHomeCopy.leadAm:defaultHomeCopy.lead);
   await expect(hero.locator('p')).toBeVisible();await expect(hero.locator('p')).toHaveCSS('position','static');await expect(hero.locator('p')).toHaveCSS('clip-path','none');
   const layout=await hero.evaluate(node=>{const bounds=node.getBoundingClientRect(),copy=node.querySelector('[data-hero-copy]')!.getBoundingClientRect(),frame=node.querySelector('[data-hero-artwork]')!.getBoundingClientRect(),image=node.querySelector('img')!.getBoundingClientRect();return {heroLeft:bounds.left,heroTop:bounds.top,heroWidth:bounds.width,heroHeight:bounds.height,copyRight:copy.right,copyBottom:copy.bottom,artLeft:frame.left,artTop:frame.top,artWidth:frame.width,artHeight:frame.height,imageTop:image.top,imageHeight:image.height,leftCrop:(frame.left-image.left)/image.width,rightCrop:(image.right-frame.right)/image.width}});
