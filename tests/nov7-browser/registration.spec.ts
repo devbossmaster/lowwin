@@ -140,6 +140,25 @@ test('server-approved contact opens Lowwin automatically with a fresh signed ses
  expect(await closes(page)).toBe(0);
 });
 
+for(const status of [429,503])test(`a ${status} contact check recovers with signed sign-in and no second consent`,async({page})=>{
+ const state=await registrationFixture(page);
+ let checks=0;
+ await page.route('**/api/onboarding/contact',route=>{
+  checks++;
+  return route.fulfill({status,headers:{'Retry-After':'60'},json:{error:'Temporary failure'}});
+ });
+ await page.goto('/telegram');
+ await expect.poll(()=>callbacks(page)).toBe(1);
+ await respond(page,0,true);
+ await expect.poll(()=>state.calls.signIns).toBe(2);
+ expect(state.calls.privateReads).toBe(0);
+ await expect(contactHeading(page)).toBeVisible();
+ state.confirmServerContact();
+ await expect(page.locator('#discover-auctions')).toBeVisible();
+ expect(checks).toBe(status===429?1:2);
+ expect(await callbacks(page)).toBe(1);
+});
+
 test('unsupported clients can return to Telegram while Lowwin stays gated',async({page})=>{
  const state=await registrationFixture(page,{supported:false});
  await page.goto('/telegram');
@@ -162,6 +181,25 @@ test('registered visitors open Lowwin without another contact request',async({pa
  expect(await callbacks(page)).toBe(0);
  expect(state.calls.contactChecks).toBe(0);
  await expect(contactHeading(page)).toHaveCount(0);
+});
+
+test('one contact share creates a new account and opens Home without a running bot worker',async({page})=>{
+ const id=randomInt(6400000000,6490000000),user={id,first_name:'New player',is_bot:false};
+ await installContactSdk(page,signedLaunch({user:JSON.stringify(user)},process.env.TELEGRAM_BOT_TOKEN));
+ await page.goto('/telegram');
+ await expect.poll(()=>callbacks(page)).toBe(1);
+ await respond(page,0,true);
+ const response=await page.request.post('/api/bot/webhook',{
+  headers:{'X-Telegram-Bot-Api-Secret-Token':process.env.TELEGRAM_WEBHOOK_SECRET!},
+  data:{update_id:id,message:{chat:{id,type:'private'},from:user,contact:{user_id:id,phone_number:`+999${id}`}}},
+ });
+ expect(response.ok()).toBe(true);
+ await expect(page).toHaveURL(url=>url.pathname==='/');
+ await expect(page.locator('#discover-auctions')).toBeVisible();
+ expect(await callbacks(page)).toBe(1);
+ const me=await page.request.get('/api/me');
+ expect(me.status()).toBe(200);
+ expect((await me.json()).user.name).toBe(user.first_name);
 });
 
 test('a signed auction launch waits for real contact registration without starting a bid or charge',async({page})=>{

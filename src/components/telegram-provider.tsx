@@ -15,7 +15,7 @@ type WebApp = TelegramViewportApp & { BackButton?:{isVisible?:boolean;show:()=>v
 declare global { interface Window { Telegram?: { WebApp?: WebApp } } }
 type Me = MiniAccount;
 type Status = 'loading' | 'guest' | 'contact-required' | 'authenticated' | 'error';
-const Context = createContext<{ status: Status; environment:TelegramEnvironment; queryIdentity:string|null; verifyingTelegram: boolean; me: Me | null; error: string; needsReopen: boolean; retry: () => void; finishContact: () => Promise<void>; refreshMe: () => Promise<void>; signOut:()=>Promise<void>; devLogin: (accessKey: string) => void; devEnabled: boolean; botUrl: string | null;browserBotLogin:TelegramBrowserBotLogin|null;newMiniRegistration:boolean;completeMiniIntroduction:()=>void;registrationOpen:boolean;openRegistration:()=>void;closeRegistration:()=>void }>({ status: 'loading', environment:'detecting', queryIdentity:null, verifyingTelegram: false, me: null, error: '', needsReopen: false, retry: () => {}, finishContact: async () => {}, refreshMe: async () => {}, signOut:async()=>{}, devLogin: () => {}, devEnabled: false, botUrl: null,browserBotLogin:null,newMiniRegistration:false,completeMiniIntroduction:()=>{},registrationOpen:false,openRegistration:()=>{},closeRegistration:()=>{} });
+const Context = createContext<{ status: Status; environment:TelegramEnvironment; queryIdentity:string|null; verifyingTelegram: boolean; me: Me | null; error: string; needsReopen: boolean; retry: () => void; finishContact: (launch:string) => Promise<"authenticated"|"contact-required"|undefined>; refreshMe: () => Promise<void>; signOut:()=>Promise<void>; devLogin: (accessKey: string) => void; devEnabled: boolean; botUrl: string | null;browserBotLogin:TelegramBrowserBotLogin|null;newMiniRegistration:boolean;completeMiniIntroduction:()=>void;registrationOpen:boolean;openRegistration:()=>void;closeRegistration:()=>void }>({ status: 'loading', environment:'detecting', queryIdentity:null, verifyingTelegram: false, me: null, error: '', needsReopen: false, retry: () => {}, finishContact: async () => undefined, refreshMe: async () => {}, signOut:async()=>{}, devLogin: () => {}, devEnabled: false, botUrl: null,browserBotLogin:null,newMiniRegistration:false,completeMiniIntroduction:()=>{},registrationOpen:false,openRegistration:()=>{},closeRegistration:()=>{} });
 export const useTelegram = () => useContext(Context);
 function accountIdentity(account:Me,attempt:number){return account.user.id+':'+(account.sessionKey??String(attempt))}
 function announceSession(channel:BroadcastChannel|null,sessionKey:string|null|undefined){
@@ -124,12 +124,14 @@ export function TelegramProvider({children,devEnabled,botUrl,browserBotLogin=nul
     // than leaving it locked behind the discarded lifetime's request.
     authenticating.current=false;launchAttempt.current=null;
   },[client]);
-  const authenticate = useCallback(async (dev = false, accessKey?: string) => {
+  const authenticate = useCallback(async (dev = false, accessKey?: string, contactLaunch?: string) => {
     // The SDK callback, mount effect and Retry must not create parallel sign-ins.
-    if(authenticating.current)return;
+    if(authenticating.current||contactLaunch!==undefined&&contactLaunch!==window.Telegram?.WebApp?.initData)return;
     authenticating.current=true;
     const attempt=++attemptSequence.current;
-    clearAccount();setStatus('loading'); setError(''); setNeedsReopen(false);
+    // Keep the consent screen mounted during a signed recheck. If the webhook
+    // is still committing, remounting it would request the same number again.
+    clearAccount();if(!contactLaunch)setStatus('loading'); setError(''); setNeedsReopen(false);
     const app = window.Telegram?.WebApp;
     const mode=resolveEnvironment();
     const restorationStarted=mode==='browser'?performance.now():null;
@@ -145,15 +147,17 @@ export function TelegramProvider({children,devEnabled,botUrl,browserBotLogin=nul
       // A browser may restore an owned OIDC session without Mini App launch data.
       // /api/me enforces the server-side authentication/contact proof in either flow.
       if(app?.initData&&!dev) {
-        const result=await signInTelegram(app.initData);
+        const launch=app.initData;
+        const result=await signInTelegram(launch);
         if(attempt!==attemptSequence.current)return;
-        if(result.status==='contact-required')pendingRegistrationLaunch.current=app.initData;
+        if(launch!==window.Telegram?.WebApp?.initData){setStatus('guest');return}
+        if(result.status==='contact-required')pendingRegistrationLaunch.current=launch;
         else {
           acceptAccount(result.me);
-          if(pendingRegistrationLaunch.current===app.initData)setNewMiniRegistration(true);
+          if(pendingRegistrationLaunch.current===launch)setNewMiniRegistration(true);
           pendingRegistrationLaunch.current=null;
         }
-        setStatus(result.status);return;
+        setStatus(result.status);return result.status;
       }
       if(dev) {
         const response=await fetch('/api/auth/lowin/dev-identity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accessKey}),signal:AbortSignal.timeout(MINI_AUTH_TIMEOUT_MS)});
@@ -251,7 +255,7 @@ export function TelegramProvider({children,devEnabled,botUrl,browserBotLogin=nul
     startAuthentication();
     return()=>{disposed=true;clearTimeout(missingLaunch);stopFullscreen();stop()};
   }, [autoAuthenticate,clearAccount,resolveEnvironment]);
-  return <Context.Provider value={{ status, environment, queryIdentity, verifyingTelegram, me, error, needsReopen, retry: () => {if(needsReopen)return;void authenticate()}, finishContact:authenticate, refreshMe, signOut, devLogin: accessKey => void authenticate(true, accessKey), devEnabled: devEnabled && localBrowser, botUrl,browserBotLogin,newMiniRegistration,completeMiniIntroduction,registrationOpen,openRegistration,closeRegistration }}>
+  return <Context.Provider value={{ status, environment, queryIdentity, verifyingTelegram, me, error, needsReopen, retry: () => {if(needsReopen)return;void authenticate()}, finishContact:launch=>authenticate(false,undefined,launch), refreshMe, signOut, devLogin: accessKey => void authenticate(true, accessKey), devEnabled: devEnabled && localBrowser, botUrl,browserBotLogin,newMiniRegistration,completeMiniIntroduction,registrationOpen,openRegistration,closeRegistration }}>
     {children}
   </Context.Provider>;
 }

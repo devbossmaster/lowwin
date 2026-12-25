@@ -1,14 +1,26 @@
 import { db } from '@/lib/db';
+import { databaseErrorSummary } from '@/lib/database-error';
 import { getEnv } from '@/lib/env';
 import { receiveUpdate, type StartClaim } from '@/modules/bot/webhook';
 import { createBot, sendPrivateWelcome } from '@/modules/bot/bot';
-import { deliverClaimedCommand } from '@/modules/bot/worker';
+import { deliverClaimedCommand, processOneUpdate } from '@/modules/bot/worker';
 import { welcomePhotoKey } from '@/modules/bot/welcome-banner';
 import { withTelegramSendPolicy } from '@/modules/notifications/telegram-rate';
 import { after } from 'next/server';
 export const runtime = 'nodejs';
 
-let api: ReturnType<typeof createBot>['api'] | undefined;
+let bot: ReturnType<typeof createBot> | undefined;
+function webhookBot() { return bot ??= createBot(); }
+
+async function confirmContact(updateId: bigint) {
+  try {
+    // Use the same locked inbox row and identity checks as the worker. A
+    // rollback leaves the encrypted update available for worker recovery.
+    await processOneUpdate(db, webhookBot(), updateId);
+  } catch (error) {
+    console.warn('bot_contact_worker_fallback', databaseErrorSummary(error));
+  }
+}
 
 async function welcome(claim: StartClaim, started: number) {
   const claimed = performance.now();
@@ -16,8 +28,7 @@ async function welcome(claim: StartClaim, started: number) {
   await deliverClaimedCommand(db, claim.row, claim.lease, async () => {
     // The authenticated webhook already validated the command and sender.
     // Using the metered API directly avoids a getMe call on cold starts.
-    api ??= createBot().api;
-    const sender = api;
+    const sender = webhookBot().api;
     let sending: number | undefined;
     try {
       uploaded = await withTelegramSendPolicy({
@@ -50,6 +61,9 @@ export async function POST(request: Request) {
       // Start immediately and keep the promise alive after the HTTP response.
       const delivery = welcome(claim, started).catch(() => console.warn('bot_start_delivery_unconfirmed'));
       after(() => delivery);
+    }, updateId => {
+      const confirmation = confirmContact(updateId);
+      after(() => confirmation);
     });
   }
   catch { return new Response(null, { status: 503 }); }

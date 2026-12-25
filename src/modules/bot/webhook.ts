@@ -39,7 +39,11 @@ export function validWebhookSecret(received: string | null, expected: string) {
   const a = Buffer.from(received), b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a,b);
 }
-export async function receiveUpdate(request: Request, client: PrismaClient, secret: string, onStartClaimed?: (claim: StartClaim) => void) {
+export async function receiveUpdate(
+  request: Request, client: PrismaClient, secret: string,
+  onStartClaimed?: (claim: StartClaim) => void,
+  onContactSaved?: (updateId: bigint) => void,
+) {
   if (!validWebhookSecret(request.headers.get('X-Telegram-Bot-Api-Secret-Token'), secret)) return new Response(null, { status: 403 });
   let text:string;
   try{text=await readRequestText(request,262144)}catch(error){return new Response(null,{status:error instanceof RequestBodyError?error.status:400})}
@@ -77,6 +81,8 @@ export async function receiveUpdate(request: Request, client: PrismaClient, secr
       return Response.json({ ok: true });
     }
   }
-  await client.botUpdate.createMany({ data: [{updateId, botId, payload: protectedPayload as Prisma.InputJsonValue}], skipDuplicates: true });
+  const saved=await client.botUpdate.createMany({ data: [{updateId, botId, payload: protectedPayload as Prisma.InputJsonValue}], skipDuplicates: true });
+  const message=payload.message as {contact?:unknown}|undefined;
+  if(message?.contact&&saved.count===1)onContactSaved?.(updateId);
   return Response.json({ ok: true });
 }

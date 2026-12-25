@@ -16,7 +16,7 @@ describe.skipIf(!url)('required own-contact boundary',()=>{
  beforeAll(async()=>{const u=new URL(url!);if(!['localhost','127.0.0.1'].includes(u.hostname)||!u.pathname.endsWith('_test'))throw Error('Loopback required');Object.assign(process.env,{DATABASE_URL:url,DIRECT_URL:url,NODE_ENV:'test',APP_ENV:'local',DEV_IDENTITY_ENABLED:'false',BETTER_AUTH_URL:'http://localhost:3000',MINI_APP_URL:'http://localhost:3000',BETTER_AUTH_SECRET:'fixture-only-secret-at-least-thirty-two-characters',TELEGRAM_BOT_TOKEN:TEST_TOKEN,TELEGRAM_BOT_USERNAME:'lowin_fixture_bot',TELEGRAM_WEBHOOK_SECRET:secret});execFileSync(process.execPath,['node_modules/prisma/build/index.js','migrate','deploy'],{stdio:'pipe'});db=new PrismaClient()},60000);
  afterAll(async()=>{await db?.$disconnect();await (await import('../src/lib/db')).db.$disconnect()});
  const message=(id:number,phone=`+999${String(id).padStart(11,'0')}`)=>({chat:{id,type:'private'},from:{id},contact:{user_id:id,phone_number:phone,vcard:'private-vcard'}});
- const receive=(body:unknown,s=secret)=>receiveUpdate(new Request('http://localhost/api/bot/webhook',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':s},body:JSON.stringify(body)}),db,secret);
+ const receive=(body:unknown,s=secret,onContactSaved?:(id:bigint)=>void)=>receiveUpdate(new Request('http://localhost/api/bot/webhook',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':s},body:JSON.stringify(body)}),db,secret,undefined,onContactSaved);
  async function processContact(message:unknown,bot=contactBotId()){const id=next();const payload=protectContactPayload({update_id:id,message},contactBotId());return db.$transaction(tx=>acceptOwnContact(tx,payload,bot,BigInt(id)))}
  it('rejects unauthenticated webhooks before storage',async()=>{const id=next();expect((await receive({update_id:id,message:message(id)},'wrong')).status).toBe(403);expect(await db.botUpdate.findUnique({where:{updateId:BigInt(id)}})).toBeNull()});
  it('stores encrypted contact without phone or vCard and deduplicates update delivery',async()=>{const id=next(),body={update_id:id,message:message(id)};await receive(body);await receive(body);const row=await db.botUpdate.findUniqueOrThrow({where:{updateId:BigInt(id)}});expect(JSON.stringify(row.payload)).not.toContain(body.message.contact.phone_number);expect(JSON.stringify(row.payload)).not.toContain('private-vcard');expect(row.botId).toBe(contactBotId());expect(await db.botUpdate.count({where:{updateId:BigInt(id)}})).toBe(1)});
@@ -37,7 +37,18 @@ describe.skipIf(!url)('required own-contact boundary',()=>{
   expect(await db.session.count()).toBe(before);
   expect(await (await verify()).json()).toEqual({verified:false,masked:null});
   expect((await me(new Request(origin+'/api/me'))).status).toBe(401);
-  expect(await processContact(message(id))).toBe('VERIFIED');
+  const {processOneUpdate}=await import('../src/modules/bot/worker');
+  const updateId=next(),body={update_id:updateId,message:message(id)};
+  const bot={handleUpdate:vi.fn()} as unknown as Bot;
+  const start=vi.fn((savedId:bigint)=>processOneUpdate(db,bot,savedId));
+  expect((await receive(body,'wrong',start)).status).toBe(403);
+  expect(start).not.toHaveBeenCalled();
+  expect((await receive(body,secret,start)).ok).toBe(true);
+  expect((await receive(body,secret,start)).ok).toBe(true);
+  expect(start).toHaveBeenCalledExactlyOnceWith(BigInt(updateId));
+  expect(await start.mock.results[0].value).toBe(true);
+  expect(bot.handleUpdate).not.toHaveBeenCalled();
+  expect(await db.session.count()).toBe(before);
   expect(await (await verify()).json()).toEqual({verified:true,masked:null});
   const result=await sign(),headers=new Headers({cookie:result.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ')});
   const session=await getMiniSession(headers,db);expect(session).not.toBeNull();
