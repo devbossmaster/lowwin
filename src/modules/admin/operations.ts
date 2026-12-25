@@ -582,9 +582,9 @@ export async function adminRead(client:PrismaClient,headers:Headers,path:string[
     const settlement=auction.settlement?{...auction.settlement,winningPoints:bidNumbersPublished(auction,actor.now)?auction.settlement.winningPoints:null}:null;
     const displayStatus=displayAuctionStatus(auction,actor.now);
     const broadcastPlan=auction.broadcastPlan??{auctionId,enabled:true,intervalMinutes:null,dailyTimes:[],version:0,enabledAt:null,updatedAt:null};
-    let nextUniqueBids:null|{currentAmount:string|null;participantCount:number;alternatives:string[]} = null;
+    let nextUniqueBids:null|{currentAmount:string|null;participantCount:number;alternatives:{amount:string;kind:'CURRENTLY_UNIQUE'|'UNUSED'}[]} = null;
     if(displayStatus==='LIVE'&&!auction.isDemo&&auction.terms?.ruleVersion===RULE_V5&&auction.endsAt){
-      const [projection]=await client.$queryRaw<{currentAmount:string|null;participantCount:number;alternatives:string[]}[]>`
+      const [projection]=await client.$queryRaw<{currentAmount:string|null;participantCount:number;alternatives:{amount:string;kind:'CURRENTLY_UNIQUE'|'UNUSED'}[]}[]>`
         WITH eligible AS MATERIALIZED (
           SELECT amount,"userId" FROM "Bid"
           WHERE "auctionId"=${auctionId}
@@ -606,19 +606,20 @@ export async function adminRead(client:PrismaClient,headers:Headers,path:string[
                  t.maximum,t.step
           FROM terms t CROSS JOIN leader l
         ), alternatives AS (
-          -- At most one candidate per occupied amount can be rejected.
-          SELECT candidate.amount
+          -- Include unused amounts and amounts held by exactly one accepted bid.
+          SELECT candidate.amount,COALESCE(f.bids,0)::int AS bids
           FROM scan s CROSS JOIN LATERAL generate_series(
             s.first,
             LEAST(s.maximum,s.first+s.step*(99+(SELECT COUNT(*) FROM frequencies))),
             s.step
           ) AS candidate(amount)
-          WHERE NOT EXISTS(SELECT 1 FROM frequencies f WHERE f.amount=candidate.amount)
+          LEFT JOIN frequencies f ON f.amount=candidate.amount
+          WHERE f.bids IS NULL OR f.bids=1
           ORDER BY candidate.amount ASC LIMIT 100
         )
         SELECT (SELECT amount::text FROM leader) AS "currentAmount",
           (SELECT count FROM participation) AS "participantCount",
-          COALESCE((SELECT array_agg(amount::text ORDER BY amount) FROM alternatives),ARRAY[]::text[]) AS alternatives
+          COALESCE((SELECT json_agg(json_build_object('amount',amount::text,'kind',CASE WHEN bids=1 THEN 'CURRENTLY_UNIQUE' ELSE 'UNUSED' END) ORDER BY amount) FROM alternatives),'[]'::json) AS alternatives
       `;
       nextUniqueBids=projection;
     }
